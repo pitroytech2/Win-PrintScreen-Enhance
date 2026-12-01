@@ -269,8 +269,10 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
 
     let btn_check_update = if state.update_busy {
         ControlGate::locked(t.gate_processing())
+    } else if let Some(r) = busy_reason {
+        ControlGate::locked(r)
     } else {
-        gate_open_or_busy()
+        ControlGate::open(t.upd_sub_idle())
     };
 
     HubUiGates {

@@ -81,6 +81,7 @@ pub fn detect_windows_ui_lang() -> UiLang {
 #[derive(Debug, Clone, Copy)]
 pub struct Tr(pub UiLang);
 
+#[allow(dead_code)]
 impl Tr {
     // ── Điều hướng & Khung cửa sổ Cài đặt ──
     pub fn tab_hotkeys(self) -> &'static str {
@@ -547,6 +548,20 @@ impl Tr {
         match self.0 {
             UiLang::Vi => "Viền Chụp thông minh",
             UiLang::En => "Smart Select border",
+        }
+    }
+
+    pub fn sec_app_during_capture(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khi chọn vùng chụp",
+            UiLang::En => "During capture",
+        }
+    }
+
+    pub fn sec_app_after_capture(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Sau khi chọn vùng chụp",
+            UiLang::En => "After capture",
         }
     }
 

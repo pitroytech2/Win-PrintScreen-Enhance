@@ -1,8 +1,8 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
-## Win PrintScreen Enhance `v0.9.1` — HSM Gatekeeper, Tự Cập Nhật Nguyên Tử `MoveFileExW`, 6 Tab STE100, Viền `Nét Liền / Nét Đứt` & Hào Quang Quang Học 2×
+## Win PrintScreen Enhance `v0.9.2` — HSM Gatekeeper, Tự Cập Nhật Nguyên Tử `MoveFileExW`, 6 Tab STE100, Viền `Nét Liền / Nét Đứt` & Hào Quang Quang Học 2×
 
 **Cập nhật lần cuối:** `2026-12-02`
-**Kho mã nguồn & Phát hành công khai:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.9.1` Latest)
+**Kho mã nguồn & Phát hành công khai:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.9.2` Latest)
 **Tệp thực thi trung tâm:** [`src/main.rs`](../src/main.rs) · [`src/ui_gates.rs`](../src/ui_gates.rs) · [`src/capture_overlay.rs`](../src/capture_overlay.rs) · [`src/hub_window.rs`](../src/hub_window.rs) · [`src/updater.rs`](../src/updater.rs) · [`src/win_integration.rs`](../src/win_integration.rs)
 
 ---
