@@ -27,18 +27,19 @@ use windows::Win32::System::Diagnostics::Debug::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    CreateMutexW, CreateProcessW, OpenProcess, WaitForSingleObject, CREATE_NO_WINDOW,
-    DETACHED_PROCESS, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTF_FORCEOFFFEEDBACK,
-    STARTUPINFOW,
+    CreateMutexW, CreateProcessW, GetCurrentThreadId, OpenProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, DETACHED_PROCESS, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE,
+    STARTF_FORCEOFFFEEDBACK, STARTUPINFOW,
 };
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW,
-    PeekMessageW, PostMessageW, RegisterClassExW, SetLayeredWindowAttributes, ShowWindow,
-    TranslateMessage, LWA_ALPHA, MSG, PM_NOREMOVE, PM_REMOVE, SW_SHOWNOACTIVATE, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    FindWindowW, GetMessageW, GetWindowThreadProcessId, PeekMessageW, PostMessageW,
+    RegisterClassExW, SetLayeredWindowAttributes, ShowWindow, TranslateMessage, LWA_ALPHA, MSG,
+    PM_NOREMOVE, PM_REMOVE, SW_SHOWNOACTIVATE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::capture_overlay::register_overlay_class;
@@ -52,13 +53,58 @@ use crate::win_integration::{
     sync_autostart_registry,
 };
 
-const SINGLE_INSTANCE_MUTEX: &str = "Local\\PitroySmartSnipSingleInstanceMutex";
+const SINGLE_INSTANCE_MUTEX_PREFIX: &str = "Local\\PitroySmartSnipSingleInstance_";
+const UOI_NAME_INDEX: i32 = 2;
 
 #[link(name = "kernel32")]
 extern "system" {
     fn SetUnhandledExceptionFilter(
         lpTopLevelExceptionFilter: Option<unsafe extern "system" fn(*const c_void) -> i32>,
     ) -> *const c_void;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetThreadDesktop(dwThreadId: u32) -> isize;
+    fn GetUserObjectInformationW(
+        hObj: isize,
+        nIndex: i32,
+        pvInfo: *mut c_void,
+        nLength: u32,
+        lpnLengthNeeded: *mut u32,
+    ) -> i32;
+}
+
+/// Tạo tên Mutex gắn theo đúng Win32 Desktop hiện tại (ví dụ `WinSta0\Default` -> `Local\PitroySmartSnipSingleInstance_Default`)
+/// để các tiến trình chạy trong sandbox / desktop ảo không bao giờ khóa nhầm phiên làm việc thật của người dùng!
+unsafe fn current_desktop_mutex_wide() -> Vec<u16> {
+    let mut desk_tag = String::from("Default");
+    let hdesk = GetThreadDesktop(GetCurrentThreadId());
+    if hdesk != 0 {
+        let mut buf = [0u16; 128];
+        let mut needed: u32 = 0;
+        if GetUserObjectInformationW(
+            hdesk,
+            UOI_NAME_INDEX,
+            buf.as_mut_ptr() as *mut c_void,
+            (buf.len() * 2) as u32,
+            &mut needed,
+        ) != 0
+        {
+            let nul_pos = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            let raw = String::from_utf16_lossy(&buf[..nul_pos]);
+            let clean: String = raw
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if !clean.is_empty() {
+                desk_tag = clean;
+            }
+        }
+    }
+    format!("{}{}\0", SINGLE_INSTANCE_MUTEX_PREFIX, desk_tag)
+        .encode_utf16()
+        .collect()
 }
 
 unsafe extern "system" fn seh_crash_restore_filter(_info: *const c_void) -> i32 {
@@ -123,19 +169,34 @@ fn main() {
             .iter()
             .any(|a| a == "--startup" || a == "--tray" || a == "--silent");
 
-        // 2. Single-Instance Mutex
-        let mutex_wide: Vec<u16> = SINGLE_INSTANCE_MUTEX
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        // 2. Single-Instance Mutex (cô lập theo từng Win32 Desktop + tự phục hồi nếu cửa sổ cũ không tồn tại)
+        let mutex_wide = current_desktop_mutex_wide();
         let mutex_handle = CreateMutexW(None, true, PCWSTR(mutex_wide.as_ptr())).ok();
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if !arg_startup_bg {
-                let cls_wide: Vec<u16> = HUB_WINDOW_CLASS
-                    .encode_utf16()
-                    .chain(std::iter::once(0))
-                    .collect();
-                if let Ok(existing_hwnd) = FindWindowW(PCWSTR(cls_wide.as_ptr()), None) {
+            // Xóa ngay cờ xoay vòng chuột của Explorer (< 0.3ms) để mở lần 2 không bao giờ quay con trỏ!
+            dismiss_explorer_appstarting_cursor();
+
+            let cls_wide: Vec<u16> = HUB_WINDOW_CLASS
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let mut found_hwnd = FindWindowW(PCWSTR(cls_wide.as_ptr()), None)
+                .ok()
+                .filter(|h| !h.0.is_null());
+            if found_hwnd.is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                found_hwnd = FindWindowW(PCWSTR(cls_wide.as_ptr()), None)
+                    .ok()
+                    .filter(|h| !h.0.is_null());
+            }
+
+            if let Some(existing_hwnd) = found_hwnd {
+                if !arg_startup_bg {
+                    let mut existing_pid: u32 = 0;
+                    let _ = GetWindowThreadProcessId(existing_hwnd, Some(&mut existing_pid));
+                    if existing_pid != 0 {
+                        let _ = AllowSetForegroundWindow(existing_pid);
+                    }
                     let msg = if arg_capture_now {
                         WM_APP_TRIGGER_CAPTURE
                     } else {
@@ -143,11 +204,13 @@ fn main() {
                     };
                     let _ = PostMessageW(existing_hwnd, msg, WPARAM(0), LPARAM(0));
                 }
+                if let Some(h) = mutex_handle {
+                    let _ = CloseHandle(h);
+                }
+                return;
             }
-            if let Some(h) = mutex_handle {
-                let _ = CloseHandle(h);
-            }
-            return;
+            // Nếu Mutex tồn tại nhưng không có bất kỳ cửa sổ `HUB_WINDOW_CLASS` nào trên Desktop này:
+            // tự động tiếp tục khởi chạy bình thường thay vì thoát câm!
         }
 
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -298,10 +361,7 @@ unsafe fn run_out_of_process_restore_guard(main_pid: u32) {
     }
     std::thread::sleep(std::time::Duration::from_millis(35));
 
-    let mutex_wide: Vec<u16> = SINGLE_INSTANCE_MUTEX
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let mutex_wide = current_desktop_mutex_wide();
     let probe = CreateMutexW(None, false, PCWSTR(mutex_wide.as_ptr())).ok();
     let another_instance_alive = GetLastError() == ERROR_ALREADY_EXISTS;
     if let Some(h) = probe {
