@@ -34,12 +34,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::config::{
     persist_bar_positions_only, AppConfig, CaptureHotkeySlot, NormBarAnchor, PostCaptureTheme,
-    SnipMode,
+    SmartBorderStyle, SnipMode,
 };
 use crate::fluent_gfx::{
-    blur_rect_bgra, draw_colored_outer_glow, draw_dashed_rect, draw_drag_grip_dots,
-    draw_huawei_l_corners, draw_soft_shadow, draw_v_divider, draw_win11_crop_handles,
-    fill_round_rect_aa, make_fluent_icon_font, make_fluent_text_font, FluentTheme, Rgba,
+    blur_rect_bgra, draw_colored_outer_glow, draw_dashed_rect, draw_dashed_rect_thick,
+    draw_drag_grip_dots, draw_huawei_l_corners, draw_soft_shadow, draw_v_divider,
+    draw_win11_crop_handles, fill_round_rect_aa, make_fluent_icon_font, make_fluent_text_font,
+    FluentTheme, Rgba,
 };
 use crate::i18n::{Tr, UiLang};
 use crate::snipping_bridge::{
@@ -3006,38 +3007,61 @@ impl OverlaySession {
                 };
                 let snap_col = Rgba::rgb(sr, sg, sb);
                 let show_glow = self.config.smart_border_glow;
+                let use_dashed = self.config.smart_border_style == SmartBorderStyle::Dashed;
                 {
                     let buf = self.back_dib.as_mut_slice();
-                    if hover_is_sub_screen || self.active_mode == SnipMode::Window {
-                        if show_glow {
-                            draw_colored_outer_glow(buf, self.vw, self.vh, hr, 7.5 * s, (sr, sg, sb), 46);
-                        }
-                        fill_round_rect_aa(
-                            buf,
-                            self.vw,
-                            self.vh,
-                            hr,
-                            0.0,
-                            Rgba(0, 0, 0, 0),
-                            Some(((2.0 * s).max(1.5), snap_col)),
-                        );
+                    let border_rc = if hover_is_sub_screen || self.active_mode == SnipMode::Window {
+                        hr
                     } else {
-                        // Cửa sổ đang phóng đại toàn màn hình: vẽ viền nét đứt mảnh sát mép để biết click đơn sẽ chụp cửa sổ đó
-                        let inset = RECT {
+                        RECT {
                             left: hr.left + 1,
                             top: hr.top + 1,
                             right: hr.right - 1,
                             bottom: hr.bottom - 1,
+                        }
+                    };
+                    if show_glow {
+                        let glow_spread = if hover_is_sub_screen || self.active_mode == SnipMode::Window {
+                            21.0 * s
+                        } else {
+                            16.0 * s
                         };
-                        draw_dashed_rect(
+                        let glow_alpha = if hover_is_sub_screen || self.active_mode == SnipMode::Window {
+                            168
+                        } else {
+                            132
+                        };
+                        draw_colored_outer_glow(
                             buf,
                             self.vw,
                             self.vh,
-                            inset,
-                            sc(6).max(4),
-                            sc(4).max(3),
-                            Rgba::rgba(sr, sg, sb, 210),
-                            Rgba::rgba(0, 0, 0, 65),
+                            border_rc,
+                            glow_spread,
+                            (sr, sg, sb),
+                            glow_alpha,
+                        );
+                    }
+                    if use_dashed {
+                        draw_dashed_rect_thick(
+                            buf,
+                            self.vw,
+                            self.vh,
+                            border_rc,
+                            ((2.0 * s).round() as i32).max(2),
+                            sc(8).max(6),
+                            sc(5).max(4),
+                            snap_col,
+                            Rgba::rgba(0, 0, 0, 72),
+                        );
+                    } else {
+                        fill_round_rect_aa(
+                            buf,
+                            self.vw,
+                            self.vh,
+                            border_rc,
+                            0.0,
+                            Rgba(0, 0, 0, 0),
+                            Some(((2.2 * s).max(1.8), snap_col)),
                         );
                     }
                 }
@@ -3100,6 +3124,10 @@ impl OverlaySession {
 
         // Vẽ khung vùng chọn & tay nắm + Viền Glow nhấp nháy nhịp thở khi vùng chụp đang đóng băng!
         if !self.freeform_pts.is_empty() {
+            let cfg_rgb = self.config.smart_border_rgb & 0x00FF_FFFF;
+            let cr = ((cfg_rgb >> 16) & 0xFF) as u8;
+            let cg = ((cfg_rgb >> 8) & 0xFF) as u8;
+            let cb = (cfg_rgb & 0xFF) as u8;
             if is_adjusting && self.config.smart_border_glow {
                 if let Some(r) = spotlight_rect {
                     let pulse = 0.5 + 0.5 * self.glow_phase.sin();
@@ -3109,14 +3137,14 @@ impl OverlaySession {
                         self.vw,
                         self.vh,
                         r,
-                        (14.0 + 6.0 * pulse) * self.post_bar_scale,
-                        (56, 189, 248),
-                        (36.0 + 64.0 * pulse) as u8,
+                        (20.0 + 10.0 * pulse) * self.post_bar_scale,
+                        (cr, cg, cb),
+                        (115.0 + 65.0 * pulse) as u8,
                     );
                 }
             }
             let pen_col = if is_adjusting {
-                COLORREF(0x00F8BD38) // #38BDF8 BGR Cyan Glow
+                COLORREF(((cb as u32) << 16) | ((cg as u32) << 8) | (cr as u32))
             } else {
                 COLORREF(0x00FFFFFF)
             };
@@ -3207,18 +3235,19 @@ impl OverlaySession {
         let _ = DeleteDC(hdc_back);
     }
 
-    /// Khung chọn tinh tế chuẩn Microsoft Fluent & 3 nền tảng (vầng sáng mảnh nhịp thở dịu mắt, không lóa neon AI).
+    /// Khung chọn tinh tế chuẩn Microsoft Fluent & 3 nền tảng (kèm vầng sáng tỏa rộng & tùy chọn Nét liền / Nét đứt).
     fn draw_themed_selection_frame_and_handles(&mut self, sel: RECT) {
         let s = self.post_bar_scale;
         let sc = |v: f32| (v * s).round() as i32;
         let vw = self.vw;
         let vh = self.vh;
         let pulse = 0.5 + 0.5 * self.glow_phase.sin(); // 0.0 -> 1.0 nhịp thở êm
-        let tight_spread = (5.5 + 3.5 * pulse) * s;
-        let subtle_alpha = (18.0 + 28.0 * pulse).round() as u8;
+        let tight_spread = (17.0 + 9.0 * pulse) * s;
+        let subtle_alpha = (112.0 + 66.0 * pulse).round() as u8;
         let buf = self.back_dib.as_mut_slice();
 
         let show_glow = self.config.smart_border_glow;
+        let use_dashed = self.config.smart_border_style == SmartBorderStyle::Dashed;
         let cfg_rgb = self.config.smart_border_rgb & 0x00FF_FFFF;
         let cr = ((cfg_rgb >> 16) & 0xFF) as u8;
         let cg = ((cfg_rgb >> 8) & 0xFF) as u8;
@@ -3243,12 +3272,20 @@ impl OverlaySession {
             return;
         }
 
-        match self.post_theme {
-            PostCaptureTheme::Win11Fluent => {
-                if show_glow {
-                    draw_colored_outer_glow(buf, vw, vh, sel, tight_spread, (cr, cg, cb), subtle_alpha);
-                }
-                let br_col = Rgba::rgb(cr, cg, cb);
+        let draw_sel_stroke = |buf: &mut [u8], col: Rgba| {
+            if use_dashed {
+                draw_dashed_rect_thick(
+                    buf,
+                    vw,
+                    vh,
+                    sel,
+                    ((2.0 * s).round() as i32).max(2),
+                    sc(7.5).max(6),
+                    sc(5.0).max(4),
+                    col,
+                    Rgba::rgba(0, 0, 0, 72),
+                );
+            } else {
                 fill_round_rect_aa(
                     buf,
                     vw,
@@ -3256,8 +3293,18 @@ impl OverlaySession {
                     sel,
                     0.0,
                     Rgba(0, 0, 0, 0),
-                    Some(((1.5 * s).max(1.0), br_col)),
+                    Some(((1.8 * s).max(1.2), col)),
                 );
+            }
+        };
+
+        match self.post_theme {
+            PostCaptureTheme::Win11Fluent => {
+                if show_glow {
+                    draw_colored_outer_glow(buf, vw, vh, sel, tight_spread, (cr, cg, cb), subtle_alpha);
+                }
+                let br_col = Rgba::rgb(cr, cg, cb);
+                draw_sel_stroke(buf, br_col);
                 draw_win11_crop_handles(buf, vw, vh, sel, s, br_col);
             }
 
@@ -3265,16 +3312,29 @@ impl OverlaySession {
                 if show_glow {
                     draw_colored_outer_glow(buf, vw, vh, sel, tight_spread, (cr, cg, cb), subtle_alpha);
                 }
-                draw_dashed_rect(
-                    buf,
-                    vw,
-                    vh,
-                    sel,
-                    sc(5.0).max(4),
-                    sc(4.0).max(3),
-                    Rgba::rgba(255, 255, 255, 245),
-                    Rgba::rgba(0, 0, 0, 155),
-                );
+                if use_dashed {
+                    draw_dashed_rect_thick(
+                        buf,
+                        vw,
+                        vh,
+                        sel,
+                        ((1.8 * s).round() as i32).max(1),
+                        sc(6.5).max(5),
+                        sc(4.5).max(3),
+                        Rgba::rgb(cr, cg, cb),
+                        Rgba::rgba(0, 0, 0, 120),
+                    );
+                } else {
+                    fill_round_rect_aa(
+                        buf,
+                        vw,
+                        vh,
+                        sel,
+                        0.0,
+                        Rgba(0, 0, 0, 0),
+                        Some(((1.8 * s).max(1.2), Rgba::rgb(cr, cg, cb))),
+                    );
+                }
                 draw_win11_crop_handles(buf, vw, vh, sel, s, Rgba::rgba(0, 0, 0, 95));
             }
 
@@ -3282,15 +3342,7 @@ impl OverlaySession {
                 if show_glow {
                     draw_colored_outer_glow(buf, vw, vh, sel, tight_spread, (cr, cg, cb), subtle_alpha);
                 }
-                fill_round_rect_aa(
-                    buf,
-                    vw,
-                    vh,
-                    sel,
-                    0.0,
-                    Rgba(0, 0, 0, 0),
-                    Some(((1.5 * s).max(1.0), Rgba::rgba(cr, cg, cb, 245))),
-                );
+                draw_sel_stroke(buf, Rgba::rgba(cr, cg, cb, 245));
 
                 let r = sc(5.5).max(5);
                 for (px, py) in [
@@ -3322,15 +3374,7 @@ impl OverlaySession {
                 if show_glow {
                     draw_colored_outer_glow(buf, vw, vh, sel, tight_spread, (cr, cg, cb), subtle_alpha);
                 }
-                fill_round_rect_aa(
-                    buf,
-                    vw,
-                    vh,
-                    sel,
-                    0.0,
-                    Rgba(0, 0, 0, 0),
-                    Some(((1.3 * s).max(1.0), Rgba::rgba(cr, cg, cb, 220))),
-                );
+                draw_sel_stroke(buf, Rgba::rgba(cr, cg, cb, 225));
                 draw_huawei_l_corners(
                     buf,
                     vw,
@@ -4562,7 +4606,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                     sess.glow_phase -= std::f32::consts::TAU;
                 }
                 if let Some(sel) = sess.selection_local {
-                    let pad = ((24.0 * sess.post_bar_scale).round() as i32).max(20);
+                    let pad = ((40.0 * sess.post_bar_scale).round() as i32).max(36);
                     let glow_dirty = union_rect(
                         inflate_rect(sel, pad, sess.vw, sess.vh),
                         inflate_rect(sess.post_bar_rect, pad, sess.vw, sess.vh),

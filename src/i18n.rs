@@ -118,6 +118,13 @@ impl Tr {
         }
     }
 
+    pub fn tab_about(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Giới thiệu",
+            UiLang::En => "About",
+        }
+    }
+
     pub fn btn_quit_app(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Thoát ứng dụng",
@@ -557,6 +564,27 @@ impl Tr {
         }
     }
 
+    pub fn row_smart_border_style(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Kiểu đường bao quanh",
+            UiLang::En => "Border line style",
+        }
+    }
+
+    pub fn seg_border_solid(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Nét liền",
+            UiLang::En => "Solid",
+        }
+    }
+
+    pub fn seg_border_dashed(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Nét đứt",
+            UiLang::En => "Dashed",
+        }
+    }
+
     pub fn row_smart_border_glow(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Hiệu ứng phát sáng viền (Glow)",
@@ -604,6 +632,42 @@ impl Tr {
         match self.0 {
             UiLang::Vi => "Mở tệp",
             UiLang::En => "Open file",
+        }
+    }
+
+    // ── Tab 6: Giới thiệu / About ──
+    pub fn about_author_license_sub(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Phát triển bởi PitroyTech · Miễn phí & Mã nguồn mở (MIT License)",
+            UiLang::En => "Developed by PitroyTech · Free & Open Source (MIT License)",
+        }
+    }
+
+    pub fn row_github_community(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Mã nguồn, bản phát hành & góp ý",
+            UiLang::En => "Source code, releases & feedback",
+        }
+    }
+
+    pub fn btn_open_github(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Trang GitHub",
+            UiLang::En => "GitHub Repo",
+        }
+    }
+
+    pub fn btn_open_releases(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Bản phát hành",
+            UiLang::En => "Releases",
+        }
+    }
+
+    pub fn btn_report_issue(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Báo lỗi",
+            UiLang::En => "Issues",
         }
     }
 

@@ -130,6 +130,7 @@ pub struct HubUiGates {
     pub nav_tab_after_capture: ControlGate,
     pub nav_tab_appearance: ControlGate,
     pub nav_tab_general: ControlGate,
+    pub nav_tab_about: ControlGate,
     pub btn_quit_app: ControlGate,
 
     // Tab 1: Phím tắt / Shortcuts
@@ -165,15 +166,20 @@ pub struct HubUiGates {
     pub seg_pos_remember_last: ControlGate,
     pub swatch_smart_colors: [ControlGate; 6],
     pub btn_smart_custom_color: ControlGate,
+    pub seg_smart_border_solid: ControlGate,
+    pub seg_smart_border_dashed: ControlGate,
     pub tgl_smart_border_glow: ControlGate,
 
-    // Tab 5: Chung / General
+    // Tab 5: Chung / General & Tab 6: Giới thiệu / About
     pub combo_language: ControlGate,
     pub tgl_start_with_windows: ControlGate,
     pub tgl_start_minimized: ControlGate,
     pub tgl_close_to_tray: ControlGate,
     pub btn_open_config_json: ControlGate,
     pub btn_open_config_reg: ControlGate,
+    pub btn_open_github: ControlGate,
+    pub btn_open_releases: ControlGate,
+    pub btn_report_issue: ControlGate,
     pub btn_check_update: ControlGate,
 
     // Footer
@@ -274,6 +280,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         nav_tab_after_capture: nav_gate(),
         nav_tab_appearance: nav_gate(),
         nav_tab_general: nav_gate(),
+        nav_tab_about: nav_gate(),
         btn_quit_app,
         tgl_intercept_prtscn: gate_open_or_busy(),
         tgl_intercept_win_shift_s: gate_open_or_busy(),
@@ -301,6 +308,8 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         seg_pos_remember_last: gate_open_or_busy(),
         swatch_smart_colors: std::array::from_fn(|_| gate_open_or_busy()),
         btn_smart_custom_color: gate_open_or_busy(),
+        seg_smart_border_solid: gate_open_or_busy(),
+        seg_smart_border_dashed: gate_open_or_busy(),
         tgl_smart_border_glow: gate_open_or_busy(),
         combo_language: gate_open_or_busy(),
         tgl_start_with_windows: gate_open_or_busy(),
@@ -308,6 +317,9 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         tgl_close_to_tray: gate_open_or_busy(),
         btn_open_config_json: gate_open_or_busy(),
         btn_open_config_reg: gate_open_or_busy(),
+        btn_open_github: nav_gate(),
+        btn_open_releases: nav_gate(),
+        btn_report_issue: nav_gate(),
         btn_check_update,
         btn_reset_defaults,
     }

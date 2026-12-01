@@ -1,5 +1,5 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
-## Win PrintScreen Enhance (`v0.9.0`) — Tự Cập Nhật Thay Thế Tệp `.exe` Thủ Công (`src/updater.rs`), Tùy Biến Màu Viền & Glow Chụp Thông Minh, Giao Diện Sáng/Tối & Song Ngữ `En–Vi`
+## Win PrintScreen Enhance (`v0.9.1`) — Mục Giới Thiệu (`About` + Liên Kết GitHub), Đường Viền Nét Liền / Nét Đứt, Hào Quang Glow Quang Học 2× & Tự Cập Nhật Thủ Công (`src/updater.rs`)
 
 **Cập nhật lần cuối:** `2026-12-02`
 **Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
@@ -71,12 +71,13 @@
 - **Tooltip độ trễ tự nhiên + mờ dần 60 FPS (`sync_tooltip_target` + `draw_active_tooltip_faded`) & Nút Chụp lại `\u{E722}`:**
   - Chờ tự nhiên `380 ms` khi mới đưa chuột vào nút (`95 ms` khi lướt nhanh sang nút kế cận), sau đó kết xuất mờ dần + nâng nhẹ `2.5px` (`PopupThemeTransition` ~`105 ms` fade-in / ~`90 ms` fade-out) trên vùng đệm DIB và tự ngắt `KillTimer` khi ổn định (`0% CPU`).
   - Nút `Chụp lại` cạnh nút `Snipping Tool` trên thanh hậu kỳ dùng biểu tượng máy ảnh `\u{E722}` thay vì mũi tên xoay tròn.
-- `HubTab` (5 nhóm theo đúng thứ tự thiết kế chuẩn STE100):
+- `HubTab` (6 nhóm theo đúng thứ tự thiết kế chuẩn STE100):
   1. `Hotkeys` (**Phím tắt** — `PrintScreen`, `Win + Shift + S` + **6 phím tắt riêng cho từng loại chụp**: `Chụp thông minh`, `Vùng chữ nhật`, `Cửa sổ`, `Toàn màn hình`, `Vùng tự do`, `Quay màn hình`; hỗ trợ phím `Delete` xóa nhanh về `Không dùng`)
   2. `WhenCapturing` (**Khi chụp** — `Kiểu chụp mặc định` mở menu Dropdown xổ xuống thật chuẩn WinUI 3 + nhóm **`Sau khi chọn vùng chụp`** dạng 2 dòng công tắc loại trừ lẫn nhau: `Chỉ lưu vào Clipboard` hoặc `Lưu vào Clipboard và hiện thanh tùy chỉnh`)
   3. `AfterCapture` (**Sau khi chụp** — gồm `Hiện thông báo sau khi chụp`, `Mở ngay trong Snipping Tool`, `Tự động lưu tệp PNG` [mặc định **Bật** giống Windows 11], **`Định dạng tên tệp`** [`Ngày tháng + STT` (`2026-12-02.png` -> `2026-12-02 (2).png`), `Ngày giờ đầy đủ` (`2026-12-02_01-15-42.png`), `Screenshot + Ngày giờ`, `Screenshot + STT` (`Screenshot (N).png`)], và `Thư mục lưu` ưu tiên `SHGetKnownFolderPath(FOLDERID_Screenshots)`)
-  4. `Appearance` (**Giao diện** — `Chế độ màu`, `Khung chọn chế độ chụp`, `Khung chọn sau khi chụp`: `Windows 11 / macOS / Linux / Huawei`, `Vị trí khung chọn ở lần chụp tiếp`, và thẻ **`Viền Chụp thông minh`**: 6 ô màu có sẵn + hộp thoại chọn màu `ChooseColorW` tùy ý `smart_border_rgb` + công tắc bật/tắt vầng phát sáng `smart_border_glow`)
+  4. `Appearance` (**Giao diện** — `Chế độ màu`, `Khung chọn chế độ chụp`, `Khung chọn sau khi chụp`: `Windows 11 / macOS / Linux / Huawei`, `Vị trí khung chọn ở lần chụp tiếp`, và thẻ **`Viền Chụp thông minh`** (`SchemaVersion = 11`): 6 ô màu có sẵn + hộp thoại chọn màu `ChooseColorW` tùy ý `smart_border_rgb` + chọn **`Kiểu đường bao quanh`** [`Nét liền` (`SmartBorderStyle::Solid`) / `Nét đứt` (`SmartBorderStyle::Dashed`, `draw_dashed_rect_thick` co giãn theo DPI)] + công tắc bật/tắt hào quang phát xạ quang học 2× `smart_border_glow` (`emit_glow_pixel`: 62% Screen Additive + 38% Alpha Tint, tỏa rộng `17–30px * DPI` ra ngoài kèm viền sáng nội biên để cả cửa sổ phóng đại toàn màn hình vẫn rực sáng))
   5. `General` (**Chung** — `Ngôn ngữ hiển thị`, `Khởi động cùng Windows`, `Khởi động thu nhỏ vào khay hệ thống`, `Thu nhỏ vào khay khi đóng cửa sổ`, `Nơi lưu cấu hình`, và thẻ **`Cập nhật phần mềm`** thủ công)
+  6. `About` (**Giới thiệu** — thông tin phiên bản `Win PrintScreen Enhance`, tác giả `PitroyTech`, giấy phép `MIT License`, 3 nút mở trực tiếp **`Trang GitHub`**, **`Bản phát hành`** (`/releases`), **`Báo lỗi`** (`/issues`) qua `ShellExecuteW`, cùng thẻ **`Cập nhật phần mềm`** thủ công; tự động mở thẳng tab `Giới thiệu` ngay sau khi cập nhật thành công `--post-update`)
 
 ### 1.6. `src/updater.rs` — Kiểm Tra & Tự Tải Bản Cập Nhật Thủ Công Qua `WinHTTP` + Tự Thay Thế Nguyên Tử Tệp `.exe` Đang Chạy (`v0.9.0`)
 - `start_manual_check_and_download()`, `run_update_workflow()` & `sha256_hex()`:

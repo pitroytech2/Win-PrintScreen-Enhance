@@ -255,8 +255,38 @@ pub fn draw_soft_shadow(
     }
 }
 
-/// Vẽ vầng sáng màu tỏa ra bên ngoài khung vùng chụp đóng băng (`d >= -0.5 && d < spread`)
-/// — giữ nguyên 100% điểm ảnh gốc bên trong vùng chọn, chỉ phát sáng nhịp thở ra viền ngoài!
+/// Hoà trộn phát xạ quang học (60% Screen Additive + 40% Alpha Tint):
+/// Giúp vầng sáng Glow tỏa rạng rỡ trên nền tối xám khói đồng thời vẫn giữ sắc màu rõ nét trên nền trắng.
+#[inline]
+fn emit_glow_pixel(dst: &mut [u8], r: u8, g: u8, b: u8, intensity: f32) {
+    let k = intensity.clamp(0.0, 1.0);
+    if k <= 0.004 {
+        return;
+    }
+    let db = dst[0] as f32;
+    let dg = dst[1] as f32;
+    let dr = dst[2] as f32;
+
+    // Thành phần phát sáng cộng tính (Screen blend) tỏa hào quang ra vùng xám mờ bên ngoài
+    let sb = db + (b as f32) * k * ((255.0 - db) / 255.0);
+    let sg = dg + (g as f32) * k * ((255.0 - dg) / 255.0);
+    let sr = dr + (r as f32) * k * ((255.0 - dr) / 255.0);
+
+    // Thành phần nhuộm sắc độ (Alpha tint) để vẫn nổi bật trên cửa sổ nền trắng tinh
+    let inv = 1.0 - k;
+    let ab = db * inv + (b as f32) * k;
+    let ag = dg * inv + (g as f32) * k;
+    let ar = dr * inv + (r as f32) * k;
+
+    dst[0] = (sb * 0.62 + ab * 0.38).round().clamp(0.0, 255.0) as u8;
+    dst[1] = (sg * 0.62 + ag * 0.38).round().clamp(0.0, 255.0) as u8;
+    dst[2] = (sr * 0.62 + ar * 0.38).round().clamp(0.0, 255.0) as u8;
+    dst[3] = 255;
+}
+
+/// Vẽ hào quang màu tỏa sáng rõ rệt quanh đường biên vùng chụp (`-inner_rim <= d < spread`):
+/// Kết hợp lõi sáng rực sát mép (`corona`) + quầng tán xạ rộng ra ngoài (`halo`) + viền sáng nội biên mảnh
+/// để kể cả cửa sổ phóng đại toàn màn hình sát rìa vẫn thấy rõ ánh sáng tỏa ra (< 0.25ms ở 4K).
 pub fn draw_colored_outer_glow(
     buf: &mut [u8],
     bw: i32,
@@ -279,6 +309,8 @@ pub fn draw_colored_outer_glow(
     let cx = (rect.left as f32) + half_w;
     let cy = (rect.top as f32) + half_h;
 
+    let inner_rim = (spread * 0.34).clamp(3.0, 9.0);
+    let inner_pad = (inner_rim.ceil() as i32) + 2;
     let pad = (spread.ceil() as i32) + 2;
     let x0 = (rect.left - pad).max(0);
     let y0 = (rect.top - pad).max(0);
@@ -286,44 +318,91 @@ pub fn draw_colored_outer_glow(
     let y1 = (rect.bottom + pad).min(bh);
 
     let stride = (bw as usize) * 4;
-    let col = Rgba(glow_rgb.0, glow_rgb.1, glow_rgb.2, max_alpha);
+    let peak_k = (max_alpha as f32) / 255.0;
+    // Tăng nhẹ độ sáng tâm phát quang sát vạch biên giống đèn ống huỳnh quang
+    let core_r = glow_rgb.0.saturating_add(38);
+    let core_g = glow_rgb.1.saturating_add(38);
+    let core_b = glow_rgb.2.saturating_add(38);
+
+    #[inline]
+    fn shade_glow_at(
+        dst: &mut [u8],
+        d: f32,
+        spread: f32,
+        inner_rim: f32,
+        peak_k: f32,
+        glow_rgb: (u8, u8, u8),
+        core_rgb: (u8, u8, u8),
+    ) {
+        if d >= 0.0 && d < spread {
+            let t = 1.0 - (d / spread);
+            // Quầng rộng mượt + nhân sáng mạnh sát viền (t^1.45 + 0.45 * t^4)
+            let halo = t * t.sqrt();
+            let core = t * t * t * t;
+            let k = (peak_k * (0.72 * halo + 0.46 * core)).clamp(0.0, 0.96);
+            if d < 3.2 {
+                emit_glow_pixel(dst, core_rgb.0, core_rgb.1, core_rgb.2, k);
+            } else {
+                emit_glow_pixel(dst, glow_rgb.0, glow_rgb.1, glow_rgb.2, k);
+            }
+        } else if d > -inner_rim && d < 0.0 {
+            let ti = 1.0 - ((-d) / inner_rim);
+            let k = (peak_k * 0.52 * ti * ti).clamp(0.0, 0.72);
+            emit_glow_pixel(dst, core_rgb.0, core_rgb.1, core_rgb.2, k);
+        }
+    }
 
     for y in y0..y1 {
-        // Bỏ qua nhanh dải điểm ảnh nằm sâu bên trong vùng chọn để đạt < 0.2ms ngay cả ở 4K!
-        let inside_y = y > rect.top + 1 && y < rect.bottom - 1;
+        let inside_y = y > rect.top + inner_pad && y < rect.bottom - inner_pad;
         let py = (y as f32) + 0.5;
         let row_off = (y as usize) * stride;
 
         if inside_y {
-            // Chỉ quét viền trái và viền phải bên ngoài
-            let left_end = (rect.left + 1).min(x1);
+            let left_end = (rect.left + inner_pad).min(x1);
             for x in x0..left_end {
                 let px = (x as f32) + 0.5;
-                let d = sdf_round_rect(px, py, cx, cy, half_w, half_h, 0.0);
-                if d >= -0.5 && d < spread {
-                    let t = (1.0 - (d.max(0.0) / spread)).clamp(0.0, 1.0);
-                    let off = row_off + (x as usize) * 4;
-                    blend_pixel(&mut buf[off..off + 4], col, t * t);
-                }
+                let d = (rect.left as f32) - px;
+                let off = row_off + (x as usize) * 4;
+                shade_glow_at(
+                    &mut buf[off..off + 4],
+                    d,
+                    spread,
+                    inner_rim,
+                    peak_k,
+                    glow_rgb,
+                    (core_r, core_g, core_b),
+                );
             }
-            let right_start = (rect.right - 1).max(x0);
+            let right_start = (rect.right - inner_pad).max(x0);
             for x in right_start..x1 {
                 let px = (x as f32) + 0.5;
-                let d = sdf_round_rect(px, py, cx, cy, half_w, half_h, 0.0);
-                if d >= -0.5 && d < spread {
-                    let t = (1.0 - (d.max(0.0) / spread)).clamp(0.0, 1.0);
-                    let off = row_off + (x as usize) * 4;
-                    blend_pixel(&mut buf[off..off + 4], col, t * t);
-                }
+                let d = px - (rect.right as f32);
+                let off = row_off + (x as usize) * 4;
+                shade_glow_at(
+                    &mut buf[off..off + 4],
+                    d,
+                    spread,
+                    inner_rim,
+                    peak_k,
+                    glow_rgb,
+                    (core_r, core_g, core_b),
+                );
             }
         } else {
             for x in x0..x1 {
                 let px = (x as f32) + 0.5;
                 let d = sdf_round_rect(px, py, cx, cy, half_w, half_h, 0.0);
-                if d >= -0.5 && d < spread {
-                    let t = (1.0 - (d.max(0.0) / spread)).clamp(0.0, 1.0);
+                if d > -inner_rim && d < spread {
                     let off = row_off + (x as usize) * 4;
-                    blend_pixel(&mut buf[off..off + 4], col, t * t);
+                    shade_glow_at(
+                        &mut buf[off..off + 4],
+                        d,
+                        spread,
+                        inner_rim,
+                        peak_k,
+                        glow_rgb,
+                        (core_r, core_g, core_b),
+                    );
                 }
             }
         }
@@ -634,6 +713,58 @@ pub fn draw_dashed_rect(
         let on = ((y - rect.top).rem_euclid(step)) < dash_len;
         put(rect.left, y, on);
         put(rect.right.saturating_sub(1), y, on);
+    }
+}
+
+/// Khung nét đứt có độ dày theo DPI (`thickness` px) dành cho viền Chụp thông minh / Vùng chọn.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_dashed_rect_thick(
+    buf: &mut [u8],
+    bw: i32,
+    bh: i32,
+    rect: RECT,
+    thickness: i32,
+    dash_len: i32,
+    gap_len: i32,
+    dash_col: Rgba,
+    gap_col: Rgba,
+) {
+    if rect.right <= rect.left || rect.bottom <= rect.top {
+        return;
+    }
+    let th = thickness.clamp(1, 8);
+    let step = (dash_len + gap_len).max(2);
+    let stride = (bw as usize) * 4;
+
+    let mut put = |x: i32, y: i32, is_dash: bool| {
+        if x >= 0 && x < bw && y >= 0 && y < bh {
+            let col = if is_dash { dash_col } else { gap_col };
+            if col.3 > 0 {
+                let off = (y as usize) * stride + (x as usize) * 4;
+                blend_pixel(&mut buf[off..off + 4], col, 1.0);
+            }
+        }
+    };
+
+    for t in 0..th {
+        let top_y = rect.top + t;
+        let bot_y = rect.bottom.saturating_sub(1 + t);
+        for x in rect.left..rect.right {
+            let on = ((x - rect.left).rem_euclid(step)) < dash_len;
+            put(x, top_y, on);
+            if bot_y > top_y {
+                put(x, bot_y, on);
+            }
+        }
+        let left_x = rect.left + t;
+        let right_x = rect.right.saturating_sub(1 + t);
+        for y in (rect.top + th)..(rect.bottom - th).max(rect.top + th) {
+            let on = ((y - rect.top).rem_euclid(step)) < dash_len;
+            put(left_x, y, on);
+            if right_x > left_x {
+                put(right_x, y, on);
+            }
+        }
     }
 }
 
