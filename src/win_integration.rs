@@ -1,0 +1,955 @@
+use std::ffi::c_void;
+use std::fs::{self, File};
+use std::io::BufWriter;
+use std::mem::size_of;
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use windows::core::{HSTRING, PCWSTR};
+use windows::Data::Xml::Dom::XmlDocument;
+use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+    RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_ENUMERATE_SUB_KEYS, KEY_READ, KEY_SET_VALUE,
+    KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
+};
+
+use crate::config::app_data_root;
+use crate::fluent_gfx::{fill_round_rect_aa, Rgba};
+use crate::i18n::{Tr, UiLang};
+use crate::snipping_bridge::{
+    launch_in_snipping_tool, next_permanent_png_path, write_bgra_png_atomic,
+};
+
+const AUMID_ID: &str = "PitroyTech.WinPrintScreenEnhance";
+const TOAST_TAG: &str = "wpe_live";
+const TOAST_GROUP: &str = "wpe_group";
+const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_VALUE_NAME: &str = "WinPrintScreenEnhance";
+const LEGACY_RUN_VALUE_NAME: &str = "SmartSnip";
+
+/// Đồng bộ khóa `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance` (không cần quyền Admin).
+pub fn sync_autostart_registry(enable: bool) -> Result<(), String> {
+    unsafe {
+        let subkey: Vec<u16> = format!("{}\0", RUN_SUBKEY).encode_utf16().collect();
+        let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
+        let legacy_name: Vec<u16> = format!("{}\0", LEGACY_RUN_VALUE_NAME).encode_utf16().collect();
+        let mut hkey = HKEY::default();
+
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        )
+        .ok()
+        .map_err(|e| format!("Không mở được Registry khởi động: {}", e))?;
+
+        let _ = RegDeleteValueW(hkey, PCWSTR(legacy_name.as_ptr()));
+        let res = if enable {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("Không đọc được đường dẫn thực thi: {}", e))?;
+            let cmd = format!("\"{}\" --startup", exe.to_string_lossy());
+            write_reg_sz(hkey, Some(&val_name), &cmd)
+        } else {
+            let _ = RegDeleteValueW(hkey, PCWSTR(val_name.as_ptr()));
+            Ok(())
+        };
+
+        let _ = RegCloseKey(hkey);
+        res
+    }
+}
+
+/// Đăng ký `AppUserModelID` (kèm biểu tượng PNG sắc nét) và giao thức `smartsnip:` trong `HKCU\Software\Classes`
+/// để thông báo Windows 11 Action Center hiển thị đúng tên `Win PrintScreen Enhance` & nhấp vào mở thẳng Snipping Tool!
+pub fn ensure_aumid_and_protocol_registered() {
+    let icon_path = ensure_app_icon_png();
+    let Ok(exe_path) = std::env::current_exe() else {
+        return;
+    };
+    let exe_str = exe_path.to_string_lossy();
+
+    unsafe {
+        // 1. HKCU\Software\Classes\AppUserModelId\PitroyTech.WinPrintScreenEnhance
+        if let Ok(hk) = create_hkcu_key(&format!(
+            "Software\\Classes\\AppUserModelId\\{}",
+            AUMID_ID
+        )) {
+            let name_dn: Vec<u16> = "DisplayName\0".encode_utf16().collect();
+            let _ = write_reg_sz(hk, Some(&name_dn), "Win PrintScreen Enhance");
+            if let Some(ref ic) = icon_path {
+                let name_ic: Vec<u16> = "IconUri\0".encode_utf16().collect();
+                let _ = write_reg_sz(hk, Some(&name_ic), &ic.to_string_lossy());
+            }
+            let _ = RegCloseKey(hk);
+        }
+
+        // 2. HKCU\Software\Classes\smartsnip (Protocol Handler)
+        if let Ok(hk_proto) = create_hkcu_key("Software\\Classes\\smartsnip") {
+            let _ = write_reg_sz(hk_proto, None, "URL:SmartSnip Protocol");
+            let url_proto: Vec<u16> = "URL Protocol\0".encode_utf16().collect();
+            let _ = write_reg_sz(hk_proto, Some(&url_proto), "");
+            let _ = RegCloseKey(hk_proto);
+        }
+
+        if let Ok(hk_cmd) = create_hkcu_key("Software\\Classes\\smartsnip\\shell\\open\\command") {
+            let cmd = format!("\"{}\" --toast-open \"%1\"", exe_str);
+            let _ = write_reg_sz(hk_cmd, None, &cmd);
+            let _ = RegCloseKey(hk_cmd);
+        }
+    }
+}
+
+/// Xử lý khi người dùng nhấp vào thẻ Thông báo Windows 11 hoặc nút "Mở trong Snipping Tool".
+pub fn handle_toast_protocol_uri(raw_uri: &str) {
+    let trimmed = raw_uri.trim().trim_matches('"');
+    if let Some(idx) = trimmed.find("file=") {
+        let encoded = &trimmed[idx + 5..];
+        let path_str = percent_decode_utf8(encoded);
+        let p = Path::new(&path_str);
+        // Chờ tối đa 400ms nếu ảnh 4K độ phân giải gốc đang hoàn tất đổi tên nguyên tử `.tmp -> .png`
+        for _ in 0..20 {
+            if p.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        if p.exists() {
+            let _ = launch_in_snipping_tool(p);
+        }
+    }
+}
+
+/// Dọn bớt tệp đệm cũ sau khi thông báo đã hiển thị xong (ngoài đường găng độ trễ!).
+fn prune_toast_cache_dir(cache_dir: &Path) {
+    if let Ok(entries) = fs::read_dir(cache_dir) {
+        let mut files: Vec<(u64, PathBuf)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("png") {
+                    let mtime = e
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    Some((mtime, p))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if files.len() > 24 {
+            files.sort_by_key(|k| k.0);
+            for (_, old_p) in files.iter().take(files.len() - 24) {
+                let _ = fs::remove_file(old_p);
+            }
+        }
+    }
+}
+
+/// Gửi Thông báo Windows 11 gốc (`Windows.UI.Notifications.ToastNotificationManager`)
+/// hỗ trợ tách riêng `hero_image_file` (ảnh thu nhỏ siêu tốc <= 640px để Shell giải mã < 3ms)
+/// và `launch_target_file` (ảnh 4K gốc 100% sắc nét để mở trong Snipping Tool OneOCR),
+/// đồng thời tái sử dụng `ToastNotifier` đã khởi động sẵn và xóa hàng đợi cũ để hiện tức thì!
+pub fn send_native_win11_hero_toast_fast(
+    cached_notifier: Option<&ToastNotifier>,
+    title: &str,
+    subtitle: &str,
+    hero_image_file: Option<&Path>,
+    launch_target_file: Option<&Path>,
+    open_snip_btn_label: Option<&str>,
+) -> Result<(), String> {
+    let launch_uri = if let Some(p) = launch_target_file {
+        format!("smartsnip:ocr?file={}", percent_encode_path(&p.to_string_lossy()))
+    } else {
+        "smartsnip:noop".to_string()
+    };
+
+    let hero_xml = if let Some(p) = hero_image_file {
+        let file_uri = path_to_file_uri(p);
+        format!(
+            "<image placement=\"hero\" src=\"{}\"/>",
+            xml_escape(&file_uri)
+        )
+    } else {
+        String::new()
+    };
+
+    let actions_xml = if let (Some(btn_lbl), Some(_)) = (open_snip_btn_label, launch_target_file) {
+        format!(
+            "<actions><action content=\"{}\" activationType=\"protocol\" arguments=\"{}\"/></actions>",
+            xml_escape(btn_lbl),
+            xml_escape(&launch_uri)
+        )
+    } else {
+        String::new()
+    };
+
+    let xml_payload = format!(
+        "<toast activationType=\"protocol\" launch=\"{}\"><visual><binding template=\"ToastGeneric\">{hero}<text>{t}</text><text>{s}</text></binding></visual>{act}</toast>",
+        xml_escape(&launch_uri),
+        hero = hero_xml,
+        t = xml_escape(title),
+        s = xml_escape(subtitle),
+        act = actions_xml,
+    );
+
+    let aumid_hs = HSTRING::from(AUMID_ID);
+    let tag_hs = HSTRING::from(TOAST_TAG);
+    let grp_hs = HSTRING::from(TOAST_GROUP);
+
+    let doc = XmlDocument::new().map_err(|e| format!("XmlDocument::new lỗi: {}", e))?;
+    doc.LoadXml(&HSTRING::from(xml_payload))
+        .map_err(|e| format!("LoadXml lỗi: {}", e))?;
+
+    let toast =
+        ToastNotification::CreateToastNotification(&doc).map_err(|e| format!("Toast lỗi: {}", e))?;
+    let _ = toast.SetTag(&tag_hs);
+    let _ = toast.SetGroup(&grp_hs);
+
+    // Xóa thẻ popup đang treo (nếu vừa chụp cách đó 1-4 giây) để Windows 11 không giữ thông báo mới trong hàng đợi 5s!
+    if let Ok(hist) = ToastNotificationManager::History() {
+        let _ = hist.RemoveGroupedTagWithId(&tag_hs, &grp_hs, &aumid_hs);
+    }
+
+    if let Some(notifier) = cached_notifier {
+        notifier
+            .Show(&toast)
+            .map_err(|e| format!("Notifier::Show lỗi: {}", e))?;
+    } else {
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&aumid_hs)
+            .map_err(|e| format!("CreateToastNotifier lỗi: {}", e))?;
+        notifier
+            .Show(&toast)
+            .map_err(|e| format!("Notifier::Show lỗi: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// Tạo ảnh thu nhỏ Hero (chiều rộng tối đa 640px, RGB 24-bit, `NoFilter` + `Fast`) trong ~1.5ms
+/// để Windows 11 Action Center nạp và bung thông báo tức thì ngay khi thả chuột!
+fn write_fast_hero_thumbnail_png(
+    out_path: &Path,
+    src_w: u32,
+    src_h: u32,
+    bgra_top_down: &[u8],
+) -> Result<(), String> {
+    if src_w == 0 || src_h == 0 {
+        return Err("Kích thước ảnh rỗng".to_string());
+    }
+    let max_hero_w: u32 = 640;
+    let (dst_w, dst_h) = if src_w > max_hero_w {
+        let dh = ((src_h as u64 * max_hero_w as u64) / (src_w as u64)).max(1) as u32;
+        (max_hero_w, dh)
+    } else {
+        (src_w, src_h)
+    };
+
+    let src_stride = (src_w as usize) * 4;
+    let mut rgb = Vec::with_capacity((dst_w as usize) * (dst_h as usize) * 3);
+    for dy in 0..dst_h {
+        let sy = (((dy as u64) * (src_h as u64)) / (dst_h as u64)) as usize;
+        let row_off = sy * src_stride;
+        for dx in 0..dst_w {
+            let sx = (((dx as u64) * (src_w as u64)) / (dst_w as u64)) as usize;
+            let px_off = row_off + sx * 4;
+            if px_off + 3 < bgra_top_down.len() {
+                let a = bgra_top_down[px_off + 3] as u32;
+                let inv = 255 - a;
+                // Pha vùng góc trong suốt / bóng đổ lên nền sáng trung tính để ảnh xem trước Hero Toast luôn sắc nét
+                let r = ((bgra_top_down[px_off + 2] as u32 * a + 245 * inv + 127) / 255) as u8;
+                let g = ((bgra_top_down[px_off + 1] as u32 * a + 246 * inv + 127) / 255) as u8;
+                let b = ((bgra_top_down[px_off] as u32 * a + 248 * inv + 127) / 255) as u8;
+                rgb.push(r);
+                rgb.push(g);
+                rgb.push(b);
+            } else {
+                rgb.extend_from_slice(&[245, 246, 248]);
+            }
+        }
+    }
+
+    let f = File::create(out_path).map_err(|e| format!("Lỗi tạo Hero PNG: {}", e))?;
+    let mut enc = png::Encoder::new(BufWriter::new(f), dst_w, dst_h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::Fast);
+    enc.set_filter(png::FilterType::NoFilter);
+    let mut writer = enc.write_header().map_err(|e| format!("Lỗi header Hero PNG: {}", e))?;
+    writer
+        .write_image_data(&rgb)
+        .map_err(|e| format!("Lỗi ghi Hero PNG: {}", e))?;
+    writer.finish().map_err(|e| format!("Lỗi đóng Hero PNG: {}", e))?;
+    Ok(())
+}
+
+/// Trích xuất khung PNG 64×64 khử răng cưa 4× MSAA trực tiếp từ tài nguyên nhúng `assets/app_icon.ico`
+/// để biểu tượng trên thông báo Windows 11 Action Center luôn đồng bộ 100% với biểu tượng ứng dụng.
+fn extract_png_frame_from_ico(ico_bytes: &[u8], target_width: u8) -> Option<&[u8]> {
+    if ico_bytes.len() < 6 {
+        return None;
+    }
+    let count = u16::from_le_bytes([ico_bytes[4], ico_bytes[5]]) as usize;
+    let dir_end = 6usize.saturating_add(count.saturating_mul(16));
+    if ico_bytes.len() < dir_end {
+        return None;
+    }
+    for i in 0..count {
+        let ent = 6 + i * 16;
+        let w = ico_bytes[ent];
+        let size = u32::from_le_bytes([
+            ico_bytes[ent + 8],
+            ico_bytes[ent + 9],
+            ico_bytes[ent + 10],
+            ico_bytes[ent + 11],
+        ]) as usize;
+        let offset = u32::from_le_bytes([
+            ico_bytes[ent + 12],
+            ico_bytes[ent + 13],
+            ico_bytes[ent + 14],
+            ico_bytes[ent + 15],
+        ]) as usize;
+        let end = offset.saturating_add(size);
+        if w == target_width && size > 8 && end <= ico_bytes.len() {
+            let slice = &ico_bytes[offset..end];
+            if slice.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return Some(slice);
+            }
+        }
+    }
+    None
+}
+
+fn ensure_app_icon_png() -> Option<PathBuf> {
+    const EMBEDDED_ICO: &[u8] = include_bytes!("../assets/app_icon.ico");
+    let dir = app_data_root();
+    let _ = fs::create_dir_all(&dir);
+    let icon_file = dir.join("wpe_fluent2_aumid_icon.png");
+    if let Ok(meta) = fs::metadata(&icon_file) {
+        if meta.len() > 512 {
+            return Some(icon_file);
+        }
+    }
+
+    if let Some(png_bytes) = extract_png_frame_from_ico(EMBEDDED_ICO, 64)
+        .or_else(|| extract_png_frame_from_ico(EMBEDDED_ICO, 48))
+    {
+        if fs::write(&icon_file, png_bytes).is_ok() {
+            return Some(icon_file);
+        }
+    }
+
+    let sz = 64i32;
+    let mut bgra = vec![0u8; (sz * sz * 4) as usize];
+    fill_round_rect_aa(
+        &mut bgra,
+        sz,
+        sz,
+        windows::Win32::Foundation::RECT {
+            left: 4,
+            top: 4,
+            right: 60,
+            bottom: 60,
+        },
+        14.0,
+        Rgba::rgb(0, 103, 192),
+        None,
+    );
+    fill_round_rect_aa(
+        &mut bgra,
+        sz,
+        sz,
+        windows::Win32::Foundation::RECT {
+            left: 16,
+            top: 18,
+            right: 48,
+            bottom: 46,
+        },
+        6.0,
+        Rgba(0, 0, 0, 0),
+        Some((3.5, Rgba::rgb(255, 255, 255))),
+    );
+    fill_round_rect_aa(
+        &mut bgra,
+        sz,
+        sz,
+        windows::Win32::Foundation::RECT {
+            left: 26,
+            top: 26,
+            right: 38,
+            bottom: 38,
+        },
+        6.0,
+        Rgba::rgb(255, 255, 255),
+        None,
+    );
+
+    if write_rgba_png_file(&icon_file, sz as u32, sz as u32, &bgra).is_ok() {
+        Some(icon_file)
+    } else {
+        None
+    }
+}
+
+fn write_rgba_png_file(
+    out_path: &Path,
+    width: u32,
+    height: u32,
+    bgra_top_down: &[u8],
+) -> Result<(), String> {
+    let mut rgba = Vec::with_capacity((width as usize) * (height as usize) * 4);
+    for px in bgra_top_down.chunks_exact(4) {
+        rgba.push(px[2]);
+        rgba.push(px[1]);
+        rgba.push(px[0]);
+        rgba.push(px[3].max(if px[0] == 0 && px[1] == 0 && px[2] == 0 && px[3] == 0 { 0 } else { 255 }));
+    }
+    let f = File::create(out_path).map_err(|e| format!("Lỗi tạo PNG: {}", e))?;
+    let mut enc = png::Encoder::new(BufWriter::new(f), width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::Fast);
+    let mut writer = enc.write_header().map_err(|e| format!("Lỗi header PNG: {}", e))?;
+    writer
+        .write_image_data(&rgba)
+        .map_err(|e| format!("Lỗi ghi PNG: {}", e))?;
+    writer.finish().map_err(|e| format!("Lỗi đóng PNG: {}", e))?;
+    Ok(())
+}
+
+fn path_to_file_uri(p: &Path) -> String {
+    let raw = p.to_string_lossy().replace('\\', "/");
+    let clean = raw.strip_prefix("//?/").unwrap_or(&raw);
+    let mut out = String::from("file:///");
+    for b in clean.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push_str(&format!("%{:02X}", b));
+            }
+        }
+    }
+    out
+}
+
+fn percent_encode_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 16);
+    for b in s.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(*b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn percent_decode_utf8(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+unsafe fn create_hkcu_key(subkey_str: &str) -> Result<HKEY, String> {
+    let subkey: Vec<u16> = format!("{}\0", subkey_str).encode_utf16().collect();
+    let mut hk = HKEY::default();
+    RegCreateKeyExW(
+        HKEY_CURRENT_USER,
+        PCWSTR(subkey.as_ptr()),
+        0,
+        None,
+        REG_OPTION_NON_VOLATILE,
+        KEY_WRITE,
+        None,
+        &mut hk,
+        None,
+    )
+    .ok()
+    .map_err(|e| format!("RegCreateKeyExW lỗi: {}", e))?;
+    Ok(hk)
+}
+
+unsafe fn write_reg_sz(hkey: HKEY, name_wide: Option<&[u16]>, value: &str) -> Result<(), String> {
+    let wide_val: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    let byte_slice = std::slice::from_raw_parts(wide_val.as_ptr() as *const u8, wide_val.len() * 2);
+    let name_ptr = name_wide.map(|n| PCWSTR(n.as_ptr())).unwrap_or(PCWSTR::null());
+    RegSetValueExW(hkey, name_ptr, 0, REG_SZ, Some(byte_slice))
+        .ok()
+        .map_err(|e| format!("RegSetValueExW lỗi: {}", e))
+}
+
+/// Tự động bật `IsPromoted = 1` trong `HKCU\Control Panel\NotifyIconSettings` cho tệp `.exe` hiện tại
+/// (chạy ngay lập tức và lặp lại sau 450ms sau khi `explorer.exe` tạo khóa mới) để biểu tượng luôn hiện rõ trên Taskbar!
+pub fn promote_tray_icon_visibility() {
+    promote_tray_icon_visibility_once();
+    let _ = thread::Builder::new()
+        .name("wpe-tray-promote".to_string())
+        .spawn(|| {
+            thread::sleep(std::time::Duration::from_millis(450));
+            promote_tray_icon_visibility_once();
+        });
+}
+
+fn promote_tray_icon_visibility_once() {
+    let Ok(cur_exe) = std::env::current_exe() else {
+        return;
+    };
+    let exe_norm = cur_exe.to_string_lossy().to_lowercase();
+    let exe_name = cur_exe
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if exe_name.is_empty() {
+        return;
+    }
+
+    unsafe {
+        let root_subkey: Vec<u16> = "Control Panel\\NotifyIconSettings\0".encode_utf16().collect();
+        let mut hroot = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(root_subkey.as_ptr()),
+            0,
+            KEY_ENUMERATE_SUB_KEYS | KEY_READ,
+            &mut hroot,
+        )
+        .is_err()
+        {
+            return;
+        }
+
+        let mut index = 0u32;
+        loop {
+            let mut name_buf = [0u16; 128];
+            let mut name_len = name_buf.len() as u32;
+            if RegEnumKeyExW(
+                hroot,
+                index,
+                windows::core::PWSTR(name_buf.as_mut_ptr()),
+                &mut name_len,
+                None,
+                windows::core::PWSTR::null(),
+                None,
+                None,
+            )
+            .is_err()
+            {
+                break;
+            }
+            index += 1;
+
+            let child_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            let child_path: Vec<u16> = format!(
+                "Control Panel\\NotifyIconSettings\\{}\0",
+                child_name
+            )
+            .encode_utf16()
+            .collect();
+
+            let val_exec: Vec<u16> = "ExecutablePath\0".encode_utf16().collect();
+            let mut path_buf = [0u16; 520];
+            let mut cb = (path_buf.len() * 2) as u32;
+            if RegGetValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(child_path.as_ptr()),
+                PCWSTR(val_exec.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(path_buf.as_mut_ptr() as *mut c_void),
+                Some(&mut cb),
+            )
+            .is_ok()
+            {
+                let char_len = ((cb as usize) / 2).saturating_sub(1);
+                let found_path = String::from_utf16_lossy(&path_buf[..char_len]).to_lowercase();
+                if found_path.contains(&exe_name) || found_path == exe_norm {
+                    let mut hchild = HKEY::default();
+                    if RegOpenKeyExW(
+                        HKEY_CURRENT_USER,
+                        PCWSTR(child_path.as_ptr()),
+                        0,
+                        KEY_SET_VALUE,
+                        &mut hchild,
+                    )
+                    .is_ok()
+                    {
+                        let val_prom: Vec<u16> = "IsPromoted\0".encode_utf16().collect();
+                        let one: u32 = 1;
+                        let bytes = std::slice::from_raw_parts(
+                            &one as *const u32 as *const u8,
+                            size_of::<u32>(),
+                        );
+                        let _ = RegSetValueExW(
+                            hchild,
+                            PCWSTR(val_prom.as_ptr()),
+                            0,
+                            REG_DWORD,
+                            Some(bytes),
+                        );
+                        let _ = RegCloseKey(hchild);
+                    }
+                }
+            }
+        }
+
+        let _ = RegCloseKey(hroot);
+    }
+}
+
+pub struct MtaHandoffJob {
+    pub enqueued_at: Instant,
+    pub lang: UiLang,
+    pub img_w: u32,
+    pub img_h: u32,
+    pub bgra: Arc<Vec<u8>>,
+    pub will_copy_to_clipboard: bool,
+    pub save_permanent_png: bool,
+    pub save_directory: String,
+    pub open_in_snipping_tool: bool,
+    pub send_win_notification: bool,
+    pub snipping_tool_available: bool,
+}
+
+enum FastMtaTask {
+    Capture(MtaHandoffJob),
+    TextToast { title: String, subtitle: String },
+}
+
+static FAST_MTA_TX: OnceLock<mpsc::Sender<FastMtaTask>> = OnceLock::new();
+
+/// Khởi động sẵn luồng MTA (`COINIT_MULTITHREADED`) và mở sẵn kết nối RPC `ToastNotifier` ngay từ lúc bật app:
+/// Nhờ đó khi người dùng thả chuột chụp, thông báo Windows 11 bắn ra tức thì (~5-12ms) mà không tốn 250ms khởi tạo lạnh!
+pub fn prewarm_toast_mta_engine() {
+    let _ = get_or_init_mta_sender();
+}
+
+fn get_or_init_mta_sender() -> &'static mpsc::Sender<FastMtaTask> {
+    FAST_MTA_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<FastMtaTask>();
+        let _ = thread::Builder::new()
+            .name("wpe-toast-mta".to_string())
+            .spawn(move || unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+
+                let cache_dir = app_data_root().join("Cache");
+                let _ = fs::create_dir_all(&cache_dir);
+
+                // Làm nóng sẵn COM Factory `XmlDocument` và kênh RPC `ToastNotifier` tới `wpnservice`!
+                let _ = XmlDocument::new();
+                let cached_notifier =
+                    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID_ID))
+                        .ok();
+
+                while let Ok(task) = rx.recv() {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        match task {
+                            FastMtaTask::TextToast { title, subtitle } => {
+                                let _ = send_native_win11_hero_toast_fast(
+                                    cached_notifier.as_ref(),
+                                    &title,
+                                    &subtitle,
+                                    None,
+                                    None,
+                                    None,
+                                );
+                            }
+                            FastMtaTask::Capture(job) => {
+                                handle_fast_capture_job(&cache_dir, cached_notifier.as_ref(), job);
+                            }
+                        }
+                    }));
+                }
+
+                CoUninitialize();
+            });
+        tx
+    })
+}
+
+fn handle_fast_capture_job(
+    cache_dir: &Path,
+    cached_notifier: Option<&ToastNotifier>,
+    job: MtaHandoffJob,
+) {
+    let _ = fs::create_dir_all(cache_dir);
+    let t = Tr(job.lang);
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    // 1. Cấp phát trước đường dẫn tệp đích (< 0.05ms, chưa nén 4K!) để gắn sẵn vào URI thông báo!
+    let planned_permanent = if job.save_permanent_png {
+        next_permanent_png_path(&job.save_directory).ok()
+    } else {
+        None
+    };
+
+    let full_target_path = match planned_permanent.clone() {
+        Some(p) => Some(p),
+        None if job.open_in_snipping_tool || job.send_win_notification => {
+            Some(cache_dir.join(format!("snip_{}.png", ts)))
+        }
+        None => None,
+    };
+
+    // 2. ƯU TIÊN SỐ 1 (ĐƯỜNG GĂNG < 8ms): Tạo ảnh thu nhỏ Hero <= 640px (~1.5ms) & BẮN THÔNG BÁO NGAY LẬP TỨC!
+    if job.send_win_notification {
+        let hero_thumb_path = cache_dir.join(format!("hero_{}.png", ts));
+        let hero_ok = write_fast_hero_thumbnail_png(
+            &hero_thumb_path,
+            job.img_w,
+            job.img_h,
+            job.bgra.as_slice(),
+        )
+        .is_ok();
+
+        let toast_title = if job.will_copy_to_clipboard {
+            t.toast_copied_title()
+        } else if planned_permanent.is_some() {
+            t.toast_saved_title()
+        } else {
+            t.toast_captured_title()
+        };
+
+        let toast_sub = if let Some(ref pf) = planned_permanent {
+            let fname = pf
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "PNG".to_string());
+            t.toast_saved_file_sub(&fname)
+        } else {
+            t.toast_autosave_off_sub().to_string()
+        };
+
+        let btn_lbl = if job.snipping_tool_available && !job.open_in_snipping_tool {
+            Some(t.toast_btn_open_snipping_tool())
+        } else {
+            None
+        };
+
+        let _ = send_native_win11_hero_toast_fast(
+            cached_notifier,
+            toast_title,
+            &toast_sub,
+            if hero_ok {
+                Some(hero_thumb_path.as_path())
+            } else {
+                None
+            },
+            full_target_path.as_deref(),
+            btn_lbl,
+        );
+
+        let elapsed_ms = (job.enqueued_at.elapsed().as_micros() as f64) / 1000.0;
+        let _ = fs::write(
+            app_data_root().join("last_toast_latency_ms.txt"),
+            format!("{:.2}\n", elapsed_ms),
+        );
+    }
+
+    // 3. HẬU KỲ NỀN (SAU KHI THÔNG BÁO ĐÃ HIỆN TRÊN MÀN HÌNH!): Ghi ảnh gốc 4K không suy hao `.tmp -> .png`
+    if let Some(ref full_p) = full_target_path {
+        let _ = write_bgra_png_atomic(full_p, job.img_w, job.img_h, job.bgra.as_slice());
+
+        if job.open_in_snipping_tool {
+            let launch_p = full_p.clone();
+            // Tách sang luồng con để luồng `wpe-toast-mta` luôn rảnh 100% cho lần chụp kế tiếp!
+            let _ = thread::Builder::new()
+                .name("wpe-snip-launch".to_string())
+                .spawn(move || unsafe {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    let _ = launch_in_snipping_tool(&launch_p);
+                    thread::sleep(Duration::from_millis(280));
+                    crate::hotkey_hook::HotkeyManager::request_hook_refresh();
+                    CoUninitialize();
+                });
+        }
+    }
+
+    // 4. Dọn bộ đệm Cache ở cuối cùng khi không còn bất kỳ tác vụ nào chờ
+    prune_toast_cache_dir(cache_dir);
+}
+
+/// Đẩy công việc vào luồng MTA đã làm nóng sẵn (0.01ms, không cấp phát luồng mới!).
+pub fn spawn_background_mta_handoff(job: MtaHandoffJob) {
+    let _ = get_or_init_mta_sender().send(FastMtaTask::Capture(job));
+}
+
+/// Gửi thông báo văn bản ngắn (ví dụ Ống hút màu `#RRGGBB`) qua luồng MTA làm nóng sẵn.
+pub fn spawn_background_text_toast(title: String, subtitle: String) {
+    let _ = get_or_init_mta_sender().send(FastMtaTask::TextToast { title, subtitle });
+}
+
+/// Kích hoạt trình Quay màn hình gốc của Windows 11 (`ms-screenclip:?type=recording&source=ScreenRecorderHotKey`)
+/// chỉ khi người dùng thực sự nhấn bắt đầu quay, đồng thời tự động truyền khung vùng quay `sel_screen` đã chọn
+/// sang lớp phủ gốc của Windows 11 để người dùng không phải kẻ lại vùng chọn lần thứ hai!
+pub fn spawn_native_win11_video_recorder(
+    sel_screen: Option<windows::Win32::Foundation::RECT>,
+    mon_screen: windows::Win32::Foundation::RECT,
+) {
+    let _ = thread::Builder::new()
+        .name("wpe-video-handoff".to_string())
+        .spawn(move || unsafe {
+            use windows::Win32::Foundation::RECT;
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
+                MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT,
+                MOUSE_EVENT_FLAGS,
+            };
+            use windows::Win32::UI::Shell::ShellExecuteW;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetClassNameW, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+                IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+                SM_YVIRTUALSCREEN, SW_SHOWNORMAL,
+            };
+
+            let prev_fg = GetForegroundWindow();
+
+            let op: Vec<u16> = "open\0".encode_utf16().collect();
+            let uri: Vec<u16> =
+                "ms-screenclip:?type=recording&source=ScreenRecorderHotKey\0"
+                    .encode_utf16()
+                    .collect();
+            let _ = ShellExecuteW(
+                None,
+                PCWSTR(op.as_ptr()),
+                PCWSTR(uri.as_ptr()),
+                None,
+                None,
+                SW_SHOWNORMAL,
+            );
+
+            if let Some(sel) = sel_screen {
+                let mon_w = (mon_screen.right - mon_screen.left).max(200);
+                let mon_h = (mon_screen.bottom - mon_screen.top).max(200);
+
+                // Chờ tối đa 2.8s cho tới khi cửa sổ XamlWindow của SnippingTool lên tiền cảnh
+                let start_wait = Instant::now();
+                let mut recorder_ready = false;
+                while start_wait.elapsed() < Duration::from_millis(2800) {
+                    thread::sleep(Duration::from_millis(20));
+                    let fg = GetForegroundWindow();
+                    if !fg.0.is_null() && fg != prev_fg && IsWindowVisible(fg).as_bool() {
+                        let mut wrc = RECT::default();
+                        if GetWindowRect(fg, &mut wrc).is_ok() {
+                            let ww = wrc.right - wrc.left;
+                            let wh = wrc.bottom - wrc.top;
+                            if ww >= (mon_w * 3) / 4 && wh >= (mon_h * 3) / 4 {
+                                let mut cls_buf = [0u16; 96];
+                                let n = GetClassNameW(fg, &mut cls_buf) as usize;
+                                let cls = String::from_utf16_lossy(&cls_buf[..n]);
+                                if cls.contains("Xaml")
+                                    || cls.contains("Clip")
+                                    || cls.contains("Snip")
+                                    || cls.contains("Windows.UI")
+                                {
+                                    recorder_ready = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if recorder_ready {
+                    // Đợi XAML RecordingOverlayViewHost gắn xong bộ nhận sự kiện chuột
+                    thread::sleep(Duration::from_millis(145));
+
+                    let x1 = sel.left.clamp(mon_screen.left + 2, mon_screen.right - 6);
+                    let y1 = sel.top.clamp(mon_screen.top + 2, mon_screen.bottom - 6);
+                    let x2 = (sel.right - 1).clamp(x1 + 4, mon_screen.right - 2);
+                    let y2 = (sel.bottom - 1).clamp(y1 + 4, mon_screen.bottom - 2);
+
+                    // Tránh vùng thanh công cụ đỉnh giữa màn hình của Windows 11 bằng cách ưu tiên kéo từ góc Dưới-Trái lên Trên-Phải!
+                    let mon_cx = (mon_screen.left + mon_screen.right) / 2;
+                    let in_top_bar_zone = |px: i32, py: i32| -> bool {
+                        (px - mon_cx).abs() <= 280 && py <= mon_screen.top + 145
+                    };
+
+                    let candidates = [
+                        ((x1, y2), (x2, y1)), // Dưới-Trái -> Trên-Phải
+                        ((x2, y2), (x1, y1)), // Dưới-Phải -> Trên-Trái
+                        ((x1, y1), (x2, y2)), // Trên-Trái -> Dưới-Phải
+                        ((x2, y1), (x1, y2)), // Trên-Phải -> Dưới-Trái
+                    ];
+                    let ((sx, sy), (ex, ey)) = candidates
+                        .into_iter()
+                        .find(|((px, py), _)| !in_top_bar_zone(*px, *py))
+                        .unwrap_or(((x1, y2), (x2, y1)));
+
+                    let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                    let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                    let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2);
+                    let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2);
+
+                    let send_mouse = |px: i32, py: i32, extra: MOUSE_EVENT_FLAGS| {
+                        let nx = (((px - vx) as i64 * 65535) / ((vw - 1) as i64)).clamp(0, 65535) as i32;
+                        let ny = (((py - vy) as i64 * 65535) / ((vh - 1) as i64)).clamp(0, 65535) as i32;
+                        let inp = INPUT {
+                            r#type: INPUT_MOUSE,
+                            Anonymous: INPUT_0 {
+                                mi: MOUSEINPUT {
+                                    dx: nx,
+                                    dy: ny,
+                                    mouseData: 0,
+                                    dwFlags: MOUSEEVENTF_MOVE
+                                        | MOUSEEVENTF_ABSOLUTE
+                                        | MOUSEEVENTF_VIRTUALDESK
+                                        | extra,
+                                    time: 0,
+                                    dwExtraInfo: 0,
+                                },
+                            },
+                        };
+                        let _ = SendInput(&[inp], size_of::<INPUT>() as i32);
+                    };
+
+                    send_mouse(sx, sy, MOUSE_EVENT_FLAGS(0));
+                    thread::sleep(Duration::from_millis(18));
+                    send_mouse(sx, sy, MOUSEEVENTF_LEFTDOWN);
+                    thread::sleep(Duration::from_millis(22));
+                    send_mouse((sx + ex) / 2, (sy + ey) / 2, MOUSE_EVENT_FLAGS(0));
+                    thread::sleep(Duration::from_millis(22));
+                    send_mouse(ex, ey, MOUSE_EVENT_FLAGS(0));
+                    thread::sleep(Duration::from_millis(22));
+                    send_mouse(ex, ey, MOUSEEVENTF_LEFTUP);
+                }
+            }
+
+            thread::sleep(Duration::from_millis(260));
+            crate::hotkey_hook::HotkeyManager::request_hook_refresh();
+        });
+}

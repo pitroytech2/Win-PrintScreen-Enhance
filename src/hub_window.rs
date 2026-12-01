@@ -1,0 +1,3512 @@
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
+    REG_OPTION_NON_VOLATILE, REG_SZ,
+};
+
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWINDOWATTRIBUTE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, DrawTextW,
+    EndPaint, GetMonitorInfoW, HDC, InvalidateRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    MonitorFromPoint, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
+    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, FW_SEMIBOLD,
+};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE,
+    VK_ESCAPE, VK_MENU, VK_SHIFT,
+};
+use windows::Win32::UI::Shell::{
+    FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, Shell_NotifyIconW,
+    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW, SIGDN_FILESYSPATH,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DestroyWindow, DrawIconEx, GetClientRect, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
+    IsWindow, LoadCursorW, LoadImageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+    SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TrackPopupMenu,
+    CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, DI_NORMAL, GWLP_USERDATA, HICON, ICONINFO, IDC_ARROW,
+    IDC_HAND, IDC_NO, IMAGE_ICON, LR_SHARED, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
+    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_CLOSE,
+    WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU,
+};
+
+use crate::capture_overlay::{
+    measure_text_px, OverlayFinishReport, OverlaySession, WM_APP_OVERLAY_FINISHED,
+};
+use crate::config::{
+    config_file_path, load_config, persist_bar_positions_only, save_config, AppConfig,
+    AppThemeMode, CaptureHotkeySlot, HotkeyBinding, HubTab, PostCaptureTheme, SnipMode,
+    TopBarStyle, WindowCornerBg, CONFIG_REGISTRY_SUBKEY, HK_MOD_ALT, HK_MOD_CTRL, HK_MOD_SHIFT,
+};
+use crate::fluent_gfx::{
+    draw_h_line, draw_soft_shadow, draw_v_divider, fill_round_rect_aa, make_fluent_icon_font,
+    make_fluent_text_font, sync_win32_immersive_menu_theme, FluentTheme, Rgba,
+};
+use crate::hotkey_hook::{HotkeyManager, WM_APP_SHOW_HUB, WM_APP_TRIGGER_CAPTURE};
+use crate::i18n::{AppLang, Tr, UiLang};
+use crate::snipping_bridge::detect_snipping_tool_installed;
+use crate::ui_gates::{compute_hub_ui_gates, ControlGate, HubRuntimeState, HubUiGates};
+use crate::win_integration::{promote_tray_icon_visibility, sync_autostart_registry};
+
+pub const HUB_WINDOW_CLASS: &str = "PitroySmartSnipHubWnd";
+const WM_APP_TRAY_ICON: u32 = 0x8020;
+const TRAY_ICON_UID: u32 = 1001;
+
+const CMD_TRAY_CAPTURE: usize = 4001;
+const CMD_TRAY_SHOW_HUB: usize = 4002;
+const CMD_TRAY_TOGGLE_PRTSCN: usize = 4003;
+const CMD_TRAY_EXIT: usize = 4004;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HubDropdownKind {
+    DefaultSnipMode,
+    ThemeMode,
+    TopBarStyle,
+    Language,
+}
+
+#[derive(Debug, Clone)]
+struct HubDropdownItem {
+    rect: RECT,
+    icon: &'static str,
+    label: String,
+    selected: bool,
+    snip_mode: Option<SnipMode>,
+    theme_mode: Option<AppThemeMode>,
+    top_style: Option<TopBarStyle>,
+    app_lang: Option<AppLang>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HubControlId {
+    NavTab(HubTab),
+    BtnQuitApp,
+    // Tab 1: Phím tắt / Shortcuts
+    TglInterceptPrtScn,
+    TglInterceptWinShiftS,
+    BtnRecordSlot(CaptureHotkeySlot),
+    // Tab 2: Khi chụp / Capture
+    ComboDefaultSnipMode,
+    TglFlowCopyOnly,
+    TglFlowCopyAndAdjust,
+    SegCornerTransparent,
+    SegCornerWhite,
+    SegShadowRemove,
+    SegShadowKeep,
+    // Tab 3: Sau khi chụp / After capture
+    TglSendWinNotification,
+    TglAutoOpenSnip,
+    TglAutoSaveFile,
+    BtnPickSaveDir,
+    BtnOpenSaveDir,
+    // Tab 4: Giao diện / Appearance
+    ComboThemeMode,
+    ComboTopBarStyle,
+    SegTheme(PostCaptureTheme),
+    SegPosResetEach,
+    SegPosRememberLast,
+    // Tab 5: Chung / General
+    ComboLanguage,
+    TglStartWithWindows,
+    TglStartMinimized,
+    TglCloseToTray,
+    BtnOpenConfigJson,
+    BtnOpenConfigRegistry,
+    // Footer
+    BtnResetDefaults,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlVisualKind {
+    SidebarNavItem { icon: &'static str },
+    SidebarQuitBtn,
+    SegmentChoiceItem,
+    DropdownComboBtn { icon: &'static str },
+    ThemeCardChoice(PostCaptureTheme),
+    InlineToggleSwitch,
+    InlineOutlineBtn,
+    FooterStandardBtn,
+}
+
+#[derive(Debug, Clone)]
+struct HubHitControl {
+    id: HubControlId,
+    hit_rect: RECT,
+    gate: ControlGate,
+    visual: ControlVisualKind,
+    selected_or_checked: bool,
+    label: String,
+}
+
+#[derive(Debug, Clone)]
+struct SheetRowSpec {
+    row_rect: RECT,
+    icon: &'static str,
+    title: String,
+    value_subtext: String,
+    right_reserve_px: i32,
+    is_section_header_only: bool,
+    show_bottom_divider: bool,
+}
+
+pub struct HubAppController {
+    pub hwnd: HWND,
+    app_hicon: HICON,
+    app_hicon_big: HICON,
+    theme: FluentTheme,
+    compact_mode: bool,
+    active_tab: HubTab,
+    runtime: HubRuntimeState,
+    gates: HubUiGates,
+    hotkey_mgr: Option<HotkeyManager>,
+    active_overlay_hwnd: Option<HWND>,
+    status_line_vi: String,
+    sidebar_width: i32,
+    sheet_rect: RECT,
+    sheet2_title: String,
+    sheet2_title_rect: RECT,
+    sheet2_rect: RECT,
+    sheet3_title: String,
+    sheet3_title_rect: RECT,
+    sheet3_rect: RECT,
+    seg_track_rect: RECT,
+    seg_track2_rect: RECT,
+    sheet_rows: Vec<SheetRowSpec>,
+    controls: Vec<HubHitControl>,
+    hovered_idx: Option<usize>,
+
+    open_dropdown: Option<HubDropdownKind>,
+    dropdown_anchor_rect: RECT,
+    dropdown_popup_rect: RECT,
+    dropdown_items: Vec<HubDropdownItem>,
+    hovered_dropdown_idx: Option<usize>,
+
+    tracking_mouse: bool,
+    last_tray_click_ms: u64,
+    taskbar_created_msg: u32,
+}
+
+unsafe fn create_fluent_app_icon() -> HICON {
+    let sz: i32 = 32;
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: sz,
+            biHeight: -sz,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let hdc = windows::Win32::Graphics::Gdi::GetDC(HWND::default());
+    let mut color_bits: *mut c_void = std::ptr::null_mut();
+    let hbm_color = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut color_bits, None, 0)
+        .unwrap_or_default();
+    let mut mask_bits: *mut c_void = std::ptr::null_mut();
+    let hbm_mask = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut mask_bits, None, 0)
+        .unwrap_or_default();
+    let _ = windows::Win32::Graphics::Gdi::ReleaseDC(HWND::default(), hdc);
+
+    if !color_bits.is_null() {
+        let px = std::slice::from_raw_parts_mut(color_bits as *mut u8, (sz * sz * 4) as usize);
+        px.fill(0);
+        fill_round_rect_aa(
+            px,
+            sz,
+            sz,
+            RECT {
+                left: 2,
+                top: 2,
+                right: 30,
+                bottom: 30,
+            },
+            7.0,
+            Rgba::rgb(0, 103, 192),
+            None,
+        );
+        fill_round_rect_aa(
+            px,
+            sz,
+            sz,
+            RECT {
+                left: 8,
+                top: 9,
+                right: 24,
+                bottom: 23,
+            },
+            3.0,
+            Rgba(0, 0, 0, 0),
+            Some((2.0, Rgba::rgb(255, 255, 255))),
+        );
+        fill_round_rect_aa(
+            px,
+            sz,
+            sz,
+            RECT {
+                left: 13,
+                top: 13,
+                right: 19,
+                bottom: 19,
+            },
+            3.0,
+            Rgba::rgb(255, 255, 255),
+            None,
+        );
+    }
+
+    let ii = ICONINFO {
+        fIcon: true.into(),
+        xHotspot: 0,
+        yHotspot: 0,
+        hbmMask: hbm_mask,
+        hbmColor: hbm_color,
+    };
+    let hicon = CreateIconIndirect(&ii).unwrap_or_default();
+    let _ = DeleteObject(hbm_color);
+    let _ = DeleteObject(hbm_mask);
+    hicon
+}
+
+/// Nạp trực tiếp biểu tượng đa độ phân giải (`16, 20, 24, 32, 40, 48, 64, 256`) nhúng trong `.exe` (`IDI_ICON = 1` từ `winres`).
+unsafe fn load_embedded_fluent_icons(
+    hinst: windows::Win32::Foundation::HMODULE,
+) -> (HICON, HICON) {
+    let sm_w = GetSystemMetrics(SM_CXSMICON).max(16);
+    let sm_h = GetSystemMetrics(SM_CYSMICON).max(16);
+    let lg_w = GetSystemMetrics(SM_CXICON).max(32);
+    let lg_h = GetSystemMetrics(SM_CYICON).max(32);
+
+    let res_id = PCWSTR(1usize as *const u16);
+    let h_sm = LoadImageW(hinst, res_id, IMAGE_ICON, sm_w, sm_h, LR_SHARED)
+        .map(|h| HICON(h.0))
+        .unwrap_or_default();
+    let h_lg = LoadImageW(hinst, res_id, IMAGE_ICON, lg_w, lg_h, LR_SHARED)
+        .map(|h| HICON(h.0))
+        .unwrap_or_default();
+
+    if h_sm.0 as isize != 0 && h_lg.0 as isize != 0 {
+        (h_sm, h_lg)
+    } else {
+        let fb = create_fluent_app_icon();
+        (fb, fb)
+    }
+}
+
+impl HubAppController {
+    pub fn create_and_show(start_hidden: bool) -> Result<HWND, String> {
+        unsafe {
+            let hinst = GetModuleHandleW(None).unwrap_or_default();
+            let (app_hicon, app_hicon_big) = load_embedded_fluent_icons(hinst);
+            let cls_utf16: Vec<u16> = HUB_WINDOW_CLASS
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+
+            let wc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(hub_wnd_proc),
+                hInstance: hinst.into(),
+                hIcon: app_hicon_big,
+                hIconSm: app_hicon,
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                lpszClassName: PCWSTR(cls_utf16.as_ptr()),
+                ..Default::default()
+            };
+            let _ = RegisterClassExW(&wc);
+
+            let saved_cfg = load_config();
+            let snip_avail = detect_snipping_tool_installed();
+            let runtime = HubRuntimeState {
+                saved_config: saved_cfg.clone(),
+                draft_config: saved_cfg,
+                overlay_active: false,
+                handoff_busy: false,
+                recording_slot: None,
+                folder_dialog_open: false,
+                snipping_tool_available: snip_avail,
+            };
+            let gates = compute_hub_ui_gates(&runtime);
+            let tb_msg_name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
+            let taskbar_created_msg = RegisterWindowMessageW(PCWSTR(tb_msg_name.as_ptr()));
+            sync_win32_immersive_menu_theme(runtime.draft_config.theme_mode);
+            let theme = FluentTheme::resolve(runtime.draft_config.theme_mode);
+
+            let controller = Box::new(HubAppController {
+                hwnd: HWND::default(),
+                app_hicon,
+                app_hicon_big,
+                theme,
+                compact_mode: false,
+                active_tab: HubTab::Hotkeys,
+                runtime,
+                gates,
+                hotkey_mgr: None,
+                active_overlay_hwnd: None,
+                status_line_vi: String::new(),
+                sidebar_width: 210,
+                sheet_rect: RECT::default(),
+                sheet2_title: String::new(),
+                sheet2_title_rect: RECT::default(),
+                sheet2_rect: RECT::default(),
+                sheet3_title: String::new(),
+                sheet3_title_rect: RECT::default(),
+                sheet3_rect: RECT::default(),
+                seg_track_rect: RECT::default(),
+                seg_track2_rect: RECT::default(),
+                sheet_rows: Vec::new(),
+                controls: Vec::new(),
+                hovered_idx: None,
+                open_dropdown: None,
+                dropdown_anchor_rect: RECT::default(),
+                dropdown_popup_rect: RECT::default(),
+                dropdown_items: Vec::new(),
+                hovered_dropdown_idx: None,
+                tracking_mouse: false,
+                last_tray_click_ms: 0,
+                taskbar_created_msg,
+            });
+
+            let raw_ptr = Box::into_raw(controller);
+            let title_utf16: Vec<u16> = "Win PrintScreen Enhance\0".encode_utf16().collect();
+
+            let mut cur = POINT::default();
+            let _ = GetCursorPos(&mut cur);
+            let hmon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let (mon_x, mon_y, mon_w, mon_h) = if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                (
+                    mi.rcWork.left,
+                    mi.rcWork.top,
+                    mi.rcWork.right - mi.rcWork.left,
+                    mi.rcWork.bottom - mi.rcWork.top,
+                )
+            } else {
+                (0, 0, 1920, 1040)
+            };
+
+            let base_style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+
+            let hwnd = CreateWindowExW(
+                Default::default(),
+                PCWSTR(cls_utf16.as_ptr()),
+                PCWSTR(title_utf16.as_ptr()),
+                base_style,
+                mon_x + 32,
+                mon_y + 32,
+                810,
+                536,
+                None,
+                None,
+                hinst,
+                Some(raw_ptr as *const c_void),
+            )
+            .map_err(|e| {
+                let _ = Box::from_raw(raw_ptr);
+                format!("CreateWindowExW failed: {}", e)
+            })?;
+
+            let app_ref = &mut *(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut HubAppController);
+            app_ref.fit_window_to_monitor(mon_x, mon_y, mon_w, mon_h, base_style, start_hidden);
+            apply_win11_window_chrome(hwnd, app_ref.theme.is_light);
+            app_ref.init_tray_and_hotkeys();
+            app_ref.rebuild_control_layout();
+
+            if start_hidden {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            } else {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = SetForegroundWindow(hwnd);
+            }
+
+            Ok(hwnd)
+        }
+    }
+
+    unsafe fn fit_window_to_monitor(
+        &mut self,
+        mon_x: i32,
+        mon_y: i32,
+        mon_w: i32,
+        mon_h: i32,
+        style: windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE,
+        keep_hidden: bool,
+    ) {
+        let dpi = GetDpiForWindow(self.hwnd).max(96);
+        let scale = (dpi as f32) / 96.0;
+        let logical_work_h = (mon_h as f32) / scale;
+        let logical_work_w = (mon_w as f32) / scale;
+
+        self.compact_mode = logical_work_h < 620.0;
+        let want_logical_w = if logical_work_w < 870.0 {
+            (logical_work_w - 28.0).max(660.0)
+        } else {
+            820.0
+        };
+        let want_logical_h = if self.compact_mode { 512.0 } else { 564.0 };
+
+        let client_w = (want_logical_w * scale).round() as i32;
+        let client_h = (want_logical_h * scale).round() as i32;
+        let mut wr = RECT {
+            left: 0,
+            top: 0,
+            right: client_w,
+            bottom: client_h,
+        };
+        let _ = AdjustWindowRectExForDpi(&mut wr, style, false, Default::default(), dpi);
+        let full_w = (wr.right - wr.left).min(mon_w - 12);
+        let full_h = (wr.bottom - wr.top).min(mon_h - 8);
+        let cx = mon_x + ((mon_w - full_w) / 2).max(6);
+        let cy = mon_y + ((mon_h - full_h) / 2).max(4);
+        let mut flags = SWP_NOZORDER | SWP_NOACTIVATE;
+        if keep_hidden {
+            flags |= SWP_HIDEWINDOW;
+        }
+        let _ = SetWindowPos(self.hwnd, None, cx, cy, full_w, full_h, flags);
+    }
+
+    pub fn sync_hub_action_availability(&mut self) {
+        self.gates = compute_hub_ui_gates(&self.runtime);
+        HotkeyManager::set_active_overlay_hwnd(self.active_overlay_hwnd);
+        HotkeyManager::set_recording_hotkey(self.runtime.recording_slot.is_some());
+        self.rebuild_control_layout();
+        self.invalidate();
+    }
+
+    fn scale(&self) -> f32 {
+        let dpi = unsafe { GetDpiForWindow(self.hwnd) };
+        if dpi == 0 {
+            1.0
+        } else {
+            (dpi as f32) / 96.0
+        }
+    }
+
+    fn sc(&self, px: i32) -> i32 {
+        ((px as f32) * self.scale()).round() as i32
+    }
+
+    fn current_ui_lang(&self) -> UiLang {
+        self.runtime.draft_config.ui_lang()
+    }
+
+    fn refresh_theme_and_chrome(&mut self) {
+        let mode = self.runtime.draft_config.theme_mode;
+        sync_win32_immersive_menu_theme(mode);
+        self.theme = FluentTheme::resolve(mode);
+        unsafe {
+            apply_win11_window_chrome(self.hwnd, self.theme.is_light);
+        }
+    }
+
+    fn rebuild_control_layout(&mut self) {
+        let mut cr = RECT::default();
+        unsafe {
+            let _ = GetClientRect(self.hwnd, &mut cr);
+        }
+        let cw = (cr.right - cr.left).max(480);
+        let ch = (cr.bottom - cr.top).max(360);
+        let compact = self.compact_mode;
+        let lang = self.current_ui_lang();
+        let t = Tr(lang);
+
+        self.controls.clear();
+        self.sheet_rows.clear();
+        self.sheet2_title.clear();
+        self.sheet2_title_rect = RECT::default();
+        self.sheet2_rect = RECT::default();
+        self.sheet3_title.clear();
+        self.sheet3_title_rect = RECT::default();
+        self.sheet3_rect = RECT::default();
+        self.seg_track_rect = RECT::default();
+        self.seg_track2_rect = RECT::default();
+
+        let g = self.gates.clone();
+        let cfg = self.runtime.draft_config.clone();
+        let snip_avail = self.runtime.snipping_tool_available;
+
+        // 1. CỘT ĐIỀU HƯỚNG 5 TAB: Phím tắt -> Khi chụp -> Sau khi chụp -> Giao diện -> Chung
+        let sb_w = self.sc(if compact { 188 } else { 206 });
+        self.sidebar_width = sb_w;
+        let sb_pad = self.sc(12);
+
+        let mut nav_y = self.sc(if compact { 60 } else { 68 });
+        let nav_h = self.sc(if compact { 36 } else { 39 });
+        let nav_gap = self.sc(4);
+        for tab in HubTab::ALL {
+            let tab_gate = match tab {
+                HubTab::Hotkeys => g.nav_tab_hotkeys.clone(),
+                HubTab::WhenCapturing => g.nav_tab_when_capturing.clone(),
+                HubTab::AfterCapture => g.nav_tab_after_capture.clone(),
+                HubTab::Appearance => g.nav_tab_appearance.clone(),
+                HubTab::General => g.nav_tab_general.clone(),
+            };
+            self.controls.push(HubHitControl {
+                id: HubControlId::NavTab(tab),
+                hit_rect: RECT {
+                    left: sb_pad,
+                    top: nav_y,
+                    right: sb_w - sb_pad,
+                    bottom: nav_y + nav_h,
+                },
+                gate: tab_gate,
+                visual: ControlVisualKind::SidebarNavItem {
+                    icon: tab.nav_icon(),
+                },
+                selected_or_checked: self.active_tab == tab,
+                label: tab.nav_label(lang).to_string(),
+            });
+            nav_y += nav_h + nav_gap;
+        }
+
+        let quit_h = self.sc(32);
+        let quit_bot = ch - self.sc(16);
+        self.controls.push(HubHitControl {
+            id: HubControlId::BtnQuitApp,
+            hit_rect: RECT {
+                left: sb_pad,
+                top: quit_bot - quit_h,
+                right: sb_w - sb_pad,
+                bottom: quit_bot,
+            },
+            gate: g.btn_quit_app.clone(),
+            visual: ControlVisualKind::SidebarQuitBtn,
+            selected_or_checked: false,
+            label: t.btn_quit_app().to_string(),
+        });
+
+        // 2. KHUNG NỘI DUNG BÊN PHẢI
+        let pane_pad = self.sc(if compact { 18 } else { 24 });
+        let pane_left = sb_w + pane_pad;
+        let pane_right = cw - pane_pad;
+        let sheet_top = self.sc(if compact { 52 } else { 58 });
+
+        let footer_btn_h = self.sc(32);
+        let footer_bot = ch - self.sc(16);
+        let footer_top = footer_bot - footer_btn_h;
+
+        let reset_w = self.sc(144);
+        self.controls.push(HubHitControl {
+            id: HubControlId::BtnResetDefaults,
+            hit_rect: RECT {
+                left: pane_right - reset_w,
+                top: footer_top,
+                right: pane_right,
+                bottom: footer_bot,
+            },
+            gate: g.btn_reset_defaults.clone(),
+            visual: ControlVisualKind::FooterStandardBtn,
+            selected_or_checked: false,
+            label: t.btn_reset_defaults().to_string(),
+        });
+
+        let single_row_h = self.sc(if compact { 44 } else { 50 });
+        let hk_row_h = self.sc(if compact { 41 } else { 46 });
+        let path_row_h = self.sc(if compact { 54 } else { 58 });
+        let mut ry = sheet_top;
+
+        match self.active_tab {
+            HubTab::Hotkeys => {
+                let r1 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + hk_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r1,
+                    icon: "\u{E765}",
+                    title: t.row_use_printscreen().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglInterceptPrtScn,
+                    r1,
+                    g.tgl_intercept_prtscn,
+                    cfg.intercept_print_screen,
+                );
+                ry += hk_row_h;
+
+                let r2 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + hk_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r2,
+                    icon: "\u{F406}",
+                    title: t.row_use_win_shift_s().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglInterceptWinShiftS,
+                    r2,
+                    g.tgl_intercept_win_shift_s,
+                    cfg.intercept_win_shift_s,
+                );
+                ry += hk_row_h;
+
+                let hk_w = self.sc(146);
+                let hk_h = self.sc(28);
+
+                for (i, slot) in CaptureHotkeySlot::ALL.iter().copied().enumerate() {
+                    let is_last = i + 1 == CaptureHotkeySlot::ALL.len();
+                    let rr = RECT {
+                        left: pane_left,
+                        top: ry,
+                        right: pane_right,
+                        bottom: ry + hk_row_h,
+                    };
+                    self.sheet_rows.push(SheetRowSpec {
+                        row_rect: rr,
+                        icon: slot.fluent_glyph(),
+                        title: slot.row_label(lang).to_string(),
+                        value_subtext: String::new(),
+                        right_reserve_px: 170,
+                        is_section_header_only: false,
+                        show_bottom_divider: !is_last,
+                    });
+
+                    let is_rec = self.runtime.recording_slot == Some(slot);
+                    let hk_label = if is_rec {
+                        t.hk_recording_btn().to_string()
+                    } else {
+                        cfg.hotkey_for_slot(slot).format_label(lang)
+                    };
+                    let hk_y = (rr.top + rr.bottom - hk_h) / 2;
+                    self.controls.push(HubHitControl {
+                        id: HubControlId::BtnRecordSlot(slot),
+                        hit_rect: RECT {
+                            left: rr.right - self.sc(16) - hk_w,
+                            top: hk_y,
+                            right: rr.right - self.sc(16),
+                            bottom: hk_y + hk_h,
+                        },
+                        gate: g.btn_hk_slots[i].clone(),
+                        visual: ControlVisualKind::InlineOutlineBtn,
+                        selected_or_checked: is_rec,
+                        label: hk_label,
+                    });
+                    ry += hk_row_h;
+                }
+
+                self.sheet_rect = RECT {
+                    left: pane_left,
+                    top: sheet_top,
+                    right: pane_right,
+                    bottom: ry,
+                };
+            }
+
+            HubTab::WhenCapturing => {
+                let r1 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r1,
+                    icon: "\u{EF20}",
+                    title: t.row_default_capture_mode().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 224,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let dd_w = self.sc(202);
+                let dd_h = self.sc(32);
+                let dd_y = (r1.top + r1.bottom - dd_h) / 2;
+                let dd_rc = RECT {
+                    left: r1.right - self.sc(16) - dd_w,
+                    top: dd_y,
+                    right: r1.right - self.sc(16),
+                    bottom: dd_y + dd_h,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::ComboDefaultSnipMode,
+                    hit_rect: dd_rc,
+                    gate: g.combo_default_mode,
+                    visual: ControlVisualKind::DropdownComboBtn {
+                        icon: cfg.default_snip_mode.fluent_glyph(),
+                    },
+                    selected_or_checked: self.open_dropdown == Some(HubDropdownKind::DefaultSnipMode),
+                    label: cfg.default_snip_mode.label(lang).to_string(),
+                });
+                ry += single_row_h;
+
+                self.sheet_rect = RECT {
+                    left: pane_left,
+                    top: sheet_top,
+                    right: pane_right,
+                    bottom: ry,
+                };
+
+                let sec2_label_top = ry + self.sc(if compact { 12 } else { 15 });
+                let sec2_label_bot = sec2_label_top + self.sc(22);
+                self.sheet2_title = t.sec_after_selecting_area().to_string();
+                self.sheet2_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec2_label_top,
+                    right: pane_right,
+                    bottom: sec2_label_bot,
+                };
+
+                let s2_top = sec2_label_bot + self.sc(5);
+                let mut r2y = s2_top;
+
+                let row_a = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_a,
+                    icon: "\u{E8C8}",
+                    title: t.row_copy_only().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglFlowCopyOnly,
+                    row_a,
+                    g.tgl_flow_copy_only,
+                    !cfg.freeze_and_adjust,
+                );
+                r2y += single_row_h;
+
+                let row_b = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_b,
+                    icon: "\u{E7A8}",
+                    title: t.row_copy_and_adjust().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglFlowCopyAndAdjust,
+                    row_b,
+                    g.tgl_flow_copy_and_adjust,
+                    cfg.freeze_and_adjust,
+                );
+                r2y += single_row_h;
+
+                self.sheet2_rect = RECT {
+                    left: pane_left,
+                    top: s2_top,
+                    right: pane_right,
+                    bottom: r2y,
+                };
+
+                // Nhóm 3: Khi chụp cửa sổ (Nền góc bo tròn & Đổ bóng cửa sổ)
+                let sec3_label_top = r2y + self.sc(if compact { 12 } else { 15 });
+                let sec3_label_bot = sec3_label_top + self.sc(22);
+                self.sheet3_title = t.sec_window_capture().to_string();
+                self.sheet3_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec3_label_top,
+                    right: pane_right,
+                    bottom: sec3_label_bot,
+                };
+
+                let s3_top = sec3_label_bot + self.sc(5);
+                let mut r3y = s3_top;
+                let seg_w = self.sc(220);
+                let seg_h = self.sc(30);
+                let half_seg = (seg_w - self.sc(6)) / 2;
+
+                // Dòng 1: Nền góc bo tròn (Trong suốt | Màu trắng)
+                let row_c1 = RECT {
+                    left: pane_left,
+                    top: r3y,
+                    right: pane_right,
+                    bottom: r3y + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_c1,
+                    icon: "\u{F7ED}",
+                    title: t.row_window_corner_bg().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 242,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                let seg1_y = (row_c1.top + row_c1.bottom - seg_h) / 2;
+                let seg1_x0 = row_c1.right - self.sc(16) - seg_w;
+                self.seg_track_rect = RECT {
+                    left: seg1_x0,
+                    top: seg1_y,
+                    right: seg1_x0 + seg_w,
+                    bottom: seg1_y + seg_h,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::SegCornerTransparent,
+                    hit_rect: RECT {
+                        left: seg1_x0 + self.sc(2),
+                        top: seg1_y + self.sc(2),
+                        right: seg1_x0 + self.sc(2) + half_seg,
+                        bottom: seg1_y + seg_h - self.sc(2),
+                    },
+                    gate: g.seg_corner_transparent,
+                    visual: ControlVisualKind::SegmentChoiceItem,
+                    selected_or_checked: cfg.window_corner_bg == WindowCornerBg::Transparent,
+                    label: t.seg_corner_transparent().to_string(),
+                });
+                self.controls.push(HubHitControl {
+                    id: HubControlId::SegCornerWhite,
+                    hit_rect: RECT {
+                        left: seg1_x0 + self.sc(4) + half_seg,
+                        top: seg1_y + self.sc(2),
+                        right: seg1_x0 + seg_w - self.sc(2),
+                        bottom: seg1_y + seg_h - self.sc(2),
+                    },
+                    gate: g.seg_corner_white,
+                    visual: ControlVisualKind::SegmentChoiceItem,
+                    selected_or_checked: cfg.window_corner_bg == WindowCornerBg::White,
+                    label: t.seg_corner_white().to_string(),
+                });
+                r3y += single_row_h;
+
+                // Dòng 2: Đổ bóng cửa sổ (Bỏ bóng | Giữ bóng)
+                let row_c2 = RECT {
+                    left: pane_left,
+                    top: r3y,
+                    right: pane_right,
+                    bottom: r3y + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_c2,
+                    icon: "\u{E81E}",
+                    title: t.row_window_shadow().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 242,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let seg2_y = (row_c2.top + row_c2.bottom - seg_h) / 2;
+                let seg2_x0 = row_c2.right - self.sc(16) - seg_w;
+                self.seg_track2_rect = RECT {
+                    left: seg2_x0,
+                    top: seg2_y,
+                    right: seg2_x0 + seg_w,
+                    bottom: seg2_y + seg_h,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::SegShadowRemove,
+                    hit_rect: RECT {
+                        left: seg2_x0 + self.sc(2),
+                        top: seg2_y + self.sc(2),
+                        right: seg2_x0 + self.sc(2) + half_seg,
+                        bottom: seg2_y + seg_h - self.sc(2),
+                    },
+                    gate: g.seg_shadow_remove,
+                    visual: ControlVisualKind::SegmentChoiceItem,
+                    selected_or_checked: !cfg.window_shadow,
+                    label: t.seg_shadow_remove().to_string(),
+                });
+                self.controls.push(HubHitControl {
+                    id: HubControlId::SegShadowKeep,
+                    hit_rect: RECT {
+                        left: seg2_x0 + self.sc(4) + half_seg,
+                        top: seg2_y + self.sc(2),
+                        right: seg2_x0 + seg_w - self.sc(2),
+                        bottom: seg2_y + seg_h - self.sc(2),
+                    },
+                    gate: g.seg_shadow_keep,
+                    visual: ControlVisualKind::SegmentChoiceItem,
+                    selected_or_checked: cfg.window_shadow,
+                    label: t.seg_shadow_keep().to_string(),
+                });
+                r3y += single_row_h;
+
+                self.sheet3_rect = RECT {
+                    left: pane_left,
+                    top: s3_top,
+                    right: pane_right,
+                    bottom: r3y,
+                };
+            }
+
+            HubTab::AfterCapture => {
+                let r1 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r1,
+                    icon: "\u{EA8F}",
+                    title: t.row_send_notification().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglSendWinNotification,
+                    r1,
+                    g.tgl_send_win_notification,
+                    cfg.send_win_notification,
+                );
+                ry += single_row_h;
+
+                let r2 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r2,
+                    icon: "\u{F406}",
+                    title: t.row_auto_open_snipping_tool().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglAutoOpenSnip,
+                    r2,
+                    g.tgl_auto_open_snip,
+                    cfg.auto_open_snipping_tool && snip_avail,
+                );
+                ry += single_row_h;
+
+                let r3 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r3,
+                    icon: "\u{E896}",
+                    title: t.row_auto_save_png().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglAutoSaveFile,
+                    r3,
+                    g.tgl_auto_save_file,
+                    cfg.auto_save_file,
+                );
+                ry += single_row_h;
+
+                let r4 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + path_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r4,
+                    icon: "\u{E8B7}",
+                    title: t.row_save_folder().to_string(),
+                    value_subtext: cfg.save_directory.clone(),
+                    right_reserve_px: 176,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let btn_h = self.sc(28);
+                let btn_y = (r4.top + r4.bottom - btn_h) / 2;
+                let open_w = self.sc(66);
+                let pick_w = self.sc(82);
+                let open_rc = RECT {
+                    left: r4.right - self.sc(16) - open_w,
+                    top: btn_y,
+                    right: r4.right - self.sc(16),
+                    bottom: btn_y + btn_h,
+                };
+                let pick_rc = RECT {
+                    left: open_rc.left - self.sc(6) - pick_w,
+                    top: btn_y,
+                    right: open_rc.left - self.sc(6),
+                    bottom: btn_y + btn_h,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnPickSaveDir,
+                    hit_rect: pick_rc,
+                    gate: g.btn_pick_save_dir,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: t.btn_browse_folder().to_string(),
+                });
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnOpenSaveDir,
+                    hit_rect: open_rc,
+                    gate: g.btn_open_save_dir,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: t.btn_open().to_string(),
+                });
+                ry += path_row_h;
+
+                self.sheet_rect = RECT {
+                    left: pane_left,
+                    top: sheet_top,
+                    right: pane_right,
+                    bottom: ry,
+                };
+            }
+
+            HubTab::Appearance => {
+                // 1. Chế độ màu: Theo Windows / Sáng / Tối
+                let r0 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r0,
+                    icon: cfg.theme_mode.fluent_glyph(),
+                    title: t.row_app_theme().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 218,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                let dd_w = self.sc(196);
+                let dd_h = self.sc(32);
+                let dd0_y = (r0.top + r0.bottom - dd_h) / 2;
+                self.controls.push(HubHitControl {
+                    id: HubControlId::ComboThemeMode,
+                    hit_rect: RECT {
+                        left: r0.right - self.sc(16) - dd_w,
+                        top: dd0_y,
+                        right: r0.right - self.sc(16),
+                        bottom: dd0_y + dd_h,
+                    },
+                    gate: g.combo_theme_mode,
+                    visual: ControlVisualKind::DropdownComboBtn {
+                        icon: cfg.theme_mode.fluent_glyph(),
+                    },
+                    selected_or_checked: self.open_dropdown == Some(HubDropdownKind::ThemeMode),
+                    label: cfg.theme_mode.label(lang).to_string(),
+                });
+                ry += single_row_h;
+
+                // 2. Khung chọn chế độ chụp
+                let r1 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r1,
+                    icon: "\u{E737}",
+                    title: t.row_top_bar_style().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 218,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                let dd_y = (r1.top + r1.bottom - dd_h) / 2;
+                self.controls.push(HubHitControl {
+                    id: HubControlId::ComboTopBarStyle,
+                    hit_rect: RECT {
+                        left: r1.right - self.sc(16) - dd_w,
+                        top: dd_y,
+                        right: r1.right - self.sc(16),
+                        bottom: dd_y + dd_h,
+                    },
+                    gate: g.combo_top_bar_style,
+                    visual: ControlVisualKind::DropdownComboBtn { icon: "\u{E722}" },
+                    selected_or_checked: self.open_dropdown == Some(HubDropdownKind::TopBarStyle),
+                    label: cfg.top_bar_style.label(lang).to_string(),
+                });
+                ry += single_row_h;
+
+                // 3. Khung chọn sau khi chụp (Windows 11 + 3 phong cách)
+                let theme_block_h = self.sc(if compact { 96 } else { 108 });
+                let r2 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + theme_block_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r2,
+                    icon: "\u{E790}",
+                    title: t.row_post_capture_toolbar().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 16,
+                    is_section_header_only: true,
+                    show_bottom_divider: true,
+                });
+
+                let cards_pad_x = self.sc(16);
+                let cards_gap = self.sc(8);
+                let cards_avail_w = (r2.right - r2.left) - cards_pad_x * 2;
+                let card_w = (cards_avail_w - cards_gap * 3) / 4;
+                let card_top = r2.top + self.sc(38);
+                let card_bot = r2.bottom - self.sc(12);
+
+                for (i, (th_enum, gate)) in [
+                    (PostCaptureTheme::Win11Fluent, g.seg_theme_win11),
+                    (PostCaptureTheme::MacOs, g.seg_theme_mac),
+                    (PostCaptureTheme::LinuxGnome, g.seg_theme_gnome),
+                    (PostCaptureTheme::HuaweiHarmony, g.seg_theme_huawei),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let cx0 = r2.left + cards_pad_x + (i as i32) * (card_w + cards_gap);
+                    self.controls.push(HubHitControl {
+                        id: HubControlId::SegTheme(th_enum),
+                        hit_rect: RECT {
+                            left: cx0,
+                            top: card_top,
+                            right: cx0 + card_w,
+                            bottom: card_bot,
+                        },
+                        gate,
+                        visual: ControlVisualKind::ThemeCardChoice(th_enum),
+                        selected_or_checked: cfg.post_capture_theme == th_enum,
+                        label: th_enum.short_label().to_string(),
+                    });
+                }
+                ry += theme_block_h;
+
+                // 4. Vị trí khung chọn ở lần chụp tiếp
+                let r3 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r3,
+                    icon: "\u{E777}",
+                    title: t.row_bar_position_memory().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 256,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let seg_w = self.sc(238);
+                let seg_h = self.sc(32);
+                let seg_y = (r3.top + r3.bottom - seg_h) / 2;
+                let seg_x0 = r3.right - self.sc(16) - seg_w;
+                self.seg_track_rect = RECT {
+                    left: seg_x0,
+                    top: seg_y,
+                    right: seg_x0 + seg_w,
+                    bottom: seg_y + seg_h,
+                };
+                let half_seg = (seg_w - self.sc(6)) / 2;
+                self.controls.push(HubHitControl {
+                    id: HubControlId::SegPosResetEach,
+                    hit_rect: RECT {
+                        left: seg_x0 + self.sc(2),
+                        top: seg_y + self.sc(2),
+                        right: seg_x0 + self.sc(2) + half_seg,
+                        bottom: seg_y + seg_h - self.sc(2),
+                    },
+                    gate: g.seg_pos_reset_each,
+                    visual: ControlVisualKind::SegmentChoiceItem,
+                    selected_or_checked: !cfg.remember_bar_positions,
+                    label: t.seg_pos_reset().to_string(),
+                });
+                self.controls.push(HubHitControl {
+                    id: HubControlId::SegPosRememberLast,
+                    hit_rect: RECT {
+                        left: seg_x0 + self.sc(4) + half_seg,
+                        top: seg_y + self.sc(2),
+                        right: seg_x0 + seg_w - self.sc(2),
+                        bottom: seg_y + seg_h - self.sc(2),
+                    },
+                    gate: g.seg_pos_remember_last,
+                    visual: ControlVisualKind::SegmentChoiceItem,
+                    selected_or_checked: cfg.remember_bar_positions,
+                    label: t.seg_pos_remember().to_string(),
+                });
+                ry += single_row_h;
+
+                self.sheet_rect = RECT {
+                    left: pane_left,
+                    top: sheet_top,
+                    right: pane_right,
+                    bottom: ry,
+                };
+            }
+
+            HubTab::General => {
+                // 1. Ngôn ngữ hiển thị: Theo Windows / Tiếng Việt / English
+                let r0 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r0,
+                    icon: "\u{E774}",
+                    title: t.row_language().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 218,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                let dd_w = self.sc(196);
+                let dd_h = self.sc(32);
+                let dd0_y = (r0.top + r0.bottom - dd_h) / 2;
+                self.controls.push(HubHitControl {
+                    id: HubControlId::ComboLanguage,
+                    hit_rect: RECT {
+                        left: r0.right - self.sc(16) - dd_w,
+                        top: dd0_y,
+                        right: r0.right - self.sc(16),
+                        bottom: dd0_y + dd_h,
+                    },
+                    gate: g.combo_language,
+                    visual: ControlVisualKind::DropdownComboBtn {
+                        icon: cfg.language.fluent_glyph(),
+                    },
+                    selected_or_checked: self.open_dropdown == Some(HubDropdownKind::Language),
+                    label: cfg.language.dropdown_label(lang).to_string(),
+                });
+                ry += single_row_h;
+
+                let r1 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r1,
+                    icon: "\u{E7E8}",
+                    title: t.row_start_with_windows().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglStartWithWindows,
+                    r1,
+                    g.tgl_start_with_windows,
+                    cfg.start_with_windows,
+                );
+                ry += single_row_h;
+
+                let r2 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r2,
+                    icon: "\u{E70E}",
+                    title: t.row_start_minimized().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglStartMinimized,
+                    r2,
+                    g.tgl_start_minimized,
+                    cfg.start_minimized_to_tray,
+                );
+                ry += single_row_h;
+
+                let r3 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r3,
+                    icon: "\u{E89F}",
+                    title: t.row_close_to_tray().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglCloseToTray,
+                    r3,
+                    g.tgl_close_to_tray,
+                    cfg.close_to_tray,
+                );
+                ry += single_row_h;
+
+                let r4 = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + path_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r4,
+                    icon: "\u{EE94}",
+                    title: t.row_config_storage().to_string(),
+                    value_subtext: format!("HKCU\\{} · config.json", CONFIG_REGISTRY_SUBKEY),
+                    right_reserve_px: 202,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let btn_h = self.sc(28);
+                let btn_y = (r4.top + r4.bottom - btn_h) / 2;
+                let reg_w = self.sc(84);
+                let json_w = self.sc(86);
+                let reg_rc = RECT {
+                    left: r4.right - self.sc(16) - reg_w,
+                    top: btn_y,
+                    right: r4.right - self.sc(16),
+                    bottom: btn_y + btn_h,
+                };
+                let json_rc = RECT {
+                    left: reg_rc.left - self.sc(6) - json_w,
+                    top: btn_y,
+                    right: reg_rc.left - self.sc(6),
+                    bottom: btn_y + btn_h,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnOpenConfigJson,
+                    hit_rect: json_rc,
+                    gate: g.btn_open_config_json,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: t.btn_open_file().to_string(),
+                });
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnOpenConfigRegistry,
+                    hit_rect: reg_rc,
+                    gate: g.btn_open_config_reg,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: "Registry".to_string(),
+                });
+                ry += path_row_h;
+
+                self.sheet_rect = RECT {
+                    left: pane_left,
+                    top: sheet_top,
+                    right: pane_right,
+                    bottom: ry,
+                };
+            }
+        }
+
+        self.rebuild_dropdown_layout(cw, ch);
+    }
+
+    fn rebuild_dropdown_layout(&mut self, cw: i32, ch: i32) {
+        self.dropdown_items.clear();
+        self.dropdown_popup_rect = RECT::default();
+
+        let Some(kind) = self.open_dropdown else {
+            self.hovered_dropdown_idx = None;
+            return;
+        };
+
+        let anchor_id = match kind {
+            HubDropdownKind::DefaultSnipMode => HubControlId::ComboDefaultSnipMode,
+            HubDropdownKind::ThemeMode => HubControlId::ComboThemeMode,
+            HubDropdownKind::TopBarStyle => HubControlId::ComboTopBarStyle,
+            HubDropdownKind::Language => HubControlId::ComboLanguage,
+        };
+
+        let Some(ctrl) = self.controls.iter().find(|c| c.id == anchor_id) else {
+            self.open_dropdown = None;
+            self.hovered_dropdown_idx = None;
+            return;
+        };
+        self.dropdown_anchor_rect = ctrl.hit_rect;
+
+        let lang = self.current_ui_lang();
+        let pad = self.sc(5);
+        let item_h = self.sc(36);
+        let pop_w = (ctrl.hit_rect.right - ctrl.hit_rect.left).max(self.sc(216));
+        let count = match kind {
+            HubDropdownKind::DefaultSnipMode => SnipMode::ALL.len() as i32,
+            HubDropdownKind::ThemeMode => AppThemeMode::ALL.len() as i32,
+            HubDropdownKind::TopBarStyle => TopBarStyle::ALL.len() as i32,
+            HubDropdownKind::Language => AppLang::ALL.len() as i32,
+        };
+        let pop_h = pad * 2 + item_h * count;
+        let pop_left = (ctrl.hit_rect.right - pop_w)
+            .clamp(self.sc(8), (cw - pop_w - self.sc(8)).max(self.sc(8)));
+        let pop_top =
+            (ctrl.hit_rect.bottom + self.sc(4)).min((ch - pop_h - self.sc(8)).max(self.sc(8)));
+
+        self.dropdown_popup_rect = RECT {
+            left: pop_left,
+            top: pop_top,
+            right: pop_left + pop_w,
+            bottom: pop_top + pop_h,
+        };
+
+        match kind {
+            HubDropdownKind::DefaultSnipMode => {
+                let cur = self.runtime.draft_config.default_snip_mode;
+                for (i, m) in SnipMode::ALL.iter().copied().enumerate() {
+                    let iy = pop_top + pad + (i as i32) * item_h;
+                    self.dropdown_items.push(HubDropdownItem {
+                        rect: RECT {
+                            left: pop_left + pad,
+                            top: iy,
+                            right: pop_left + pop_w - pad,
+                            bottom: iy + item_h,
+                        },
+                        icon: m.fluent_glyph(),
+                        label: m.label(lang).to_string(),
+                        selected: cur == m,
+                        snip_mode: Some(m),
+                        theme_mode: None,
+                        top_style: None,
+                        app_lang: None,
+                    });
+                }
+            }
+            HubDropdownKind::ThemeMode => {
+                let cur = self.runtime.draft_config.theme_mode;
+                for (i, tm) in AppThemeMode::ALL.iter().copied().enumerate() {
+                    let iy = pop_top + pad + (i as i32) * item_h;
+                    self.dropdown_items.push(HubDropdownItem {
+                        rect: RECT {
+                            left: pop_left + pad,
+                            top: iy,
+                            right: pop_left + pop_w - pad,
+                            bottom: iy + item_h,
+                        },
+                        icon: tm.fluent_glyph(),
+                        label: tm.label(lang).to_string(),
+                        selected: cur == tm,
+                        snip_mode: None,
+                        theme_mode: Some(tm),
+                        top_style: None,
+                        app_lang: None,
+                    });
+                }
+            }
+            HubDropdownKind::TopBarStyle => {
+                let cur = self.runtime.draft_config.top_bar_style;
+                for (i, st) in TopBarStyle::ALL.iter().copied().enumerate() {
+                    let iy = pop_top + pad + (i as i32) * item_h;
+                    self.dropdown_items.push(HubDropdownItem {
+                        rect: RECT {
+                            left: pop_left + pad,
+                            top: iy,
+                            right: pop_left + pop_w - pad,
+                            bottom: iy + item_h,
+                        },
+                        icon: "\u{E722}",
+                        label: st.label(lang).to_string(),
+                        selected: cur == st,
+                        snip_mode: None,
+                        theme_mode: None,
+                        top_style: Some(st),
+                        app_lang: None,
+                    });
+                }
+            }
+            HubDropdownKind::Language => {
+                let cur = self.runtime.draft_config.language;
+                for (i, lg) in AppLang::ALL.iter().copied().enumerate() {
+                    let iy = pop_top + pad + (i as i32) * item_h;
+                    self.dropdown_items.push(HubDropdownItem {
+                        rect: RECT {
+                            left: pop_left + pad,
+                            top: iy,
+                            right: pop_left + pop_w - pad,
+                            bottom: iy + item_h,
+                        },
+                        icon: lg.fluent_glyph(),
+                        label: lg.dropdown_label(lang).to_string(),
+                        selected: cur == lg,
+                        snip_mode: None,
+                        theme_mode: None,
+                        top_style: None,
+                        app_lang: Some(lg),
+                    });
+                }
+            }
+        }
+    }
+
+    fn push_inline_toggle(
+        &mut self,
+        id: HubControlId,
+        row_rect: RECT,
+        gate: ControlGate,
+        checked: bool,
+    ) {
+        let hit_w = self.sc(46);
+        let hit_h = self.sc(30);
+        let cy = (row_rect.top + row_rect.bottom) / 2;
+        self.controls.push(HubHitControl {
+            id,
+            hit_rect: RECT {
+                left: row_rect.right - self.sc(16) - hit_w,
+                top: cy - hit_h / 2,
+                right: row_rect.right - self.sc(16),
+                bottom: cy + hit_h / 2,
+            },
+            gate,
+            visual: ControlVisualKind::InlineToggleSwitch,
+            selected_or_checked: checked,
+            label: String::new(),
+        });
+    }
+
+    fn current_slot_bindings_array(cfg: &AppConfig) -> [HotkeyBinding; 6] {
+        [
+            cfg.hk_smart,
+            cfg.hk_rectangle,
+            cfg.hk_window,
+            cfg.hk_fullscreen,
+            cfg.hk_freeform,
+            cfg.hk_video,
+        ]
+    }
+
+    fn init_tray_and_hotkeys(&mut self) {
+        self.ensure_tray_icon(true);
+        let mut mgr = HotkeyManager::new(self.hwnd);
+        let cfg = &self.runtime.saved_config;
+        if let Err(e) = mgr.apply_config(
+            cfg.intercept_print_screen,
+            cfg.intercept_win_shift_s,
+            Self::current_slot_bindings_array(cfg),
+        ) {
+            self.status_line_vi = e;
+        }
+        self.hotkey_mgr = Some(mgr);
+        self.sync_hub_action_availability();
+    }
+
+    fn apply_live_hotkeys_from_draft(&mut self) {
+        let cfg = &self.runtime.draft_config;
+        let arr = Self::current_slot_bindings_array(cfg);
+        if let Some(ref mut mgr) = self.hotkey_mgr {
+            if let Err(e) = mgr.apply_config(
+                cfg.intercept_print_screen,
+                cfg.intercept_win_shift_s,
+                arr,
+            ) {
+                self.status_line_vi = e;
+            }
+        }
+    }
+
+    fn ensure_tray_icon(&self, is_add: bool) {
+        unsafe {
+            let mut nid = NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: self.hwnd,
+                uID: TRAY_ICON_UID,
+                uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+                uCallbackMessage: WM_APP_TRAY_ICON,
+                hIcon: self.app_hicon,
+                ..Default::default()
+            };
+            let tip = "Win PrintScreen Enhance";
+            for (dst, src) in nid.szTip.iter_mut().take(127).zip(tip.encode_utf16()) {
+                *dst = src;
+            }
+            let _ = Shell_NotifyIconW(if is_add { NIM_ADD } else { NIM_MODIFY }, &nid);
+        }
+        if is_add {
+            promote_tray_icon_visibility();
+        }
+    }
+
+    fn remove_tray_icon(&self) {
+        unsafe {
+            let nid = NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: self.hwnd,
+                uID: TRAY_ICON_UID,
+                ..Default::default()
+            };
+            let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+        }
+    }
+
+    fn trigger_capture(&mut self, override_slot: Option<CaptureHotkeySlot>) {
+        if let Some(ov) = self.active_overlay_hwnd {
+            if !unsafe { IsWindow(ov).as_bool() } {
+                self.active_overlay_hwnd = None;
+                self.runtime.overlay_active = false;
+                HotkeyManager::set_active_overlay_hwnd(None);
+            }
+        }
+        if self.runtime.overlay_active || self.runtime.recording_slot.is_some() {
+            return;
+        }
+        self.open_dropdown = None;
+        self.runtime.overlay_active = true;
+        self.sync_hub_action_availability();
+
+        // KHÔNG loại trừ `self.hwnd`: khi cửa sổ Cài đặt đang mở trên màn hình, người dùng phải bắt và chụp được chính cửa sổ này!
+        let active_cfg = self.runtime.draft_config.clone();
+        match OverlaySession::launch(
+            self.hwnd,
+            &[],
+            active_cfg,
+            self.runtime.snipping_tool_available,
+            override_slot,
+        ) {
+            Ok(ov_hwnd) => {
+                self.active_overlay_hwnd = Some(ov_hwnd);
+                HotkeyManager::set_active_overlay_hwnd(Some(ov_hwnd));
+            }
+            Err(e) => {
+                self.active_overlay_hwnd = None;
+                self.runtime.overlay_active = false;
+                HotkeyManager::set_active_overlay_hwnd(None);
+                self.status_line_vi = format!("Error: {}", e);
+                self.sync_hub_action_availability();
+            }
+        }
+    }
+
+    fn on_overlay_finished(&mut self, report: Option<OverlayFinishReport>) {
+        self.active_overlay_hwnd = None;
+        self.runtime.overlay_active = false;
+        self.runtime.handoff_busy = false;
+        HotkeyManager::set_active_overlay_hwnd(None);
+
+        if let Some(rep) = report {
+            if self.runtime.draft_config.remember_bar_positions
+                && (rep.top_bar_anchor != self.runtime.draft_config.top_bar_anchor
+                    || rep.post_bar_anchor != self.runtime.draft_config.post_bar_anchor)
+            {
+                self.runtime.draft_config.top_bar_anchor = rep.top_bar_anchor;
+                self.runtime.draft_config.post_bar_anchor = rep.post_bar_anchor;
+                self.runtime.saved_config.top_bar_anchor = rep.top_bar_anchor;
+                self.runtime.saved_config.post_bar_anchor = rep.post_bar_anchor;
+                persist_bar_positions_only(rep.top_bar_anchor, rep.post_bar_anchor);
+            }
+
+            if rep.updated_theme != self.runtime.draft_config.post_capture_theme {
+                self.runtime.draft_config.post_capture_theme = rep.updated_theme;
+                self.runtime.saved_config.post_capture_theme = rep.updated_theme;
+                let _ = save_config(&self.runtime.saved_config);
+            }
+
+            if let Some(outcome) = rep.outcome {
+                self.status_line_vi = outcome.status_line;
+            }
+        }
+
+        self.ensure_tray_icon(false);
+        promote_tray_icon_visibility();
+        self.sync_hub_action_availability();
+    }
+
+    fn show_and_focus_hub(&mut self) {
+        self.refresh_theme_and_chrome();
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_RESTORE);
+            let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+        self.sync_hub_action_availability();
+    }
+
+    fn commit_live_config_change(&mut self) {
+        self.runtime.draft_config.auto_copy_clipboard = true;
+        if !self.runtime.draft_config.remember_bar_positions {
+            self.runtime.draft_config.top_bar_anchor = None;
+            self.runtime.draft_config.post_bar_anchor = None;
+        }
+        let cfg = self.runtime.draft_config.clone();
+        if cfg.start_with_windows != self.runtime.saved_config.start_with_windows {
+            let _ = sync_autostart_registry(cfg.start_with_windows);
+        }
+        self.refresh_theme_and_chrome();
+        let t = Tr(self.current_ui_lang());
+        match save_config(&cfg) {
+            Ok(()) => {
+                self.runtime.saved_config = cfg;
+                self.status_line_vi = t.status_saved_ok().to_string();
+            }
+            Err(e) => {
+                self.status_line_vi = e;
+            }
+        }
+        self.sync_hub_action_availability();
+    }
+
+    fn open_config_json_in_explorer(&self) {
+        let cfg_path = config_file_path();
+        if !cfg_path.exists() {
+            let _ = save_config(&self.runtime.saved_config);
+        }
+        unsafe {
+            let op: Vec<u16> = "open\0".encode_utf16().collect();
+            let exe: Vec<u16> = "explorer.exe\0".encode_utf16().collect();
+            let args: Vec<u16> = format!("/select,\"{}\"\0", cfg_path.to_string_lossy())
+                .encode_utf16()
+                .collect();
+            let _ = ShellExecuteW(
+                self.hwnd,
+                PCWSTR(op.as_ptr()),
+                PCWSTR(exe.as_ptr()),
+                PCWSTR(args.as_ptr()),
+                None,
+                SW_SHOWNORMAL,
+            );
+        }
+    }
+
+    fn open_config_in_regedit(&self) {
+        unsafe {
+            let applet_key: Vec<u16> =
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit\0"
+                    .encode_utf16()
+                    .collect();
+            let mut hk = HKEY::default();
+            if RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(applet_key.as_ptr()),
+                0,
+                None,
+                REG_OPTION_NON_VOLATILE,
+                KEY_WRITE,
+                None,
+                &mut hk,
+                None,
+            )
+            .is_ok()
+            {
+                let name: Vec<u16> = "LastKey\0".encode_utf16().collect();
+                let target_val: Vec<u16> = format!(
+                    "Computer\\HKEY_CURRENT_USER\\{}\0",
+                    CONFIG_REGISTRY_SUBKEY
+                )
+                .encode_utf16()
+                .collect();
+                let bytes = std::slice::from_raw_parts(
+                    target_val.as_ptr() as *const u8,
+                    target_val.len() * 2,
+                );
+                let _ = RegSetValueExW(hk, PCWSTR(name.as_ptr()), 0, REG_SZ, Some(bytes));
+                let _ = RegCloseKey(hk);
+            }
+
+            let op: Vec<u16> = "open\0".encode_utf16().collect();
+            let exe: Vec<u16> = "regedit.exe\0".encode_utf16().collect();
+            let args: Vec<u16> = "-m\0".encode_utf16().collect();
+            let _ = ShellExecuteW(
+                self.hwnd,
+                PCWSTR(op.as_ptr()),
+                PCWSTR(exe.as_ptr()),
+                PCWSTR(args.as_ptr()),
+                None,
+                SW_SHOWNORMAL,
+            );
+        }
+    }
+
+    fn on_control_clicked(&mut self, id: HubControlId) {
+        match id {
+            HubControlId::NavTab(tab) => {
+                self.active_tab = tab;
+                self.open_dropdown = None;
+                self.hovered_idx = None;
+                self.sync_hub_action_availability();
+            }
+            HubControlId::BtnQuitApp => {
+                self.quit_entire_app();
+            }
+            HubControlId::TglInterceptPrtScn => {
+                self.runtime.draft_config.intercept_print_screen =
+                    !self.runtime.draft_config.intercept_print_screen;
+                self.apply_live_hotkeys_from_draft();
+                self.commit_live_config_change();
+            }
+            HubControlId::TglInterceptWinShiftS => {
+                self.runtime.draft_config.intercept_win_shift_s =
+                    !self.runtime.draft_config.intercept_win_shift_s;
+                self.apply_live_hotkeys_from_draft();
+                self.commit_live_config_change();
+            }
+            HubControlId::BtnRecordSlot(slot) => {
+                if self.runtime.recording_slot == Some(slot) {
+                    self.runtime.recording_slot = None;
+                    self.status_line_vi.clear();
+                } else {
+                    self.runtime.recording_slot = Some(slot);
+                    self.status_line_vi =
+                        Tr(self.current_ui_lang()).hk_recording_prompt().to_string();
+                }
+                self.sync_hub_action_availability();
+            }
+            HubControlId::ComboDefaultSnipMode => {
+                if self.open_dropdown == Some(HubDropdownKind::DefaultSnipMode) {
+                    self.open_dropdown = None;
+                } else {
+                    self.open_dropdown = Some(HubDropdownKind::DefaultSnipMode);
+                }
+                self.rebuild_control_layout();
+                self.invalidate();
+            }
+            HubControlId::ComboThemeMode => {
+                if self.open_dropdown == Some(HubDropdownKind::ThemeMode) {
+                    self.open_dropdown = None;
+                } else {
+                    self.open_dropdown = Some(HubDropdownKind::ThemeMode);
+                }
+                self.rebuild_control_layout();
+                self.invalidate();
+            }
+            HubControlId::ComboLanguage => {
+                if self.open_dropdown == Some(HubDropdownKind::Language) {
+                    self.open_dropdown = None;
+                } else {
+                    self.open_dropdown = Some(HubDropdownKind::Language);
+                }
+                self.rebuild_control_layout();
+                self.invalidate();
+            }
+            HubControlId::TglFlowCopyOnly => {
+                // Dạng 2 dòng loại trừ nhau: bật dòng `Chỉ lưu vào Clipboard` sẽ tắt dòng `Lưu & hiện tùy chỉnh`
+                self.runtime.draft_config.freeze_and_adjust = false;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglFlowCopyAndAdjust => {
+                // Bật dòng `Lưu vào Clipboard và hiện thanh tùy chỉnh` sẽ tắt dòng `Chỉ lưu vào Clipboard`
+                self.runtime.draft_config.freeze_and_adjust = true;
+                self.commit_live_config_change();
+            }
+            HubControlId::SegCornerTransparent => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.window_corner_bg = WindowCornerBg::Transparent;
+                self.commit_live_config_change();
+            }
+            HubControlId::SegCornerWhite => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.window_corner_bg = WindowCornerBg::White;
+                self.commit_live_config_change();
+            }
+            HubControlId::SegShadowRemove => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.window_shadow = false;
+                self.commit_live_config_change();
+            }
+            HubControlId::SegShadowKeep => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.window_shadow = true;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglSendWinNotification => {
+                self.runtime.draft_config.send_win_notification =
+                    !self.runtime.draft_config.send_win_notification;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglAutoOpenSnip => {
+                self.runtime.draft_config.auto_open_snipping_tool =
+                    !self.runtime.draft_config.auto_open_snipping_tool;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglAutoSaveFile => {
+                self.runtime.draft_config.auto_save_file =
+                    !self.runtime.draft_config.auto_save_file;
+                self.commit_live_config_change();
+            }
+            HubControlId::BtnPickSaveDir => {
+                self.pick_save_folder();
+            }
+            HubControlId::BtnOpenSaveDir => {
+                let dir = self.runtime.draft_config.save_directory.trim().to_string();
+                let _ = std::fs::create_dir_all(&dir);
+                unsafe {
+                    let op: Vec<u16> = "open\0".encode_utf16().collect();
+                    let p: Vec<u16> = dir.encode_utf16().chain(std::iter::once(0)).collect();
+                    let _ = ShellExecuteW(
+                        self.hwnd,
+                        PCWSTR(op.as_ptr()),
+                        PCWSTR(p.as_ptr()),
+                        None,
+                        None,
+                        SW_SHOWNORMAL,
+                    );
+                }
+                self.sync_hub_action_availability();
+            }
+            HubControlId::ComboTopBarStyle => {
+                if self.open_dropdown == Some(HubDropdownKind::TopBarStyle) {
+                    self.open_dropdown = None;
+                } else {
+                    self.open_dropdown = Some(HubDropdownKind::TopBarStyle);
+                }
+                self.rebuild_control_layout();
+                self.invalidate();
+            }
+            HubControlId::SegTheme(chosen) => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.post_capture_theme = chosen;
+                self.commit_live_config_change();
+            }
+            HubControlId::SegPosResetEach => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.remember_bar_positions = false;
+                self.runtime.draft_config.top_bar_anchor = None;
+                self.runtime.draft_config.post_bar_anchor = None;
+                self.commit_live_config_change();
+            }
+            HubControlId::SegPosRememberLast => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.remember_bar_positions = true;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglStartWithWindows => {
+                self.runtime.draft_config.start_with_windows =
+                    !self.runtime.draft_config.start_with_windows;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglStartMinimized => {
+                self.runtime.draft_config.start_minimized_to_tray =
+                    !self.runtime.draft_config.start_minimized_to_tray;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglCloseToTray => {
+                self.runtime.draft_config.close_to_tray =
+                    !self.runtime.draft_config.close_to_tray;
+                self.commit_live_config_change();
+            }
+            HubControlId::BtnOpenConfigJson => {
+                self.open_config_json_in_explorer();
+            }
+            HubControlId::BtnOpenConfigRegistry => {
+                self.open_config_in_regedit();
+            }
+            HubControlId::BtnResetDefaults => {
+                self.open_dropdown = None;
+                self.runtime.draft_config = AppConfig::factory_default();
+                self.apply_live_hotkeys_from_draft();
+                self.commit_live_config_change();
+                self.status_line_vi =
+                    Tr(self.current_ui_lang()).status_defaults_restored().to_string();
+                self.invalidate();
+            }
+        }
+    }
+
+    fn pick_save_folder(&mut self) {
+        self.runtime.folder_dialog_open = true;
+        self.sync_hub_action_availability();
+
+        unsafe {
+            if let Ok(dlg) =
+                CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
+            {
+                if let Ok(opts) = dlg.GetOptions() {
+                    let _ = dlg.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+                }
+                if dlg.Show(self.hwnd).is_ok() {
+                    if let Ok(item) = dlg.GetResult() {
+                        let shell_item: IShellItem = item;
+                        if let Ok(pwstr) = shell_item.GetDisplayName(SIGDN_FILESYSPATH) {
+                            if let Ok(chosen) = pwstr.to_string() {
+                                self.runtime.draft_config.save_directory = chosen;
+                            }
+                            windows::Win32::System::Com::CoTaskMemFree(Some(
+                                pwstr.0 as *const c_void,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        self.runtime.folder_dialog_open = false;
+        self.commit_live_config_change();
+    }
+
+    fn handle_hotkey_recording_keydown(&mut self, vk: u32) {
+        let Some(slot) = self.runtime.recording_slot else {
+            return;
+        };
+        let lang = self.current_ui_lang();
+        let t = Tr(lang);
+
+        if vk == VK_ESCAPE.0 as u32 {
+            self.runtime.recording_slot = None;
+            self.status_line_vi.clear();
+            self.sync_hub_action_availability();
+            return;
+        }
+        if vk == VK_DELETE.0 as u32 || vk == VK_BACK.0 as u32 {
+            self.runtime
+                .draft_config
+                .set_hotkey_for_slot(slot, HotkeyBinding::none());
+            self.runtime.recording_slot = None;
+            self.apply_live_hotkeys_from_draft();
+            self.commit_live_config_change();
+            self.status_line_vi = t.hk_cleared_for(slot.row_label(lang));
+            self.invalidate();
+            return;
+        }
+        if matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5) {
+            return;
+        }
+
+        let mut mods = 0u32;
+        unsafe {
+            if (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0 {
+                mods |= HK_MOD_CTRL;
+            }
+            if (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 {
+                mods |= HK_MOD_ALT;
+            }
+            if (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0 {
+                mods |= HK_MOD_SHIFT;
+            }
+        }
+
+        if mods == 0 && !(0x70..=0x7B).contains(&vk) {
+            self.status_line_vi = t.hk_need_modifier_hint().to_string();
+            self.invalidate();
+            return;
+        }
+
+        self.runtime
+            .draft_config
+            .set_hotkey_for_slot(slot, HotkeyBinding::new(mods, vk));
+        self.runtime.recording_slot = None;
+        self.apply_live_hotkeys_from_draft();
+        self.commit_live_config_change();
+    }
+
+    fn show_tray_context_menu(&mut self) {
+        sync_win32_immersive_menu_theme(self.runtime.draft_config.theme_mode);
+        let t = Tr(self.current_ui_lang());
+        unsafe {
+            let Ok(hmenu) = CreatePopupMenu() else {
+                return;
+            };
+            let w_cap: Vec<u16> = format!("{}\0", t.tray_take_screenshot())
+                .encode_utf16()
+                .collect();
+            let w_hub: Vec<u16> = format!("{}\0", t.tray_settings())
+                .encode_utf16()
+                .collect();
+            let w_prt: Vec<u16> = format!("{}\0", t.tray_enable_hotkeys())
+                .encode_utf16()
+                .collect();
+            let w_quit: Vec<u16> = format!("{}\0", t.tray_quit()).encode_utf16().collect();
+
+            let _ = AppendMenuW(hmenu, MF_STRING, CMD_TRAY_CAPTURE, PCWSTR(w_cap.as_ptr()));
+            let _ = AppendMenuW(hmenu, MF_STRING, CMD_TRAY_SHOW_HUB, PCWSTR(w_hub.as_ptr()));
+            let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
+            let chk_flag = if self.runtime.draft_config.intercept_print_screen {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING | MF_UNCHECKED
+            };
+            let _ = AppendMenuW(hmenu, chk_flag, CMD_TRAY_TOGGLE_PRTSCN, PCWSTR(w_prt.as_ptr()));
+            let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(hmenu, MF_STRING, CMD_TRAY_EXIT, PCWSTR(w_quit.as_ptr()));
+
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            let _ = SetForegroundWindow(self.hwnd);
+            let _ = TrackPopupMenu(
+                hmenu,
+                TPM_LEFTALIGN | TPM_BOTTOMALIGN,
+                pt.x,
+                pt.y,
+                0,
+                self.hwnd,
+                None,
+            );
+            let _ = DestroyMenu(hmenu);
+        }
+    }
+
+    fn quit_entire_app(&mut self) {
+        self.remove_tray_icon();
+        self.hotkey_mgr.take();
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+
+    fn invalidate(&self) {
+        unsafe {
+            let _ = InvalidateRect(self.hwnd, None, false);
+        }
+    }
+
+    unsafe fn paint(&self, hdc_win: HDC) {
+        let mut cr = RECT::default();
+        let _ = GetClientRect(self.hwnd, &mut cr);
+        let cw = (cr.right - cr.left).max(1);
+        let ch = (cr.bottom - cr.top).max(1);
+        let scale = self.scale();
+        let th = self.theme;
+        let compact = self.compact_mode;
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: cw,
+                biHeight: -ch,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let Ok(hbm) = CreateDIBSection(hdc_win, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            return;
+        };
+        if bits.is_null() {
+            let _ = DeleteObject(hbm);
+            return;
+        }
+
+        let hdc = CreateCompatibleDC(hdc_win);
+        let old_bm = SelectObject(hdc, hbm);
+        let _ = SetBkMode(hdc, TRANSPARENT);
+
+        let buf = std::slice::from_raw_parts_mut(bits as *mut u8, (cw * ch * 4) as usize);
+        let bg_px = [th.window_bg.2, th.window_bg.1, th.window_bg.0, 255u8];
+        for px in buf.chunks_exact_mut(4) {
+            px.copy_from_slice(&bg_px);
+        }
+
+        let sb_w = self.sidebar_width;
+        let sb_bg = if th.is_light {
+            Rgba::rgb(238, 240, 244)
+        } else {
+            Rgba::rgb(26, 26, 28)
+        };
+        fill_round_rect_aa(
+            buf,
+            cw,
+            ch,
+            RECT {
+                left: 0,
+                top: 0,
+                right: sb_w,
+                bottom: ch,
+            },
+            0.0,
+            sb_bg,
+            None,
+        );
+        draw_v_divider(buf, cw, ch, sb_w, 0, ch, th.divider);
+
+        let pane_pad = self.sc(if compact { 18 } else { 24 });
+        let pane_left = sb_w + pane_pad;
+        let pane_right = cw - pane_pad;
+
+        for card_rc in [self.sheet_rect, self.sheet2_rect, self.sheet3_rect] {
+            if (card_rc.right - card_rc.left) > 10 && (card_rc.bottom - card_rc.top) > 10 {
+                draw_soft_shadow(
+                    buf,
+                    cw,
+                    ch,
+                    card_rc,
+                    8.0 * scale,
+                    10.0 * scale,
+                    2.0 * scale,
+                    16,
+                );
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    card_rc,
+                    8.0 * scale,
+                    th.card_bg,
+                    Some((1.0, th.card_stroke)),
+                );
+            }
+        }
+
+        for row in &self.sheet_rows {
+            if row.show_bottom_divider {
+                draw_h_line(
+                    buf,
+                    cw,
+                    ch,
+                    row.row_rect.left + self.sc(44),
+                    row.row_rect.right - self.sc(16),
+                    row.row_rect.bottom,
+                    th.divider,
+                );
+            }
+        }
+
+        for tr_rc in [self.seg_track_rect, self.seg_track2_rect] {
+            if (tr_rc.right - tr_rc.left) > 10 {
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    tr_rc,
+                    6.0 * scale,
+                    th.subtle_track,
+                    None,
+                );
+            }
+        }
+
+        for (idx, ctrl) in self.controls.iter().enumerate() {
+            let hovered =
+                self.open_dropdown.is_none() && self.hovered_idx == Some(idx) && ctrl.gate.enabled;
+            self.draw_control_surface(buf, cw, ch, ctrl, hovered, scale);
+        }
+
+        let f_brand = make_fluent_text_font(self.sc(13), FW_SEMIBOLD.0 as i32);
+        let f_ver = make_fluent_text_font(self.sc(11), FW_NORMAL.0 as i32);
+        let f_h1 = make_fluent_text_font(self.sc(if compact { 18 } else { 20 }), FW_SEMIBOLD.0 as i32);
+        let f_body = make_fluent_text_font(self.sc(13), FW_NORMAL.0 as i32);
+        let f_med = make_fluent_text_font(self.sc(13), FW_SEMIBOLD.0 as i32);
+        let f_sub = make_fluent_text_font(self.sc(12), FW_NORMAL.0 as i32);
+        let f_icon = make_fluent_icon_font(self.sc(15));
+        let f_chev = make_fluent_icon_font(self.sc(10));
+
+        let icon_sz = self.sc(28);
+        let _ = DrawIconEx(
+            hdc,
+            self.sc(12),
+            self.sc(16),
+            self.app_hicon_big,
+            icon_sz,
+            icon_sz,
+            0,
+            None,
+            DI_NORMAL,
+        );
+        SelectObject(hdc, f_brand);
+        SetTextColor(hdc, th.text_primary.to_colorref());
+        draw_text(
+            hdc,
+            "Win PrintScreen",
+            RECT {
+                left: self.sc(45),
+                top: self.sc(15),
+                right: sb_w - self.sc(8),
+                bottom: self.sc(32),
+            },
+            DT_LEFT,
+        );
+        let lang = self.current_ui_lang();
+        SelectObject(hdc, f_ver);
+        SetTextColor(hdc, th.text_secondary.to_colorref());
+        draw_text(
+            hdc,
+            "Enhance · v0.8.0",
+            RECT {
+                left: self.sc(45),
+                top: self.sc(31),
+                right: sb_w - self.sc(8),
+                bottom: self.sc(46),
+            },
+            DT_LEFT,
+        );
+
+        SelectObject(hdc, f_h1);
+        SetTextColor(hdc, th.text_primary.to_colorref());
+        draw_text(
+            hdc,
+            self.active_tab.header_title(lang),
+            RECT {
+                left: pane_left,
+                top: self.sc(if compact { 14 } else { 18 }),
+                right: pane_right,
+                bottom: self.sc(if compact { 42 } else { 48 }),
+            },
+            DT_LEFT,
+        );
+
+        if !self.sheet2_title.is_empty() {
+            SelectObject(hdc, f_med);
+            SetTextColor(hdc, th.text_primary.to_colorref());
+            draw_text(hdc, &self.sheet2_title, self.sheet2_title_rect, DT_LEFT);
+        }
+        if !self.sheet3_title.is_empty() {
+            SelectObject(hdc, f_med);
+            SetTextColor(hdc, th.text_primary.to_colorref());
+            draw_text(hdc, &self.sheet3_title, self.sheet3_title_rect, DT_LEFT);
+        }
+
+        for row in &self.sheet_rows {
+            let r = row.row_rect;
+            let text_right = r.right - self.sc(row.right_reserve_px);
+
+            if row.is_section_header_only {
+                SelectObject(hdc, f_icon);
+                SetTextColor(hdc, th.text_primary.to_colorref());
+                draw_text(
+                    hdc,
+                    row.icon,
+                    RECT {
+                        left: r.left + self.sc(14),
+                        top: r.top + self.sc(10),
+                        right: r.left + self.sc(40),
+                        bottom: r.top + self.sc(34),
+                    },
+                    DT_CENTER,
+                );
+                SelectObject(hdc, f_body);
+                draw_text(
+                    hdc,
+                    &row.title,
+                    RECT {
+                        left: r.left + self.sc(44),
+                        top: r.top + self.sc(10),
+                        right: text_right,
+                        bottom: r.top + self.sc(34),
+                    },
+                    DT_LEFT,
+                );
+            } else if row.value_subtext.is_empty() {
+                SelectObject(hdc, f_icon);
+                SetTextColor(hdc, th.text_primary.to_colorref());
+                draw_text(
+                    hdc,
+                    row.icon,
+                    RECT {
+                        left: r.left + self.sc(14),
+                        top: r.top,
+                        right: r.left + self.sc(40),
+                        bottom: r.bottom,
+                    },
+                    DT_CENTER,
+                );
+                SelectObject(hdc, f_body);
+                SetTextColor(hdc, th.text_primary.to_colorref());
+                draw_text(
+                    hdc,
+                    &row.title,
+                    RECT {
+                        left: r.left + self.sc(44),
+                        top: r.top,
+                        right: text_right,
+                        bottom: r.bottom,
+                    },
+                    DT_LEFT | DT_END_ELLIPSIS,
+                );
+            } else {
+                SelectObject(hdc, f_icon);
+                SetTextColor(hdc, th.text_primary.to_colorref());
+                draw_text(
+                    hdc,
+                    row.icon,
+                    RECT {
+                        left: r.left + self.sc(14),
+                        top: r.top,
+                        right: r.left + self.sc(40),
+                        bottom: r.bottom,
+                    },
+                    DT_CENTER,
+                );
+                SelectObject(hdc, f_body);
+                SetTextColor(hdc, th.text_primary.to_colorref());
+                draw_text(
+                    hdc,
+                    &row.title,
+                    RECT {
+                        left: r.left + self.sc(44),
+                        top: r.top + self.sc(8),
+                        right: text_right,
+                        bottom: r.top + self.sc(29),
+                    },
+                    DT_LEFT,
+                );
+                SelectObject(hdc, f_sub);
+                SetTextColor(hdc, th.text_secondary.to_colorref());
+                draw_text(
+                    hdc,
+                    &row.value_subtext,
+                    RECT {
+                        left: r.left + self.sc(44),
+                        top: r.top + self.sc(29),
+                        right: text_right,
+                        bottom: r.bottom - self.sc(7),
+                    },
+                    DT_LEFT | DT_END_ELLIPSIS,
+                );
+            }
+        }
+
+        for ctrl in &self.controls {
+            self.draw_control_foreground(
+                hdc, buf, cw, ch, ctrl, scale, f_body, f_med, f_sub, f_icon, f_chev,
+            );
+        }
+
+        let footer_text_rc = RECT {
+            left: pane_left,
+            top: ch - self.sc(48),
+            right: pane_right - self.sc(156),
+            bottom: ch - self.sc(16),
+        };
+        SelectObject(hdc, f_sub);
+        SetTextColor(hdc, th.text_secondary.to_colorref());
+        let idle_footer = Tr(lang).footer_autosave_idle();
+        let footer_note = if !self.status_line_vi.is_empty() {
+            self.status_line_vi.as_str()
+        } else {
+            idle_footer
+        };
+        draw_text(hdc, footer_note, footer_text_rc, DT_LEFT | DT_END_ELLIPSIS);
+
+        // Vẽ Menu Dropdown nổi chuẩn WinUI 3 trên cùng nếu đang mở!
+        if self.open_dropdown.is_some() && !self.dropdown_items.is_empty() {
+            self.draw_open_dropdown_flyout(hdc, buf, cw, ch, scale, f_body, f_med, f_icon);
+        } else if let Some(hidx) = self.hovered_idx {
+            let hc = &self.controls[hidx];
+            if !hc.gate.tooltip.is_empty() {
+                self.draw_floating_hub_tooltip(hdc, buf, cw, ch, hc, f_sub, scale);
+            }
+        }
+
+        let _ = BitBlt(hdc_win, 0, 0, cw, ch, hdc, 0, 0, SRCCOPY);
+
+        SelectObject(hdc, old_bm);
+        let _ = DeleteObject(f_chev);
+        let _ = DeleteObject(f_icon);
+        let _ = DeleteObject(f_sub);
+        let _ = DeleteObject(f_med);
+        let _ = DeleteObject(f_body);
+        let _ = DeleteObject(f_h1);
+        let _ = DeleteObject(f_ver);
+        let _ = DeleteObject(f_brand);
+        let _ = DeleteDC(hdc);
+        let _ = DeleteObject(hbm);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn draw_open_dropdown_flyout(
+        &self,
+        hdc: HDC,
+        buf: &mut [u8],
+        cw: i32,
+        ch: i32,
+        scale: f32,
+        f_body: windows::Win32::Graphics::Gdi::HGDIOBJ,
+        f_med: windows::Win32::Graphics::Gdi::HGDIOBJ,
+        f_icon: windows::Win32::Graphics::Gdi::HGDIOBJ,
+    ) {
+        let th = self.theme;
+        let mr = self.dropdown_popup_rect;
+        draw_soft_shadow(buf, cw, ch, mr, 8.0 * scale, 16.0 * scale, 5.0 * scale, 48);
+        fill_round_rect_aa(
+            buf,
+            cw,
+            ch,
+            mr,
+            8.0 * scale,
+            th.flyout_bg,
+            Some((1.0, th.flyout_stroke)),
+        );
+
+        for (idx, it) in self.dropdown_items.iter().enumerate() {
+            let is_hov = self.hovered_dropdown_idx == Some(idx);
+            if is_hov || it.selected {
+                let fill = if is_hov {
+                    th.item_hover
+                } else if th.is_light {
+                    Rgba::rgba(0, 0, 0, 7)
+                } else {
+                    Rgba::rgba(255, 255, 255, 10)
+                };
+                fill_round_rect_aa(buf, cw, ch, it.rect, 5.0 * scale, fill, None);
+            }
+            if it.selected {
+                let pill_h = self.sc(16);
+                let pill_w = self.sc(3).max(3);
+                let cy = (it.rect.top + it.rect.bottom) / 2;
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    RECT {
+                        left: it.rect.left + self.sc(1),
+                        top: cy - pill_h / 2,
+                        right: it.rect.left + self.sc(1) + pill_w,
+                        bottom: cy + pill_h / 2,
+                    },
+                    1.5 * scale,
+                    th.accent_indicator,
+                    None,
+                );
+            }
+        }
+
+        for it in &self.dropdown_items {
+            SelectObject(hdc, f_icon);
+            SetTextColor(hdc, th.text_primary.to_colorref());
+            draw_text(
+                hdc,
+                it.icon,
+                RECT {
+                    left: it.rect.left + self.sc(8),
+                    top: it.rect.top,
+                    right: it.rect.left + self.sc(34),
+                    bottom: it.rect.bottom,
+                },
+                DT_CENTER,
+            );
+            SelectObject(hdc, if it.selected { f_med } else { f_body });
+            SetTextColor(hdc, th.text_primary.to_colorref());
+            draw_text(
+                hdc,
+                &it.label,
+                RECT {
+                    left: it.rect.left + self.sc(38),
+                    top: it.rect.top,
+                    right: it.rect.right - self.sc(8),
+                    bottom: it.rect.bottom,
+                },
+                DT_LEFT | DT_END_ELLIPSIS,
+            );
+        }
+    }
+
+    unsafe fn draw_floating_hub_tooltip(
+        &self,
+        hdc: HDC,
+        buf: &mut [u8],
+        cw: i32,
+        ch: i32,
+        ctrl: &HubHitControl,
+        f_sub: windows::Win32::Graphics::Gdi::HGDIOBJ,
+        scale: f32,
+    ) {
+        let th = self.theme;
+        SelectObject(hdc, f_sub);
+        let tw = (measure_text_px(hdc, &ctrl.gate.tooltip) + self.sc(20)).min(cw - self.sc(24));
+        let th_px = self.sc(26);
+        let bcx = (ctrl.hit_rect.left + ctrl.hit_rect.right) / 2;
+        let left = (bcx - tw / 2).clamp(self.sc(12), (cw - tw - self.sc(12)).max(self.sc(12)));
+        let top = if ctrl.hit_rect.top > th_px + self.sc(12) {
+            ctrl.hit_rect.top - th_px - self.sc(6)
+        } else {
+            (ctrl.hit_rect.bottom + self.sc(6)).min(ch - th_px - self.sc(6))
+        };
+        let rc = RECT {
+            left,
+            top,
+            right: left + tw,
+            bottom: top + th_px,
+        };
+        draw_soft_shadow(buf, cw, ch, rc, 6.0 * scale, 10.0 * scale, 3.0 * scale, 30);
+        fill_round_rect_aa(
+            buf,
+            cw,
+            ch,
+            rc,
+            6.0 * scale,
+            th.flyout_bg,
+            Some((1.0, th.flyout_stroke)),
+        );
+        SetTextColor(hdc, th.text_primary.to_colorref());
+        draw_text(
+            hdc,
+            &ctrl.gate.tooltip,
+            RECT {
+                left: rc.left + self.sc(8),
+                top: rc.top,
+                right: rc.right - self.sc(8),
+                bottom: rc.bottom,
+            },
+            DT_CENTER | DT_END_ELLIPSIS,
+        );
+    }
+
+    fn draw_control_surface(
+        &self,
+        buf: &mut [u8],
+        cw: i32,
+        ch: i32,
+        ctrl: &HubHitControl,
+        hovered: bool,
+        scale: f32,
+    ) {
+        let th = self.theme;
+        let r = ctrl.hit_rect;
+
+        match ctrl.visual {
+            ControlVisualKind::SidebarNavItem { .. } => {
+                if ctrl.selected_or_checked {
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        r,
+                        6.0 * scale,
+                        th.card_bg,
+                        Some((1.0, th.card_stroke)),
+                    );
+                    let ind_h = self.sc(16);
+                    let cy = (r.top + r.bottom) / 2;
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        RECT {
+                            left: r.left + self.sc(2),
+                            top: cy - ind_h / 2,
+                            right: r.left + self.sc(5),
+                            bottom: cy + ind_h / 2,
+                        },
+                        1.5 * scale,
+                        th.accent_indicator,
+                        None,
+                    );
+                } else if hovered {
+                    fill_round_rect_aa(buf, cw, ch, r, 6.0 * scale, th.item_hover, None);
+                }
+            }
+            ControlVisualKind::SidebarQuitBtn => {
+                let fill = if hovered {
+                    th.item_hover
+                } else {
+                    Rgba(0, 0, 0, 0)
+                };
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    r,
+                    6.0 * scale,
+                    fill,
+                    Some((1.0, th.card_stroke)),
+                );
+            }
+            ControlVisualKind::SegmentChoiceItem => {
+                if ctrl.selected_or_checked {
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        r,
+                        5.0 * scale,
+                        th.card_bg,
+                        Some((1.0, th.card_stroke)),
+                    );
+                    let iw = self.sc(16);
+                    let ih = self.sc(3).max(2);
+                    let cx = (r.left + r.right) / 2;
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        RECT {
+                            left: cx - iw / 2,
+                            top: r.bottom - ih - 1,
+                            right: cx + iw / 2,
+                            bottom: r.bottom - 1,
+                        },
+                        1.5 * scale,
+                        th.accent_indicator,
+                        None,
+                    );
+                } else if hovered {
+                    fill_round_rect_aa(buf, cw, ch, r, 5.0 * scale, th.item_hover, None);
+                }
+            }
+            ControlVisualKind::DropdownComboBtn { .. }
+            | ControlVisualKind::InlineOutlineBtn
+            | ControlVisualKind::FooterStandardBtn => {
+                let fill = if !ctrl.gate.enabled {
+                    th.disabled_bg
+                } else if ctrl.gate.highlight_recommended {
+                    if hovered {
+                        th.accent_hover
+                    } else {
+                        th.accent
+                    }
+                } else if hovered || ctrl.selected_or_checked {
+                    th.subtle_track
+                } else {
+                    th.card_bg
+                };
+                let stroke = if ctrl.gate.highlight_recommended && ctrl.gate.enabled {
+                    None
+                } else {
+                    Some((1.0, th.card_stroke))
+                };
+                fill_round_rect_aa(buf, cw, ch, r, 5.0 * scale, fill, stroke);
+            }
+            ControlVisualKind::ThemeCardChoice(th_kind) => {
+                let fill = if ctrl.selected_or_checked {
+                    if th.is_light {
+                        Rgba::rgb(244, 249, 255)
+                    } else {
+                        Rgba::rgb(35, 48, 64)
+                    }
+                } else if hovered {
+                    th.subtle_track
+                } else {
+                    th.window_bg
+                };
+                let border = if ctrl.selected_or_checked {
+                    (1.8 * scale, th.accent)
+                } else {
+                    (1.0, th.card_stroke)
+                };
+                fill_round_rect_aa(buf, cw, ch, r, 7.0 * scale, fill, Some(border));
+
+                let prev_h = self.sc(20);
+                let prev_rc = RECT {
+                    left: r.left + self.sc(10),
+                    top: r.top + self.sc(8),
+                    right: r.right - self.sc(10),
+                    bottom: r.top + self.sc(8) + prev_h,
+                };
+                match th_kind {
+                    PostCaptureTheme::Win11Fluent => {
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            prev_rc,
+                            4.0 * scale,
+                            th.flyout_bg,
+                            Some((1.0, th.card_stroke)),
+                        );
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            RECT {
+                                left: prev_rc.right - self.sc(34),
+                                top: prev_rc.top + self.sc(4),
+                                right: prev_rc.right - self.sc(5),
+                                bottom: prev_rc.bottom - self.sc(4),
+                            },
+                            3.0 * scale,
+                            th.accent,
+                            None,
+                        );
+                    }
+                    PostCaptureTheme::MacOs => {
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            prev_rc,
+                            5.0 * scale,
+                            Rgba::rgb(34, 34, 38),
+                            None,
+                        );
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            RECT {
+                                left: prev_rc.right - self.sc(32),
+                                top: prev_rc.top + self.sc(4),
+                                right: prev_rc.right - self.sc(5),
+                                bottom: prev_rc.bottom - self.sc(4),
+                            },
+                            3.0 * scale,
+                            Rgba::rgba(255, 255, 255, 62),
+                            None,
+                        );
+                    }
+                    PostCaptureTheme::LinuxGnome => {
+                        let rad = (prev_h as f32) * 0.5;
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            prev_rc,
+                            rad,
+                            Rgba::rgb(38, 38, 42),
+                            None,
+                        );
+                        let cd = self.sc(12);
+                        let cy = (prev_rc.top + prev_rc.bottom) / 2;
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            RECT {
+                                left: prev_rc.right - self.sc(18),
+                                top: cy - cd / 2,
+                                right: prev_rc.right - self.sc(18) + cd,
+                                bottom: cy + cd / 2,
+                            },
+                            (cd as f32) * 0.5,
+                            Rgba::rgb(53, 132, 228),
+                            None,
+                        );
+                    }
+                    PostCaptureTheme::HuaweiHarmony => {
+                        let rad = (prev_h as f32) * 0.5;
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            prev_rc,
+                            rad,
+                            Rgba::rgb(252, 252, 255),
+                            Some((1.0, Rgba::rgba(10, 89, 247, 70))),
+                        );
+                        fill_round_rect_aa(
+                            buf,
+                            cw,
+                            ch,
+                            RECT {
+                                left: prev_rc.right - self.sc(28),
+                                top: prev_rc.top + self.sc(4),
+                                right: prev_rc.right - self.sc(5),
+                                bottom: prev_rc.bottom - self.sc(4),
+                            },
+                            6.0 * scale,
+                            Rgba::rgb(10, 89, 247),
+                            None,
+                        );
+                    }
+                }
+            }
+            ControlVisualKind::InlineToggleSwitch => {
+                let sw_w = self.sc(40);
+                let sw_h = self.sc(20);
+                let cy = (r.top + r.bottom) / 2;
+                let sw_rc = RECT {
+                    left: r.right - sw_w,
+                    top: cy - sw_h / 2,
+                    right: r.right,
+                    bottom: cy + sw_h / 2,
+                };
+                let r_pill = (sw_h as f32) * 0.5;
+                if ctrl.selected_or_checked {
+                    let fill = if !ctrl.gate.enabled {
+                        th.disabled_bg
+                    } else if hovered {
+                        th.accent_hover
+                    } else {
+                        th.accent
+                    };
+                    fill_round_rect_aa(buf, cw, ch, sw_rc, r_pill, fill, None);
+                    let kd = self.sc(12);
+                    let kx = sw_rc.right - self.sc(4) - kd;
+                    let knob_col = if ctrl.gate.enabled {
+                        th.text_on_accent
+                    } else {
+                        th.text_disabled
+                    };
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        RECT {
+                            left: kx,
+                            top: cy - kd / 2,
+                            right: kx + kd,
+                            bottom: cy + kd / 2,
+                        },
+                        (kd as f32) * 0.5,
+                        knob_col,
+                        None,
+                    );
+                } else {
+                    let fill = if hovered { th.subtle_track } else { th.card_bg };
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        sw_rc,
+                        r_pill,
+                        fill,
+                        Some((1.2 * scale, th.toggle_off_stroke)),
+                    );
+                    let kd = self.sc(12);
+                    let kx = sw_rc.left + self.sc(4);
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        RECT {
+                            left: kx,
+                            top: cy - kd / 2,
+                            right: kx + kd,
+                            bottom: cy + kd / 2,
+                        },
+                        (kd as f32) * 0.5,
+                        th.toggle_off_stroke,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn draw_control_foreground(
+        &self,
+        hdc: HDC,
+        _buf: &mut [u8],
+        _cw: i32,
+        _ch: i32,
+        ctrl: &HubHitControl,
+        _scale: f32,
+        f_body: windows::Win32::Graphics::Gdi::HGDIOBJ,
+        f_med: windows::Win32::Graphics::Gdi::HGDIOBJ,
+        f_sub: windows::Win32::Graphics::Gdi::HGDIOBJ,
+        f_icon: windows::Win32::Graphics::Gdi::HGDIOBJ,
+        f_chev: windows::Win32::Graphics::Gdi::HGDIOBJ,
+    ) {
+        let th = self.theme;
+        let r = ctrl.hit_rect;
+        let fg = if ctrl.gate.enabled {
+            th.text_primary
+        } else {
+            th.text_disabled
+        };
+
+        match ctrl.visual {
+            ControlVisualKind::SidebarNavItem { icon } => {
+                SelectObject(hdc, f_icon);
+                SetTextColor(
+                    hdc,
+                    if ctrl.selected_or_checked {
+                        th.accent
+                    } else {
+                        fg
+                    }
+                    .to_colorref(),
+                );
+                draw_text(
+                    hdc,
+                    icon,
+                    RECT {
+                        left: r.left + self.sc(10),
+                        top: r.top,
+                        right: r.left + self.sc(34),
+                        bottom: r.bottom,
+                    },
+                    DT_CENTER,
+                );
+                SelectObject(
+                    hdc,
+                    if ctrl.selected_or_checked {
+                        f_med
+                    } else {
+                        f_body
+                    },
+                );
+                SetTextColor(hdc, fg.to_colorref());
+                draw_text(
+                    hdc,
+                    &ctrl.label,
+                    RECT {
+                        left: r.left + self.sc(36),
+                        top: r.top,
+                        right: r.right - self.sc(6),
+                        bottom: r.bottom,
+                    },
+                    DT_LEFT,
+                );
+            }
+            ControlVisualKind::SidebarQuitBtn => {
+                SelectObject(hdc, f_sub);
+                SetTextColor(hdc, th.text_secondary.to_colorref());
+                draw_text(hdc, &ctrl.label, r, DT_CENTER);
+            }
+            ControlVisualKind::SegmentChoiceItem => {
+                SelectObject(
+                    hdc,
+                    if ctrl.selected_or_checked {
+                        f_med
+                    } else {
+                        f_sub
+                    },
+                );
+                SetTextColor(
+                    hdc,
+                    if ctrl.selected_or_checked {
+                        fg
+                    } else {
+                        th.text_secondary
+                    }
+                    .to_colorref(),
+                );
+                draw_text(
+                    hdc,
+                    &ctrl.label,
+                    RECT {
+                        left: r.left,
+                        top: r.top,
+                        right: r.right,
+                        bottom: r.bottom - self.sc(3),
+                    },
+                    DT_CENTER,
+                );
+            }
+            ControlVisualKind::DropdownComboBtn { icon } => {
+                let icon_box = RECT {
+                    left: r.left + self.sc(8),
+                    top: r.top,
+                    right: r.left + self.sc(30),
+                    bottom: r.bottom,
+                };
+                SelectObject(hdc, f_icon);
+                SetTextColor(hdc, fg.to_colorref());
+                draw_text(hdc, icon, icon_box, DT_CENTER);
+                SelectObject(hdc, f_body);
+                SetTextColor(hdc, fg.to_colorref());
+                draw_text(
+                    hdc,
+                    &ctrl.label,
+                    RECT {
+                        left: r.left + self.sc(32),
+                        top: r.top,
+                        right: r.right - self.sc(20),
+                        bottom: r.bottom,
+                    },
+                    DT_LEFT | DT_END_ELLIPSIS,
+                );
+                SelectObject(hdc, f_chev);
+                draw_text(
+                    hdc,
+                    "\u{E70D}",
+                    RECT {
+                        left: r.right - self.sc(20),
+                        top: r.top + self.sc(1),
+                        right: r.right - self.sc(5),
+                        bottom: r.bottom,
+                    },
+                    DT_CENTER,
+                );
+            }
+            ControlVisualKind::ThemeCardChoice(_) => {
+                SelectObject(hdc, f_med);
+                SetTextColor(hdc, fg.to_colorref());
+                draw_text(
+                    hdc,
+                    &ctrl.label,
+                    RECT {
+                        left: r.left + self.sc(6),
+                        top: r.top + self.sc(32),
+                        right: r.right - self.sc(6),
+                        bottom: r.bottom - self.sc(4),
+                    },
+                    DT_CENTER | DT_END_ELLIPSIS,
+                );
+            }
+            ControlVisualKind::InlineToggleSwitch => {}
+            ControlVisualKind::InlineOutlineBtn | ControlVisualKind::FooterStandardBtn => {
+                SelectObject(hdc, f_body);
+                let unassigned = Tr(self.current_ui_lang()).hk_unassigned();
+                let btn_fg = if ctrl.gate.highlight_recommended && ctrl.gate.enabled {
+                    th.text_on_accent
+                } else if ctrl.label == unassigned && ctrl.gate.enabled {
+                    th.text_secondary
+                } else {
+                    fg
+                };
+                SetTextColor(hdc, btn_fg.to_colorref());
+                draw_text(hdc, &ctrl.label, r, DT_CENTER);
+            }
+        }
+    }
+}
+
+fn pt_in_rc(x: i32, y: i32, r: &RECT) -> bool {
+    x >= r.left && x < r.right && y >= r.top && y < r.bottom
+}
+
+unsafe extern "system" fn hub_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_CREATE {
+        let cs = &*(lparam.0 as *const CREATESTRUCTW);
+        let ptr = cs.lpCreateParams as *mut HubAppController;
+        if !ptr.is_null() {
+            (*ptr).hwnd = hwnd;
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
+        }
+        return LRESULT(0);
+    }
+
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut HubAppController;
+    if ptr.is_null() {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    let app = &mut *ptr;
+
+    if app.taskbar_created_msg != 0 && msg == app.taskbar_created_msg {
+        app.ensure_tray_icon(true);
+        return LRESULT(0);
+    }
+
+    match msg {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_SETTINGCHANGE => {
+            app.refresh_theme_and_chrome();
+            app.sync_hub_action_availability();
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            let suggested = &*(lparam.0 as *const RECT);
+            let hmon = MonitorFromPoint(
+                POINT {
+                    x: (suggested.left + suggested.right) / 2,
+                    y: (suggested.top + suggested.bottom) / 2,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            );
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                let base_style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+                app.fit_window_to_monitor(
+                    mi.rcWork.left,
+                    mi.rcWork.top,
+                    mi.rcWork.right - mi.rcWork.left,
+                    mi.rcWork.bottom - mi.rcWork.top,
+                    base_style,
+                    false,
+                );
+            } else {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    suggested.left,
+                    suggested.top,
+                    suggested.right - suggested.left,
+                    suggested.bottom - suggested.top,
+                    Default::default(),
+                );
+            }
+            app.rebuild_control_layout();
+            app.invalidate();
+            LRESULT(0)
+        }
+        WM_SETCURSOR => {
+            let cur = if app.open_dropdown.is_some() && app.hovered_dropdown_idx.is_some() {
+                IDC_HAND
+            } else if let Some(idx) = app.hovered_idx {
+                if app.controls[idx].gate.enabled {
+                    IDC_HAND
+                } else {
+                    IDC_NO
+                }
+            } else {
+                IDC_ARROW
+            };
+            if let Ok(hc) = LoadCursorW(None, cur) {
+                SetCursor(hc);
+            }
+            LRESULT(1)
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            app.paint(hdc);
+            let _ = EndPaint(hwnd, &ps);
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            if !app.tracking_mouse {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                let _ = TrackMouseEvent(&mut tme);
+                app.tracking_mouse = true;
+            }
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+
+            if app.open_dropdown.is_some() {
+                let new_dd = app
+                    .dropdown_items
+                    .iter()
+                    .position(|it| pt_in_rc(x, y, &it.rect));
+                if new_dd != app.hovered_dropdown_idx {
+                    app.hovered_dropdown_idx = new_dd;
+                    app.invalidate();
+                }
+                return LRESULT(0);
+            }
+
+            let new_hov = app
+                .controls
+                .iter()
+                .position(|c| pt_in_rc(x, y, &c.hit_rect));
+            if new_hov != app.hovered_idx {
+                app.hovered_idx = new_hov;
+                app.invalidate();
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE => {
+            app.tracking_mouse = false;
+            if app.hovered_idx.is_some() || app.hovered_dropdown_idx.is_some() {
+                app.hovered_idx = None;
+                app.hovered_dropdown_idx = None;
+                app.invalidate();
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+
+            if app.open_dropdown.is_some() {
+                if let Some(didx) = app
+                    .dropdown_items
+                    .iter()
+                    .position(|it| pt_in_rc(x, y, &it.rect))
+                {
+                    let chosen = app.dropdown_items[didx].clone();
+                    app.open_dropdown = None;
+                    app.hovered_dropdown_idx = None;
+                    if let Some(m) = chosen.snip_mode {
+                        app.runtime.draft_config.default_snip_mode = m;
+                        app.commit_live_config_change();
+                    } else if let Some(tm) = chosen.theme_mode {
+                        app.runtime.draft_config.theme_mode = tm;
+                        app.commit_live_config_change();
+                    } else if let Some(st) = chosen.top_style {
+                        app.runtime.draft_config.top_bar_style = st;
+                        app.commit_live_config_change();
+                    } else if let Some(lg) = chosen.app_lang {
+                        app.runtime.draft_config.language = lg;
+                        app.status_line_vi.clear();
+                        app.commit_live_config_change();
+                    }
+                    return LRESULT(0);
+                }
+
+                // Nếu nhấp ra ngoài menu Dropdown: đóng menu (và nếu không nhấp vào đúng nút mở menu thì dừng tại đây)
+                let clicked_anchor = pt_in_rc(x, y, &app.dropdown_anchor_rect);
+                app.open_dropdown = None;
+                app.hovered_dropdown_idx = None;
+                app.rebuild_control_layout();
+                app.invalidate();
+                if clicked_anchor {
+                    return LRESULT(0);
+                }
+            }
+
+            if let Some(idx) = app
+                .controls
+                .iter()
+                .position(|c| pt_in_rc(x, y, &c.hit_rect))
+            {
+                let ctrl = app.controls[idx].clone();
+                if ctrl.gate.enabled {
+                    app.on_control_clicked(ctrl.id);
+                } else {
+                    app.invalidate();
+                }
+            }
+            LRESULT(0)
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            if app.runtime.recording_slot.is_some() {
+                app.handle_hotkey_recording_keydown(wparam.0 as u32);
+                return LRESULT(0);
+            }
+            if wparam.0 as u32 == VK_ESCAPE.0 as u32 && app.open_dropdown.is_some() {
+                app.open_dropdown = None;
+                app.hovered_dropdown_idx = None;
+                app.rebuild_control_layout();
+                app.invalidate();
+                return LRESULT(0);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_APP_TRIGGER_CAPTURE => {
+            let override_slot = CaptureHotkeySlot::from_trigger_wparam(wparam.0);
+            app.trigger_capture(override_slot);
+            LRESULT(0)
+        }
+        WM_APP_SHOW_HUB => {
+            app.show_and_focus_hub();
+            LRESULT(0)
+        }
+        WM_APP_OVERLAY_FINISHED => {
+            let report = if lparam.0 != 0 {
+                Some(*Box::from_raw(lparam.0 as *mut OverlayFinishReport))
+            } else {
+                None
+            };
+            app.on_overlay_finished(report);
+            LRESULT(0)
+        }
+        WM_APP_TRAY_ICON => {
+            let ev = (lparam.0 & 0xFFFF) as u32;
+            if ev == WM_LBUTTONUP {
+                let now = now_ms();
+                if now.saturating_sub(app.last_tray_click_ms) >= 250 {
+                    app.last_tray_click_ms = now;
+                    app.show_and_focus_hub();
+                }
+            } else if ev == WM_RBUTTONUP {
+                app.show_tray_context_menu();
+            }
+            LRESULT(0)
+        }
+        WM_COMMAND => {
+            let cmd = wparam.0 & 0xFFFF;
+            match cmd {
+                CMD_TRAY_CAPTURE => app.trigger_capture(None),
+                CMD_TRAY_SHOW_HUB => app.show_and_focus_hub(),
+                CMD_TRAY_TOGGLE_PRTSCN => {
+                    let next_val = !app.runtime.draft_config.intercept_print_screen;
+                    app.runtime.draft_config.intercept_print_screen = next_val;
+                    app.runtime.draft_config.intercept_win_shift_s = next_val;
+                    app.runtime.saved_config.intercept_print_screen = next_val;
+                    app.runtime.saved_config.intercept_win_shift_s = next_val;
+                    let _ = save_config(&app.runtime.saved_config);
+                    app.apply_live_hotkeys_from_draft();
+                    app.sync_hub_action_availability();
+                }
+                CMD_TRAY_EXIT => app.quit_entire_app(),
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_QUERYENDSESSION => LRESULT(1),
+        WM_ENDSESSION => {
+            if wparam.0 != 0 {
+                app.remove_tray_icon();
+                app.hotkey_mgr.take();
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            app.open_dropdown = None;
+            app.runtime.recording_slot = None;
+            app.sync_hub_action_availability();
+            if app.runtime.draft_config.close_to_tray {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            } else {
+                app.quit_entire_app();
+            }
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            app.remove_tray_icon();
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            let _ = Box::from_raw(ptr);
+            PostQuitMessage(0);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+unsafe fn apply_win11_window_chrome(hwnd: HWND, is_light: bool) {
+    let dark: i32 = if is_light { 0 } else { 1 };
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+        &dark as *const i32 as *const c_void,
+        size_of::<i32>() as u32,
+    );
+    let corner = DWMWCP_ROUND.0;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        &corner as *const i32 as *const c_void,
+        size_of::<i32>() as u32,
+    );
+    // Cố định màu thanh tiêu đề Windows 11 (`DWMWA_CAPTION_COLOR = 35`, `DWMWA_TEXT_COLOR = 36`)
+    // để kể cả khi cửa sổ mất tiêu điểm lúc đang mở Lớp phủ chụp, thanh tiêu đề vẫn giữ màu Sáng / Tối chuẩn!
+    let caption_col: u32 = if is_light { 0x00F3F3F3 } else { 0x00202020 };
+    let text_col: u32 = if is_light { 0x001A1A1A } else { 0x00F5F5F7 };
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWINDOWATTRIBUTE(35),
+        &caption_col as *const u32 as *const c_void,
+        size_of::<u32>() as u32,
+    );
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWINDOWATTRIBUTE(36),
+        &text_col as *const u32 as *const c_void,
+        size_of::<u32>() as u32,
+    );
+}
+
+unsafe fn draw_text(
+    hdc: HDC,
+    text: &str,
+    mut rc: RECT,
+    extra_flags: windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT,
+) {
+    let mut wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    DrawTextW(
+        hdc,
+        &mut wide,
+        &mut rc,
+        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | extra_flags,
+    );
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}

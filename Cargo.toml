@@ -1,0 +1,56 @@
+[package]
+name = "win-printscreen-enhance"
+version = "0.8.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["PitroyTech"]
+description = "Native-speed Windows 11 PrintScreen & Snipping Tool enhancer with smart Z-order window snap, per-mode hotkeys, post-capture crop adjust, and zero-telemetry Rust Win32 core."
+license = "MIT"
+readme = "README.md"
+keywords = ["windows", "screenshot", "snipping-tool", "printscreen", "win32"]
+categories = ["gui", "os::windows-apis"]
+
+[[bin]]
+name = "WinPrintScreenEnhance"
+path = "src/main.rs"
+
+[dependencies]
+png = "0.17"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "Storage",
+    "System",
+    "UI_Notifications",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -1,0 +1,966 @@
+use serde::{Deserialize, Serialize};
+use std::ffi::c_void;
+use std::fs;
+use std::mem::size_of;
+use std::path::{Path, PathBuf};
+
+use windows::core::PCWSTR;
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+};
+
+use crate::i18n::{AppLang, Tr, UiLang};
+
+pub const HK_MOD_ALT: u32 = 0x0001;
+pub const HK_MOD_CTRL: u32 = 0x0002;
+pub const HK_MOD_SHIFT: u32 = 0x0004;
+pub const HK_MOD_WIN: u32 = 0x0008;
+
+pub const CONFIG_REGISTRY_SUBKEY: &str = "Software\\PitroyTech\\WinPrintScreenEnhance";
+
+/// Chế độ giao diện Sáng / Tối (`System` = tự động đồng bộ theo Windows 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AppThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl AppThemeMode {
+    pub const ALL: [AppThemeMode; 3] = [
+        AppThemeMode::System,
+        AppThemeMode::Light,
+        AppThemeMode::Dark,
+    ];
+
+    pub fn label(self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            AppThemeMode::System => t.theme_mode_system(),
+            AppThemeMode::Light => t.theme_mode_light(),
+            AppThemeMode::Dark => t.theme_mode_dark(),
+        }
+    }
+
+    pub fn fluent_glyph(self) -> &'static str {
+        match self {
+            AppThemeMode::System => "\u{E790}", // Color / System Theme
+            AppThemeMode::Light => "\u{E706}",  // Brightness / Sun
+            AppThemeMode::Dark => "\u{E708}",   // QuietHours / Moon
+        }
+    }
+
+    pub fn as_reg_str(self) -> &'static str {
+        match self {
+            AppThemeMode::System => "System",
+            AppThemeMode::Light => "Light",
+            AppThemeMode::Dark => "Dark",
+        }
+    }
+
+    pub fn from_reg_str(s: &str) -> Self {
+        match s.trim() {
+            "Light" | "light" => AppThemeMode::Light,
+            "Dark" | "dark" => AppThemeMode::Dark,
+            _ => AppThemeMode::System,
+        }
+    }
+}
+
+/// 5 Nhóm chức năng chuẩn STE100 theo đúng thứ tự:
+/// `Phím tắt` -> `Khi chụp` -> `Sau khi chụp` -> `Giao diện` -> `Chung`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HubTab {
+    #[default]
+    Hotkeys,
+    WhenCapturing,
+    AfterCapture,
+    Appearance,
+    General,
+}
+
+impl HubTab {
+    pub const ALL: [HubTab; 5] = [
+        HubTab::Hotkeys,
+        HubTab::WhenCapturing,
+        HubTab::AfterCapture,
+        HubTab::Appearance,
+        HubTab::General,
+    ];
+
+    pub fn nav_label(&self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            HubTab::Hotkeys => t.tab_hotkeys(),
+            HubTab::WhenCapturing => t.tab_when_capturing(),
+            HubTab::AfterCapture => t.tab_after_capture(),
+            HubTab::Appearance => t.tab_appearance(),
+            HubTab::General => t.tab_general(),
+        }
+    }
+
+    pub fn nav_icon(&self) -> &'static str {
+        match self {
+            HubTab::Hotkeys => "\u{E765}",       // Keyboard
+            HubTab::WhenCapturing => "\u{E722}", // Camera / Capture
+            HubTab::AfterCapture => "\u{EA8F}",  // Ringer / Notification
+            HubTab::Appearance => "\u{E790}",    // Color / Appearance
+            HubTab::General => "\u{E713}",       // Settings
+        }
+    }
+
+    pub fn header_title(&self, lang: UiLang) -> &'static str {
+        self.nav_label(lang)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SnipMode {
+    #[default]
+    Smart,
+    Rectangle,
+    Window,
+    FullScreen,
+    Freeform,
+}
+
+impl SnipMode {
+    pub const ALL: [SnipMode; 5] = [
+        SnipMode::Smart,
+        SnipMode::Rectangle,
+        SnipMode::Window,
+        SnipMode::FullScreen,
+        SnipMode::Freeform,
+    ];
+
+    pub fn label(&self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            SnipMode::Smart => t.mode_smart(),
+            SnipMode::Rectangle => t.mode_rectangle(),
+            SnipMode::Window => t.mode_window(),
+            SnipMode::FullScreen => t.mode_fullscreen(),
+            SnipMode::Freeform => t.mode_freeform(),
+        }
+    }
+
+    pub fn fluent_glyph(&self) -> &'static str {
+        match self {
+            SnipMode::Smart => "\u{EF20}",
+            SnipMode::Rectangle => "\u{F407}",
+            SnipMode::Window => "\u{F7ED}",
+            SnipMode::FullScreen => "\u{E9A6}",
+            SnipMode::Freeform => "\u{F408}",
+        }
+    }
+
+    fn as_reg_str(&self) -> &'static str {
+        match self {
+            SnipMode::Smart => "Smart",
+            SnipMode::Rectangle => "Rectangle",
+            SnipMode::Window => "Window",
+            SnipMode::FullScreen => "FullScreen",
+            SnipMode::Freeform => "Freeform",
+        }
+    }
+
+    fn from_reg_str(s: &str) -> Self {
+        match s {
+            "Rectangle" => SnipMode::Rectangle,
+            "Window" => SnipMode::Window,
+            "FullScreen" => SnipMode::FullScreen,
+            "Freeform" => SnipMode::Freeform,
+            _ => SnipMode::Smart,
+        }
+    }
+}
+
+/// Kiểu chụp khi kích hoạt bằng phím tắt riêng.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureHotkeySlot {
+    Smart,
+    Rectangle,
+    Window,
+    FullScreen,
+    Freeform,
+    Video,
+}
+
+impl CaptureHotkeySlot {
+    pub const ALL: [CaptureHotkeySlot; 6] = [
+        CaptureHotkeySlot::Smart,
+        CaptureHotkeySlot::Rectangle,
+        CaptureHotkeySlot::Window,
+        CaptureHotkeySlot::FullScreen,
+        CaptureHotkeySlot::Freeform,
+        CaptureHotkeySlot::Video,
+    ];
+
+    pub fn row_label(&self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            CaptureHotkeySlot::Smart => t.hk_slot_smart(),
+            CaptureHotkeySlot::Rectangle => t.hk_slot_rectangle(),
+            CaptureHotkeySlot::Window => t.hk_slot_window(),
+            CaptureHotkeySlot::FullScreen => t.hk_slot_fullscreen(),
+            CaptureHotkeySlot::Freeform => t.hk_slot_freeform(),
+            CaptureHotkeySlot::Video => t.hk_slot_video(),
+        }
+    }
+
+    pub fn fluent_glyph(&self) -> &'static str {
+        match self {
+            CaptureHotkeySlot::Smart => "\u{EF20}",
+            CaptureHotkeySlot::Rectangle => "\u{F407}",
+            CaptureHotkeySlot::Window => "\u{F7ED}",
+            CaptureHotkeySlot::FullScreen => "\u{E9A6}",
+            CaptureHotkeySlot::Freeform => "\u{F408}",
+            CaptureHotkeySlot::Video => "\u{E714}",
+        }
+    }
+
+    /// Mã `wParam` truyền qua `WM_APP_TRIGGER_CAPTURE` (`0` = theo `default_snip_mode`).
+    pub fn trigger_wparam(&self) -> usize {
+        match self {
+            CaptureHotkeySlot::Smart => 1,
+            CaptureHotkeySlot::Rectangle => 2,
+            CaptureHotkeySlot::Window => 3,
+            CaptureHotkeySlot::FullScreen => 4,
+            CaptureHotkeySlot::Freeform => 5,
+            CaptureHotkeySlot::Video => 6,
+        }
+    }
+
+    pub fn from_trigger_wparam(wp: usize) -> Option<Self> {
+        match wp {
+            1 => Some(CaptureHotkeySlot::Smart),
+            2 => Some(CaptureHotkeySlot::Rectangle),
+            3 => Some(CaptureHotkeySlot::Window),
+            4 => Some(CaptureHotkeySlot::FullScreen),
+            5 => Some(CaptureHotkeySlot::Freeform),
+            6 => Some(CaptureHotkeySlot::Video),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct HotkeyBinding {
+    pub mods: u32,
+    pub vk: u32,
+}
+
+impl HotkeyBinding {
+    pub const fn none() -> Self {
+        Self { mods: 0, vk: 0 }
+    }
+
+    pub const fn new(mods: u32, vk: u32) -> Self {
+        Self { mods, vk }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.vk != 0
+    }
+
+    pub fn format_label(&self, lang: UiLang) -> String {
+        format_hotkey(self.mods, self.vk, lang)
+    }
+
+    fn encode_reg(&self) -> String {
+        if self.vk == 0 {
+            String::new()
+        } else {
+            format!("{}:{}", self.mods, self.vk)
+        }
+    }
+
+    fn decode_reg(s: &str) -> Self {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            return Self::none();
+        }
+        let mut parts = trimmed.split(':');
+        let Some(m) = parts.next().and_then(|v| v.parse::<u32>().ok()) else {
+            return Self::none();
+        };
+        let Some(k) = parts.next().and_then(|v| v.parse::<u32>().ok()) else {
+            return Self::none();
+        };
+        if k == 0 {
+            Self::none()
+        } else {
+            Self { mods: m, vk: k }
+        }
+    }
+}
+
+/// Phong cách thanh chọn chế độ ở đỉnh màn hình (hiện tại là Mặc định, mở rộng thêm về sau).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum TopBarStyle {
+    #[default]
+    DefaultWin11,
+}
+
+impl TopBarStyle {
+    pub const ALL: [TopBarStyle; 1] = [TopBarStyle::DefaultWin11];
+
+    pub fn label(&self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            TopBarStyle::DefaultWin11 => t.top_bar_default_win11(),
+        }
+    }
+
+    fn as_reg_str(&self) -> &'static str {
+        match self {
+            TopBarStyle::DefaultWin11 => "DefaultWin11",
+        }
+    }
+
+    fn from_reg_str(_s: &str) -> Self {
+        TopBarStyle::DefaultWin11
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum PostCaptureTheme {
+    #[default]
+    Win11Fluent,
+    MacOs,
+    LinuxGnome,
+    HuaweiHarmony,
+}
+
+impl PostCaptureTheme {
+    pub fn short_label(&self) -> &'static str {
+        match self {
+            PostCaptureTheme::Win11Fluent => "Windows 11",
+            PostCaptureTheme::MacOs => "macOS",
+            PostCaptureTheme::LinuxGnome => "Linux",
+            PostCaptureTheme::HuaweiHarmony => "Huawei",
+        }
+    }
+
+    pub fn next_cycle(&self) -> Self {
+        match self {
+            PostCaptureTheme::Win11Fluent => PostCaptureTheme::MacOs,
+            PostCaptureTheme::MacOs => PostCaptureTheme::LinuxGnome,
+            PostCaptureTheme::LinuxGnome => PostCaptureTheme::HuaweiHarmony,
+            PostCaptureTheme::HuaweiHarmony => PostCaptureTheme::Win11Fluent,
+        }
+    }
+
+    fn as_reg_str(&self) -> &'static str {
+        match self {
+            PostCaptureTheme::Win11Fluent => "Win11Fluent",
+            PostCaptureTheme::MacOs => "MacOs",
+            PostCaptureTheme::LinuxGnome => "LinuxGnome",
+            PostCaptureTheme::HuaweiHarmony => "HuaweiHarmony",
+        }
+    }
+
+    fn from_reg_str(s: &str) -> Self {
+        match s {
+            "MacOs" => PostCaptureTheme::MacOs,
+            "LinuxGnome" => PostCaptureTheme::LinuxGnome,
+            "HuaweiHarmony" => PostCaptureTheme::HuaweiHarmony,
+            _ => PostCaptureTheme::Win11Fluent,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NormBarAnchor {
+    pub x_bp: i32,
+    pub y_bp: i32,
+}
+
+impl NormBarAnchor {
+    pub fn from_unit(fx: f32, fy: f32) -> Self {
+        Self {
+            x_bp: (fx.clamp(0.0, 1.0) * 10000.0).round() as i32,
+            y_bp: (fy.clamp(0.0, 1.0) * 10000.0).round() as i32,
+        }
+    }
+
+    pub fn to_unit(self) -> (f32, f32) {
+        (
+            (self.x_bp.clamp(0, 10000) as f32) / 10000.0,
+            (self.y_bp.clamp(0, 10000) as f32) / 10000.0,
+        )
+    }
+
+    fn encode_reg(opt: Option<Self>) -> String {
+        match opt {
+            Some(a) => format!("{},{}", a.x_bp, a.y_bp),
+            None => String::new(),
+        }
+    }
+
+    fn decode_reg(s: &str) -> Option<Self> {
+        let mut parts = s.trim().split(',');
+        let x = parts.next()?.parse::<i32>().ok()?;
+        let y = parts.next()?.parse::<i32>().ok()?;
+        Some(Self {
+            x_bp: x.clamp(0, 10000),
+            y_bp: y.clamp(0, 10000),
+        })
+    }
+}
+
+/// Nền của 4 góc bo tròn (và vùng rìa ngoài) khi chụp cửa sổ trên Windows 11.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum WindowCornerBg {
+    #[default]
+    Transparent,
+    White,
+}
+
+impl WindowCornerBg {
+    pub fn as_reg_str(self) -> &'static str {
+        match self {
+            WindowCornerBg::Transparent => "Transparent",
+            WindowCornerBg::White => "White",
+        }
+    }
+
+    pub fn from_reg_str(s: &str) -> Self {
+        match s.trim() {
+            "White" | "white" => WindowCornerBg::White,
+            _ => WindowCornerBg::Transparent,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    // 1. Phím tắt (Phím hệ thống + Phím tắt riêng cho từng loại chụp)
+    pub intercept_print_screen: bool,
+    pub intercept_win_shift_s: bool,
+    pub hk_smart: HotkeyBinding,
+    pub hk_rectangle: HotkeyBinding,
+    pub hk_window: HotkeyBinding,
+    pub hk_fullscreen: HotkeyBinding,
+    pub hk_freeform: HotkeyBinding,
+    pub hk_video: HotkeyBinding,
+
+    // 2. Khi chụp
+    pub default_snip_mode: SnipMode,
+    /// `false` = Chỉ chép vào Clipboard; `true` = Chép vào Clipboard và hiện thanh chỉnh sửa.
+    pub freeze_and_adjust: bool,
+    pub auto_copy_clipboard: bool,
+    pub window_corner_bg: WindowCornerBg,
+    pub window_shadow: bool,
+
+    // 3. Sau khi chụp
+    pub send_win_notification: bool,
+    pub auto_open_snipping_tool: bool,
+    pub auto_save_file: bool,
+    pub save_directory: String,
+
+    // 4. Giao diện
+    pub theme_mode: AppThemeMode,
+    pub top_bar_style: TopBarStyle,
+    pub post_capture_theme: PostCaptureTheme,
+    /// `false` = Tự động về mặc định ở lần chụp tiếp; `true` = Nhớ vị trí lần trước.
+    pub remember_bar_positions: bool,
+    pub top_bar_anchor: Option<NormBarAnchor>,
+    pub post_bar_anchor: Option<NormBarAnchor>,
+
+    // 5. Chung
+    pub language: AppLang,
+    pub start_with_windows: bool,
+    pub start_minimized_to_tray: bool,
+    pub close_to_tray: bool,
+}
+
+impl AppConfig {
+    /// Bộ cài đặt mặc định chuẩn xuất xưởng (`v0.8.0`):
+    /// - Giống 100% thao tác gốc Windows 11 ngay lần chạy đầu (nhả chuột chép Clipboard ngay + bắn Hero Toast),
+    /// - Không tự chiếm phím tắt ứng dụng bên thứ ba (6 ô phím phụ mặc định `None`),
+    /// - Tự động theo ngôn ngữ hiển thị & chế độ Sáng/Tối của Windows 11.
+    pub fn factory_default() -> Self {
+        Self {
+            intercept_print_screen: true,
+            intercept_win_shift_s: true,
+            hk_smart: HotkeyBinding::none(),
+            hk_rectangle: HotkeyBinding::none(),
+            hk_window: HotkeyBinding::none(),
+            hk_fullscreen: HotkeyBinding::none(),
+            hk_freeform: HotkeyBinding::none(),
+            hk_video: HotkeyBinding::none(),
+
+            default_snip_mode: SnipMode::Smart,
+            freeze_and_adjust: false,
+            auto_copy_clipboard: true,
+            window_corner_bg: WindowCornerBg::Transparent,
+            window_shadow: false,
+
+            send_win_notification: true,
+            auto_open_snipping_tool: false,
+            auto_save_file: false,
+            save_directory: default_captures_dir().to_string_lossy().into_owned(),
+
+            theme_mode: AppThemeMode::System,
+            top_bar_style: TopBarStyle::DefaultWin11,
+            post_capture_theme: PostCaptureTheme::Win11Fluent,
+            remember_bar_positions: false,
+            top_bar_anchor: None,
+            post_bar_anchor: None,
+
+            language: AppLang::System,
+            start_with_windows: false,
+            start_minimized_to_tray: false,
+            close_to_tray: true,
+        }
+    }
+
+    pub fn ui_lang(&self) -> UiLang {
+        self.language.resolve()
+    }
+
+    pub fn hotkey_for_slot(&self, slot: CaptureHotkeySlot) -> HotkeyBinding {
+        match slot {
+            CaptureHotkeySlot::Smart => self.hk_smart,
+            CaptureHotkeySlot::Rectangle => self.hk_rectangle,
+            CaptureHotkeySlot::Window => self.hk_window,
+            CaptureHotkeySlot::FullScreen => self.hk_fullscreen,
+            CaptureHotkeySlot::Freeform => self.hk_freeform,
+            CaptureHotkeySlot::Video => self.hk_video,
+        }
+    }
+
+    pub fn set_hotkey_for_slot(&mut self, slot: CaptureHotkeySlot, binding: HotkeyBinding) {
+        if binding.is_active() {
+            for other in CaptureHotkeySlot::ALL {
+                if other != slot && self.hotkey_for_slot(other) == binding {
+                    self.write_slot_raw(other, HotkeyBinding::none());
+                }
+            }
+        }
+        self.write_slot_raw(slot, binding);
+    }
+
+    fn write_slot_raw(&mut self, slot: CaptureHotkeySlot, binding: HotkeyBinding) {
+        match slot {
+            CaptureHotkeySlot::Smart => self.hk_smart = binding,
+            CaptureHotkeySlot::Rectangle => self.hk_rectangle = binding,
+            CaptureHotkeySlot::Window => self.hk_window = binding,
+            CaptureHotkeySlot::FullScreen => self.hk_fullscreen = binding,
+            CaptureHotkeySlot::Freeform => self.hk_freeform = binding,
+            CaptureHotkeySlot::Video => self.hk_video = binding,
+        }
+    }
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self::factory_default()
+    }
+}
+
+pub fn format_hotkey(mods: u32, vk: u32, lang: UiLang) -> String {
+    if vk == 0 {
+        return Tr(lang).hk_unassigned().to_string();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if (mods & HK_MOD_CTRL) != 0 {
+        parts.push("Ctrl".to_string());
+    }
+    if (mods & HK_MOD_ALT) != 0 {
+        parts.push("Alt".to_string());
+    }
+    if (mods & HK_MOD_SHIFT) != 0 {
+        parts.push("Shift".to_string());
+    }
+    if (mods & HK_MOD_WIN) != 0 {
+        parts.push("Win".to_string());
+    }
+    parts.push(vk_to_name(vk));
+    parts.join(" + ")
+}
+
+pub fn vk_to_name(vk: u32) -> String {
+    match vk {
+        0x2C => "PrtScn".to_string(),
+        0x20 => "Space".to_string(),
+        0x09 => "Tab".to_string(),
+        0xC0 => "`".to_string(),
+        0xBC => ",".to_string(),
+        0xBE => ".".to_string(),
+        0xBF => "/".to_string(),
+        0xBA => ";".to_string(),
+        0xDE => "'".to_string(),
+        0xDB => "[".to_string(),
+        0xDD => "]".to_string(),
+        0xBD => "-".to_string(),
+        0xBB => "=".to_string(),
+        0x70..=0x7B => format!("F{}", vk - 0x6F),
+        0x30..=0x39 => char::from_u32(vk).unwrap_or('?').to_string(),
+        0x41..=0x5A => char::from_u32(vk).unwrap_or('?').to_string(),
+        _ => format!("0x{:02X}", vk),
+    }
+}
+
+pub fn app_data_root() -> PathBuf {
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        PathBuf::from(local)
+            .join("PitroyTech")
+            .join("WinPrintScreenEnhance")
+    } else {
+        PathBuf::from(".").join("WinPrintScreenEnhanceData")
+    }
+}
+
+pub fn default_captures_dir() -> PathBuf {
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        let shots = PathBuf::from(&profile).join("Pictures").join("Screenshots");
+        if shots.exists() {
+            return shots;
+        }
+    }
+    app_data_root().join("Captures")
+}
+
+pub fn config_file_path() -> PathBuf {
+    app_data_root().join("config.json")
+}
+
+pub fn load_config() -> AppConfig {
+    if let Some(mut reg_cfg) = load_config_from_registry() {
+        reg_cfg.auto_copy_clipboard = true;
+        if !config_file_path().exists() {
+            let _ = save_config_json_only(&reg_cfg);
+        }
+        return reg_cfg;
+    }
+
+    let primary_json = config_file_path();
+    if let Ok(raw) = fs::read_to_string(&primary_json) {
+        let clean = raw.trim_start_matches('\u{feff}');
+        if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(clean) {
+            cfg.auto_copy_clipboard = true;
+            let _ = save_config_to_registry(&cfg);
+            return cfg;
+        }
+    }
+
+    let cfg = AppConfig::factory_default();
+    let _ = save_config(&cfg);
+    cfg
+}
+
+pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
+    let mut normalized = cfg.clone();
+    normalized.auto_copy_clipboard = true;
+    if !normalized.remember_bar_positions {
+        normalized.top_bar_anchor = None;
+        normalized.post_bar_anchor = None;
+    }
+    let reg_res = save_config_to_registry(&normalized);
+    let json_res = save_config_json_only(&normalized);
+    reg_res.and(json_res)
+}
+
+fn save_config_json_only(cfg: &AppConfig) -> Result<(), String> {
+    let dir = app_data_root();
+    fs::create_dir_all(&dir).map_err(|e| format!("Config dir error: {}", e))?;
+    if cfg.auto_save_file && !cfg.save_directory.trim().is_empty() {
+        let _ = fs::create_dir_all(cfg.save_directory.trim());
+    }
+    let json = serde_json::to_string_pretty(cfg).map_err(|e| format!("JSON serialize error: {}", e))?;
+    let tmp_path = dir.join("config.json.tmp");
+    fs::write(&tmp_path, json).map_err(|e| format!("Write temp error: {}", e))?;
+    fs::rename(&tmp_path, config_file_path())
+        .map_err(|e| format!("Update config.json error: {}", e))?;
+    Ok(())
+}
+
+fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
+    unsafe {
+        let subkey: Vec<u16> = format!("{}\0", CONFIG_REGISTRY_SUBKEY)
+            .encode_utf16()
+            .collect();
+        let mut hk = HKEY::default();
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut hk,
+            None,
+        )
+        .ok()
+        .map_err(|e| format!("Registry open error: {}", e))?;
+
+        write_reg_dword(hk, "SchemaVersion", 8);
+        write_reg_dword(hk, "InterceptPrintScreen", u32::from(cfg.intercept_print_screen));
+        write_reg_dword(hk, "InterceptWinShiftS", u32::from(cfg.intercept_win_shift_s));
+
+        write_reg_sz_val(hk, "HotkeySmart", &cfg.hk_smart.encode_reg());
+        write_reg_sz_val(hk, "HotkeyRectangle", &cfg.hk_rectangle.encode_reg());
+        write_reg_sz_val(hk, "HotkeyWindow", &cfg.hk_window.encode_reg());
+        write_reg_sz_val(hk, "HotkeyFullScreen", &cfg.hk_fullscreen.encode_reg());
+        write_reg_sz_val(hk, "HotkeyFreeform", &cfg.hk_freeform.encode_reg());
+        write_reg_sz_val(hk, "HotkeyVideo", &cfg.hk_video.encode_reg());
+
+        write_reg_sz_val(hk, "DefaultSnipMode", cfg.default_snip_mode.as_reg_str());
+        write_reg_dword(hk, "FreezeAndAdjust", u32::from(cfg.freeze_and_adjust));
+        write_reg_dword(hk, "AutoCopyClipboard", 1);
+        write_reg_sz_val(hk, "WindowCornerBg", cfg.window_corner_bg.as_reg_str());
+        write_reg_dword(hk, "WindowShadow", u32::from(cfg.window_shadow));
+
+        write_reg_dword(hk, "SendWinNotification", u32::from(cfg.send_win_notification));
+        write_reg_dword(hk, "AutoOpenSnippingTool", u32::from(cfg.auto_open_snipping_tool));
+        write_reg_dword(hk, "AutoSaveFile", u32::from(cfg.auto_save_file));
+        write_reg_sz_val(hk, "SaveDirectory", &cfg.save_directory);
+
+        write_reg_sz_val(hk, "ThemeMode", cfg.theme_mode.as_reg_str());
+        write_reg_sz_val(hk, "TopBarStyle", cfg.top_bar_style.as_reg_str());
+        write_reg_sz_val(hk, "PostCaptureTheme", cfg.post_capture_theme.as_reg_str());
+        write_reg_dword(hk, "RememberBarPositions", u32::from(cfg.remember_bar_positions));
+        write_reg_sz_val(hk, "TopBarAnchor", &NormBarAnchor::encode_reg(cfg.top_bar_anchor));
+        write_reg_sz_val(hk, "PostBarAnchor", &NormBarAnchor::encode_reg(cfg.post_bar_anchor));
+
+        write_reg_sz_val(hk, "Language", cfg.language.as_reg_str());
+        write_reg_dword(hk, "StartWithWindows", u32::from(cfg.start_with_windows));
+        write_reg_dword(hk, "StartMinimizedToTray", u32::from(cfg.start_minimized_to_tray));
+        write_reg_dword(hk, "CloseToTray", u32::from(cfg.close_to_tray));
+        write_reg_sz_val(hk, "ConfigJsonPath", &config_file_path().to_string_lossy());
+
+        let _ = RegCloseKey(hk);
+        Ok(())
+    }
+}
+
+fn load_config_from_registry() -> Option<AppConfig> {
+    unsafe {
+        let subkey: Vec<u16> = format!("{}\0", CONFIG_REGISTRY_SUBKEY)
+            .encode_utf16()
+            .collect();
+        let mut hk = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_READ,
+            &mut hk,
+        )
+        .is_err()
+        {
+            return None;
+        }
+
+        let schema = read_reg_dword(&subkey, "SchemaVersion");
+        let _ = RegCloseKey(hk);
+        let schema_ver = schema?;
+
+        let def = AppConfig::factory_default();
+
+        // Khi nâng cấp từ SchemaVersion <= 7, xóa phím mặc định cũ `Alt + S` (`1:83`) nếu người dùng chưa tự đổi,
+        // giữ nguyên nếu người dùng đã gán phím tắt riêng khác.
+        let hk_smart = if schema_ver >= 8 {
+            read_reg_sz_val(&subkey, "HotkeySmart")
+                .map(|s| HotkeyBinding::decode_reg(&s))
+                .unwrap_or(def.hk_smart)
+        } else if schema_ver == 7 {
+            let parsed = read_reg_sz_val(&subkey, "HotkeySmart")
+                .map(|s| HotkeyBinding::decode_reg(&s))
+                .unwrap_or(def.hk_smart);
+            if parsed == HotkeyBinding::new(HK_MOD_ALT, 0x53) {
+                HotkeyBinding::none()
+            } else {
+                parsed
+            }
+        } else {
+            HotkeyBinding::none()
+        };
+
+        let remember_bar_positions = if schema_ver >= 8 {
+            read_reg_dword(&subkey, "RememberBarPositions")
+                .map(|v| v != 0)
+                .unwrap_or(def.remember_bar_positions)
+        } else {
+            def.remember_bar_positions
+        };
+
+        Some(AppConfig {
+            intercept_print_screen: read_reg_dword(&subkey, "InterceptPrintScreen")
+                .map(|v| v != 0)
+                .unwrap_or(def.intercept_print_screen),
+            intercept_win_shift_s: read_reg_dword(&subkey, "InterceptWinShiftS")
+                .map(|v| v != 0)
+                .unwrap_or(def.intercept_win_shift_s),
+            hk_smart,
+            hk_rectangle: read_reg_sz_val(&subkey, "HotkeyRectangle")
+                .map(|s| HotkeyBinding::decode_reg(&s))
+                .unwrap_or_default(),
+            hk_window: read_reg_sz_val(&subkey, "HotkeyWindow")
+                .map(|s| HotkeyBinding::decode_reg(&s))
+                .unwrap_or_default(),
+            hk_fullscreen: read_reg_sz_val(&subkey, "HotkeyFullScreen")
+                .map(|s| HotkeyBinding::decode_reg(&s))
+                .unwrap_or_default(),
+            hk_freeform: read_reg_sz_val(&subkey, "HotkeyFreeform")
+                .map(|s| HotkeyBinding::decode_reg(&s))
+                .unwrap_or_default(),
+            hk_video: read_reg_sz_val(&subkey, "HotkeyVideo")
+                .map(|s| HotkeyBinding::decode_reg(&s))
+                .unwrap_or_default(),
+
+            default_snip_mode: read_reg_sz_val(&subkey, "DefaultSnipMode")
+                .map(|s| SnipMode::from_reg_str(&s))
+                .unwrap_or(def.default_snip_mode),
+            freeze_and_adjust: if schema_ver >= 8 {
+                read_reg_dword(&subkey, "FreezeAndAdjust")
+                    .map(|v| v != 0)
+                    .unwrap_or(def.freeze_and_adjust)
+            } else {
+                def.freeze_and_adjust
+            },
+            auto_copy_clipboard: true,
+            window_corner_bg: read_reg_sz_val(&subkey, "WindowCornerBg")
+                .map(|s| WindowCornerBg::from_reg_str(&s))
+                .unwrap_or(def.window_corner_bg),
+            window_shadow: read_reg_dword(&subkey, "WindowShadow")
+                .map(|v| v != 0)
+                .unwrap_or(def.window_shadow),
+
+            send_win_notification: read_reg_dword(&subkey, "SendWinNotification")
+                .map(|v| v != 0)
+                .unwrap_or(def.send_win_notification),
+            auto_open_snipping_tool: read_reg_dword(&subkey, "AutoOpenSnippingTool")
+                .map(|v| v != 0)
+                .unwrap_or(def.auto_open_snipping_tool),
+            auto_save_file: read_reg_dword(&subkey, "AutoSaveFile")
+                .map(|v| v != 0)
+                .unwrap_or(def.auto_save_file),
+            save_directory: read_reg_sz_val(&subkey, "SaveDirectory")
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(def.save_directory),
+
+            theme_mode: read_reg_sz_val(&subkey, "ThemeMode")
+                .map(|s| AppThemeMode::from_reg_str(&s))
+                .unwrap_or(def.theme_mode),
+            top_bar_style: read_reg_sz_val(&subkey, "TopBarStyle")
+                .map(|s| TopBarStyle::from_reg_str(&s))
+                .unwrap_or(def.top_bar_style),
+            post_capture_theme: read_reg_sz_val(&subkey, "PostCaptureTheme")
+                .map(|s| PostCaptureTheme::from_reg_str(&s))
+                .unwrap_or(def.post_capture_theme),
+            remember_bar_positions,
+            top_bar_anchor: if remember_bar_positions {
+                read_reg_sz_val(&subkey, "TopBarAnchor").and_then(|s| NormBarAnchor::decode_reg(&s))
+            } else {
+                None
+            },
+            post_bar_anchor: if remember_bar_positions {
+                read_reg_sz_val(&subkey, "PostBarAnchor")
+                    .and_then(|s| NormBarAnchor::decode_reg(&s))
+            } else {
+                None
+            },
+
+            language: read_reg_sz_val(&subkey, "Language")
+                .map(|s| AppLang::from_reg_str(&s))
+                .unwrap_or(def.language),
+            start_with_windows: read_reg_dword(&subkey, "StartWithWindows")
+                .map(|v| v != 0)
+                .unwrap_or(def.start_with_windows),
+            start_minimized_to_tray: read_reg_dword(&subkey, "StartMinimizedToTray")
+                .map(|v| v != 0)
+                .unwrap_or(def.start_minimized_to_tray),
+            close_to_tray: read_reg_dword(&subkey, "CloseToTray")
+                .map(|v| v != 0)
+                .unwrap_or(def.close_to_tray),
+        })
+    }
+}
+
+unsafe fn write_reg_dword(hk: HKEY, name: &str, val: u32) {
+    let wname: Vec<u16> = format!("{}\0", name).encode_utf16().collect();
+    let bytes = std::slice::from_raw_parts(&val as *const u32 as *const u8, size_of::<u32>());
+    let _ = RegSetValueExW(hk, PCWSTR(wname.as_ptr()), 0, REG_DWORD, Some(bytes));
+}
+
+unsafe fn write_reg_sz_val(hk: HKEY, name: &str, val: &str) {
+    let wname: Vec<u16> = format!("{}\0", name).encode_utf16().collect();
+    let wval: Vec<u16> = val.encode_utf16().chain(std::iter::once(0)).collect();
+    let bytes = std::slice::from_raw_parts(wval.as_ptr() as *const u8, wval.len() * 2);
+    let _ = RegSetValueExW(hk, PCWSTR(wname.as_ptr()), 0, REG_SZ, Some(bytes));
+}
+
+unsafe fn read_reg_dword(subkey_utf16: &[u16], name: &str) -> Option<u32> {
+    let wname: Vec<u16> = format!("{}\0", name).encode_utf16().collect();
+    let mut out: u32 = 0;
+    let mut cb = size_of::<u32>() as u32;
+    if RegGetValueW(
+        HKEY_CURRENT_USER,
+        PCWSTR(subkey_utf16.as_ptr()),
+        PCWSTR(wname.as_ptr()),
+        RRF_RT_REG_DWORD,
+        None,
+        Some(&mut out as *mut u32 as *mut c_void),
+        Some(&mut cb),
+    )
+    .is_ok()
+    {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+unsafe fn read_reg_sz_val(subkey_utf16: &[u16], name: &str) -> Option<String> {
+    let wname: Vec<u16> = format!("{}\0", name).encode_utf16().collect();
+    let mut buf = [0u16; 520];
+    let mut cb = (buf.len() * 2) as u32;
+    if RegGetValueW(
+        HKEY_CURRENT_USER,
+        PCWSTR(subkey_utf16.as_ptr()),
+        PCWSTR(wname.as_ptr()),
+        RRF_RT_REG_SZ,
+        None,
+        Some(buf.as_mut_ptr() as *mut c_void),
+        Some(&mut cb),
+    )
+    .is_ok()
+    {
+        let len = ((cb as usize) / 2).saturating_sub(1);
+        Some(String::from_utf16_lossy(&buf[..len]))
+    } else {
+        None
+    }
+}
+
+pub fn persist_bar_positions_only(
+    top_anchor: Option<NormBarAnchor>,
+    post_anchor: Option<NormBarAnchor>,
+) {
+    let mut disk_cfg = load_config();
+    if !disk_cfg.remember_bar_positions {
+        return;
+    }
+    if disk_cfg.top_bar_anchor != top_anchor || disk_cfg.post_bar_anchor != post_anchor {
+        disk_cfg.top_bar_anchor = top_anchor;
+        disk_cfg.post_bar_anchor = post_anchor;
+        let _ = save_config(&disk_cfg);
+    }
+}
+
+pub fn is_valid_save_dir_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let p = Path::new(trimmed);
+    p.is_absolute() && !trimmed.contains(['<', '>', '|', '"', '?', '*'])
+}

@@ -1,0 +1,313 @@
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+
+mod capture_overlay;
+mod config;
+mod fluent_gfx;
+mod hotkey_hook;
+mod hub_window;
+mod i18n;
+mod snipping_bridge;
+mod ui_gates;
+mod win_integration;
+mod window_snap;
+
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::thread;
+
+use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Foundation::{
+    CloseHandle, COLORREF, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM,
+};
+use windows::Win32::System::Com::{
+    CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
+};
+use windows::Win32::System::Diagnostics::Debug::{
+    SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{
+    CreateMutexW, CreateProcessW, OpenProcess, WaitForSingleObject, CREATE_NO_WINDOW,
+    DETACHED_PROCESS, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTF_FORCEOFFFEEDBACK,
+    STARTUPINFOW,
+};
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW,
+    PeekMessageW, PostMessageW, RegisterClassExW, SetLayeredWindowAttributes, ShowWindow,
+    TranslateMessage, LWA_ALPHA, MSG, PM_NOREMOVE, PM_REMOVE, SW_SHOWNOACTIVATE, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+};
+
+use crate::capture_overlay::register_overlay_class;
+use crate::config::load_config;
+use crate::hotkey_hook::{
+    restore_win11_printscreen_registry_and_notify, WM_APP_SHOW_HUB, WM_APP_TRIGGER_CAPTURE,
+};
+use crate::hub_window::{HubAppController, HUB_WINDOW_CLASS};
+use crate::win_integration::{
+    ensure_aumid_and_protocol_registered, handle_toast_protocol_uri, prewarm_toast_mta_engine,
+    sync_autostart_registry,
+};
+
+const SINGLE_INSTANCE_MUTEX: &str = "Local\\PitroySmartSnipSingleInstanceMutex";
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetUnhandledExceptionFilter(
+        lpTopLevelExceptionFilter: Option<unsafe extern "system" fn(*const c_void) -> i32>,
+    ) -> *const c_void;
+}
+
+unsafe extern "system" fn seh_crash_restore_filter(_info: *const c_void) -> i32 {
+    restore_win11_printscreen_registry_and_notify();
+    0 // EXCEPTION_CONTINUE_SEARCH
+}
+
+fn main() {
+    unsafe {
+        // Khởi tạo tức thì hàng đợi thông điệp GUI (< 0.05ms) để Kernel Windows đánh dấu `WaitForInputIdle` hoàn tất ngay!
+        let mut boot_msg = MSG::default();
+        let _ = PeekMessageW(&mut boot_msg, None, 0, 0, PM_NOREMOVE);
+
+        let _ = SetErrorMode(
+            SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX,
+        );
+        let _ = SetUnhandledExceptionFilter(Some(seh_crash_restore_filter));
+    }
+
+    std::panic::set_hook(Box::new(|info| {
+        restore_win11_printscreen_registry_and_notify();
+        let log_dir = crate::config::app_data_root();
+        let _ = std::fs::create_dir_all(&log_dir);
+        let msg = format!("PANIC: {}\n", info);
+        let _ = std::fs::write(log_dir.join("panic.log"), msg);
+    }));
+
+    unsafe {
+        let args: Vec<String> = std::env::args().collect();
+
+        // 0. Nhánh bảo vệ ngoài tiến trình (`--restore-guard <main_pid>`, 0% CPU, có `STARTF_FORCEOFFFEEDBACK`):
+        // Tuyệt đối không làm quay con trỏ chuột và tự trả lại phím tắt cho Windows ngay cả khi bị End Task!
+        if let Some(pos) = args.iter().position(|a| a == "--restore-guard") {
+            if let Some(pid_str) = args.get(pos + 1) {
+                if let Ok(target_pid) = pid_str.parse::<u32>() {
+                    run_out_of_process_restore_guard(target_pid);
+                }
+            }
+            return;
+        }
+
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+        // 1. Nhánh kích hoạt từ Thông báo Windows 11 (`smartsnip:ocr?file=...`): dùng MTA cho WinRT `.get()`
+        if let Some(pos) = args.iter().position(|a| a == "--toast-open") {
+            if let Some(uri) = args.get(pos + 1) {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                handle_toast_protocol_uri(uri);
+                CoUninitialize();
+            }
+            return;
+        }
+        if let Some(uri) = args.iter().find(|a| a.starts_with("smartsnip:")) {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            handle_toast_protocol_uri(uri);
+            CoUninitialize();
+            return;
+        }
+
+        let arg_capture_now = args.iter().any(|a| a == "--capture" || a == "-c");
+        let arg_startup_bg = args
+            .iter()
+            .any(|a| a == "--startup" || a == "--tray" || a == "--silent");
+
+        // 2. Single-Instance Mutex
+        let mutex_wide: Vec<u16> = SINGLE_INSTANCE_MUTEX
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mutex_handle = CreateMutexW(None, true, PCWSTR(mutex_wide.as_ptr())).ok();
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            if !arg_startup_bg {
+                let cls_wide: Vec<u16> = HUB_WINDOW_CLASS
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                if let Ok(existing_hwnd) = FindWindowW(PCWSTR(cls_wide.as_ptr()), None) {
+                    let msg = if arg_capture_now {
+                        WM_APP_TRIGGER_CAPTURE
+                    } else {
+                        WM_APP_SHOW_HUB
+                    };
+                    let _ = PostMessageW(existing_hwnd, msg, WPARAM(0), LPARAM(0));
+                }
+            }
+            if let Some(h) = mutex_handle {
+                let _ = CloseHandle(h);
+            }
+            return;
+        }
+
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        spawn_out_of_process_restore_guard_no_feedback();
+
+        let saved_cfg = load_config();
+        let start_hidden = arg_startup_bg || arg_capture_now || saved_cfg.start_minimized_to_tray;
+
+        // Nếu khởi động ẩn vào System Tray: tắt cờ `W32PF_APPSTARTING` của Explorer ngay tức khắc (< 0.3ms)
+        // để con trỏ chuột KHÔNG BAO GIỜ xoay vòng xanh 5 giây như bị treo!
+        if start_hidden {
+            dismiss_explorer_appstarting_cursor();
+        }
+
+        register_overlay_class();
+
+        match HubAppController::create_and_show(start_hidden) {
+            Ok(hub_hwnd) => {
+                // Đẩy toàn bộ tác vụ khởi tạo phụ (AUMID, Autostart Registry, làm nóng kênh Toast) sang luồng nền
+                // sau khi biểu tượng Tray đã lên sóng để thời gian khởi động đạt < 3ms giống ShareX / Snipaste!
+                let auto_start_flag = saved_cfg.start_with_windows;
+                let _ = thread::Builder::new()
+                    .name("wpe-bg-init".to_string())
+                    .spawn(move || {
+                        ensure_aumid_and_protocol_registered();
+                        let _ = sync_autostart_registry(auto_start_flag);
+                        prewarm_toast_mta_engine();
+                    });
+
+                if arg_capture_now {
+                    let _ = PostMessageW(hub_hwnd, WM_APP_TRIGGER_CAPTURE, WPARAM(0), LPARAM(0));
+                }
+
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            Err(err_msg) => {
+                let log_dir = crate::config::app_data_root();
+                let _ = std::fs::create_dir_all(&log_dir);
+                let _ = std::fs::write(log_dir.join("startup_error.log"), &err_msg);
+            }
+        }
+
+        CoUninitialize();
+        if let Some(h) = mutex_handle {
+            let _ = CloseHandle(h);
+        }
+    }
+}
+
+unsafe extern "system" fn boot_feedback_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// Xóa tức thì cờ `STARTF_FORCEONFEEDBACK` (`W32PF_APPSTARTING`) trong `win32kfull.sys!zzzCalcStartCursorHide`
+/// khi ứng dụng khởi động ẩn vào System Tray (chuẩn kỹ thuật ShareX / Everything / Qt Tray Daemon):
+/// Tạo một cửa sổ 1×1 độ trong suốt tuyệt đối (`alpha = 0`) ngoài màn hình, gọi `SW_SHOWNOACTIVATE` rồi hủy ngay trong 0.2ms!
+unsafe fn dismiss_explorer_appstarting_cursor() {
+    let hinst = GetModuleHandleW(None).unwrap_or_default();
+    let cls_wide: Vec<u16> = "PitroyWpeBootFeedbackClear\0".encode_utf16().collect();
+    let wc = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(boot_feedback_wndproc),
+        hInstance: hinst.into(),
+        lpszClassName: PCWSTR(cls_wide.as_ptr()),
+        ..Default::default()
+    };
+    let _ = RegisterClassExW(&wc);
+
+    if let Ok(hwnd) = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+        PCWSTR(cls_wide.as_ptr()),
+        PCWSTR::null(),
+        WS_POPUP,
+        -32000,
+        -32000,
+        1,
+        1,
+        HWND::default(),
+        None,
+        hinst,
+        None,
+    ) {
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        let _ = DestroyWindow(hwnd);
+    }
+}
+
+/// Khởi chạy tiến trình canh gác `--restore-guard` bằng `CreateProcessW` kèm cờ `STARTF_FORCEOFFFEEDBACK` (`0x80`):
+/// Ngăn Windows bật con trỏ xoay vòng (`IDC_APPSTARTING`) cho tiến trình con không cửa sổ!
+unsafe fn spawn_out_of_process_restore_guard_no_feedback() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let my_pid = std::process::id();
+    let mut cmd_wide: Vec<u16> = format!("\"{}\" --restore-guard {}\0", exe.to_string_lossy(), my_pid)
+        .encode_utf16()
+        .collect();
+
+    let si = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        dwFlags: STARTF_FORCEOFFFEEDBACK,
+        ..Default::default()
+    };
+    let mut pi = PROCESS_INFORMATION::default();
+
+    if CreateProcessW(
+        PCWSTR::null(),
+        PWSTR(cmd_wide.as_mut_ptr()),
+        None,
+        None,
+        false,
+        CREATE_NO_WINDOW | DETACHED_PROCESS,
+        None,
+        PCWSTR::null(),
+        &si,
+        &mut pi,
+    )
+    .is_ok()
+    {
+        let _ = CloseHandle(pi.hThread);
+        let _ = CloseHandle(pi.hProcess);
+    }
+}
+
+unsafe fn run_out_of_process_restore_guard(main_pid: u32) {
+    // Khởi tạo hàng đợi thông điệp trước khi ngủ trong Kernel
+    let mut msg = MSG::default();
+    let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+
+    if let Ok(h_proc) = OpenProcess(PROCESS_SYNCHRONIZE, false, main_pid) {
+        let _ = WaitForSingleObject(h_proc, INFINITE);
+        let _ = CloseHandle(h_proc);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(35));
+
+    let mutex_wide: Vec<u16> = SINGLE_INSTANCE_MUTEX
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let probe = CreateMutexW(None, false, PCWSTR(mutex_wide.as_ptr())).ok();
+    let another_instance_alive = GetLastError() == ERROR_ALREADY_EXISTS;
+    if let Some(h) = probe {
+        let _ = CloseHandle(h);
+    }
+    if !another_instance_alive && load_config().intercept_print_screen {
+        restore_win11_printscreen_registry_and_notify();
+    }
+}
