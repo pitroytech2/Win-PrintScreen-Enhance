@@ -20,6 +20,16 @@ pub const HK_MOD_WIN: u32 = 0x0008;
 
 pub const CONFIG_REGISTRY_SUBKEY: &str = "Software\\PitroyTech\\WinPrintScreenEnhance";
 
+pub const DEFAULT_SMART_BORDER_RGB: u32 = 0x0078D4;
+pub const SMART_BORDER_PRESETS: [u32; 6] = [
+    0x0078D4, // Microsoft Fluent Blue (Default)
+    0x0EA5E9, // Sky Cyan
+    0x10B981, // Emerald Green
+    0xF59E0B, // Amber Gold
+    0xF43F5E, // Coral Red
+    0x8B5CF6, // Fluent Violet
+];
+
 /// Chế độ giao diện Sáng / Tối (`System` = tự động đồng bộ theo Windows 11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum AppThemeMode {
@@ -543,6 +553,10 @@ pub struct AppConfig {
     pub remember_bar_positions: bool,
     pub top_bar_anchor: Option<NormBarAnchor>,
     pub post_bar_anchor: Option<NormBarAnchor>,
+    /// Màu viền `0xRRGGBB` của chế độ Chụp thông minh / Cửa sổ (mặc định `0x0078D4`).
+    pub smart_border_rgb: u32,
+    /// Bật / tắt vầng phát sáng mềm (Glow) quanh viền khung bắt cửa sổ.
+    pub smart_border_glow: bool,
 
     // 5. Chung
     pub language: AppLang,
@@ -585,6 +599,8 @@ impl AppConfig {
             remember_bar_positions: false,
             top_bar_anchor: None,
             post_bar_anchor: None,
+            smart_border_rgb: DEFAULT_SMART_BORDER_RGB,
+            smart_border_glow: true,
 
             language: AppLang::System,
             start_with_windows: false,
@@ -732,7 +748,8 @@ pub fn config_file_path() -> PathBuf {
 pub fn load_config() -> AppConfig {
     if let Some((mut reg_cfg, schema_ver)) = load_config_from_registry() {
         reg_cfg.auto_copy_clipboard = true;
-        if schema_ver < 9 || !config_file_path().exists() {
+        reg_cfg.smart_border_rgb &= 0x00FF_FFFF;
+        if schema_ver < 10 || !config_file_path().exists() {
             let _ = save_config(&reg_cfg);
         }
         return reg_cfg;
@@ -799,7 +816,7 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         .ok()
         .map_err(|e| format!("Registry open error: {}", e))?;
 
-        write_reg_dword(hk, "SchemaVersion", 9);
+        write_reg_dword(hk, "SchemaVersion", 10);
         write_reg_dword(hk, "InterceptPrintScreen", u32::from(cfg.intercept_print_screen));
         write_reg_dword(hk, "InterceptWinShiftS", u32::from(cfg.intercept_win_shift_s));
 
@@ -828,6 +845,8 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         write_reg_dword(hk, "RememberBarPositions", u32::from(cfg.remember_bar_positions));
         write_reg_sz_val(hk, "TopBarAnchor", &NormBarAnchor::encode_reg(cfg.top_bar_anchor));
         write_reg_sz_val(hk, "PostBarAnchor", &NormBarAnchor::encode_reg(cfg.post_bar_anchor));
+        write_reg_dword(hk, "SmartBorderRgb", cfg.smart_border_rgb & 0x00FF_FFFF);
+        write_reg_dword(hk, "SmartBorderGlow", u32::from(cfg.smart_border_glow));
 
         write_reg_sz_val(hk, "Language", cfg.language.as_reg_str());
         write_reg_dword(hk, "StartWithWindows", u32::from(cfg.start_with_windows));
@@ -975,6 +994,12 @@ fn load_config_from_registry() -> Option<(AppConfig, u32)> {
             } else {
                 None
             },
+            smart_border_rgb: read_reg_dword(&subkey, "SmartBorderRgb")
+                .map(|v| v & 0x00FF_FFFF)
+                .unwrap_or(def.smart_border_rgb),
+            smart_border_glow: read_reg_dword(&subkey, "SmartBorderGlow")
+                .map(|v| v != 0)
+                .unwrap_or(def.smart_border_glow),
 
             language: read_reg_sz_val(&subkey, "Language")
                 .map(|s| AppLang::from_reg_str(&s))

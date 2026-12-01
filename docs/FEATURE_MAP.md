@@ -1,7 +1,7 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
-## Win PrintScreen Enhance (`v0.8.0`) — Giao Diện Sáng/Tối Tự Động Theo Windows (`uxtheme` Immersive Menu), Song Ngữ `En–Vi` Chuẩn Hóa STE100 (`src/i18n.rs`), Bắt Cửa Sổ ShareX/Snagit Z-Order & Bộ Cài Đặt Mặc Định Chuẩn Xuất Xưởng
+## Win PrintScreen Enhance (`v0.9.0`) — Tự Cập Nhật Thay Thế Tệp `.exe` Thủ Công (`src/updater.rs`), Tùy Biến Màu Viền & Glow Chụp Thông Minh, Giao Diện Sáng/Tối & Song Ngữ `En–Vi`
 
-**Cập nhật lần cuối:** `2026-12-01`
+**Cập nhật lần cuối:** `2026-12-02`
 **Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
 **Tài liệu trạng thái đi kèm:** [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)
 
@@ -75,8 +75,16 @@
   1. `Hotkeys` (**Phím tắt** — `PrintScreen`, `Win + Shift + S` + **6 phím tắt riêng cho từng loại chụp**: `Chụp thông minh`, `Vùng chữ nhật`, `Cửa sổ`, `Toàn màn hình`, `Vùng tự do`, `Quay màn hình`; hỗ trợ phím `Delete` xóa nhanh về `Không dùng`)
   2. `WhenCapturing` (**Khi chụp** — `Kiểu chụp mặc định` mở menu Dropdown xổ xuống thật chuẩn WinUI 3 + nhóm **`Sau khi chọn vùng chụp`** dạng 2 dòng công tắc loại trừ lẫn nhau: `Chỉ lưu vào Clipboard` hoặc `Lưu vào Clipboard và hiện thanh tùy chỉnh`)
   3. `AfterCapture` (**Sau khi chụp** — gồm `Hiện thông báo sau khi chụp`, `Mở ngay trong Snipping Tool`, `Tự động lưu tệp PNG` [mặc định **Bật** giống Windows 11], **`Định dạng tên tệp`** [`Ngày tháng + STT` (`2026-12-02.png` -> `2026-12-02 (2).png`), `Ngày giờ đầy đủ` (`2026-12-02_01-15-42.png`), `Screenshot + Ngày giờ`, `Screenshot + STT` (`Screenshot (N).png`)], và `Thư mục lưu` ưu tiên `SHGetKnownFolderPath(FOLDERID_Screenshots)`)
-  4. `Appearance` (**Giao diện** — `Khung chọn chế độ chụp`: `Như mặc định`, `Khung chọn khi chụp`: `Windows 11 / macOS / Linux / Huawei`, và `Vị trí khung chọn ở lần chụp tiếp`: `Về mặc định` hoặc `Nhớ lần trước`)
-  5. `General` (**Chung** — `Khởi động cùng Windows`, `Khởi động thu nhỏ vào khay hệ thống`, `Thu nhỏ vào khay khi đóng cửa sổ`, `Nơi lưu cấu hình`: `Registry & config.json`)
+  4. `Appearance` (**Giao diện** — `Chế độ màu`, `Khung chọn chế độ chụp`, `Khung chọn sau khi chụp`: `Windows 11 / macOS / Linux / Huawei`, `Vị trí khung chọn ở lần chụp tiếp`, và thẻ **`Viền Chụp thông minh`**: 6 ô màu có sẵn + hộp thoại chọn màu `ChooseColorW` tùy ý `smart_border_rgb` + công tắc bật/tắt vầng phát sáng `smart_border_glow`)
+  5. `General` (**Chung** — `Ngôn ngữ hiển thị`, `Khởi động cùng Windows`, `Khởi động thu nhỏ vào khay hệ thống`, `Thu nhỏ vào khay khi đóng cửa sổ`, `Nơi lưu cấu hình`, và thẻ **`Cập nhật phần mềm`** thủ công)
+
+### 1.6. `src/updater.rs` — Kiểm Tra & Tự Tải Bản Cập Nhật Thủ Công Qua `WinHTTP` + Tự Thay Thế Nguyên Tử Tệp `.exe` Đang Chạy (`v0.9.0`)
+- `start_manual_check_and_download()`, `run_update_workflow()` & `sha256_hex()`:
+  - **Không bao giờ tự động kết nối mạng ngầm lúc khởi động:** Chỉ khi người dùng chủ động bấm nút **`Kiểm tra cập nhật`** trong Tab *Chung*, luồng `wpe-manual-update` mới gọi `winhttp.dll` (`HTTPS TLS`) tới GitHub Releases API (`/releases/latest`), so sánh bộ số `parse_semver_tuple` với `CARGO_PKG_VERSION`.
+  - Nếu có phiên bản mới hơn: tự động tải luồng nhị phân `.exe` kèm cập nhật phần trăm trực tiếp lên giao diện (`WM_APP_UPDATE_STATE`), kiểm tra chữ ký `MZ` và xác thực mã băm **FIPS 180-4 SHA-256** khớp với trường `digest` của GitHub trước khi lưu tạm sang `<App>.exe.new`.
+- `apply_staged_update_and_spawn_new()` & `cleanup_old_replaced_binary()`:
+  - Lợi dụng cơ chế `FILE_SHARE_DELETE` của trình nạp ảnh thực thi Windows NTFS: gọi `MoveFileExW` đổi tên tệp `.exe` đang chạy sang `<App>.exe.old`, sau đó chuyển nguyên tử `<App>.exe.new` vào đúng đường dẫn gốc `<App>.exe` (tự động hoàn tác `<App>.exe.old -> <App>.exe` nếu bước 2 gặp lỗi).
+  - Khởi chạy tiến trình mới với cờ `--post-update <old_pid>` (`STARTF_FORCEOFFFEEDBACK`), tiến trình mới chờ tiến trình cũ thoát hẳn rồi tự xóa sạch `<App>.exe.old` và mở lại cửa sổ báo cập nhật thành công.
 
 ### 1.3.1. `src/window_snap.rs` & `src/snipping_bridge.rs` — Nhận Diện Cửa Sổ Z-Order, Khử Viền Đen 4 Góc Bo Tròn (`4×4 MSAA SDF`) & Tái Tạo Đổ Bóng DWM
 - `enumerate_snap_candidates()`, `detect_win11_corner_radius_px()` & `process_snapped_window_bgra()`:

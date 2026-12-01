@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.0-107C10?style=flat-square&logo=github" alt="Release v0.8.0" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.0-107C10?style=flat-square&logo=github" alt="Release v0.9.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.1%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.1 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
@@ -51,7 +51,7 @@ Tôi viết phần mềm này vì quá khó chịu với sự ngớ ngẩn của
 Vì vậy tôi quyết định viết **Win PrintScreen Enhance** để cải thiện hầu như mọi điểm yếu của phần mềm gốc: tăng tốc độ xử lý, thêm khả năng **Chụp thông minh**, mở rộng hệ thống tùy chọn như các phần mềm chụp ảnh trả phí, và giữ nguyên giao diện đơn giản, dễ sử dụng của Windows.
 
 > [!TIP]
-> Phần mềm hoàn toàn miễn phí, mã nguồn mở, không quảng cáo và không kết nối mạng. Toàn bộ chương trình nằm gọn trong 1 tệp `WinPrintScreenEnhance.exe` khoảng `1.1 MB`, tải về là chạy ngay không cần cài đặt.
+> Phần mềm hoàn toàn miễn phí, mã nguồn mở, không quảng cáo và không chạy ngầm kết nối mạng. Toàn bộ chương trình nằm gọn trong 1 tệp `WinPrintScreenEnhance.exe` khoảng `1.1 MB`, tải về là chạy ngay không cần cài đặt.
 
 ## Chụp thông minh
 
@@ -68,9 +68,10 @@ Mạnh nhất ở phần mềm này là chế độ **Chụp thông minh**. Khi 
 - Tích hợp nút chuyển sang chế độ quay video màn hình gốc của Windows ngay trên thanh chọn chế độ chụp, giữ nguyên vùng chọn khi đổi qua lại giữa chụp ảnh và quay phim.
 - Cho phép đặt phím tắt riêng cho từng kiểu chụp: Chụp thông minh, Vùng chữ nhật, Cửa sổ, Toàn màn hình, Tự do và Quay video. Bắt được phím tắt ngay cả khi đang mở ứng dụng chạy quyền Admin.
 - Hai cách xử lý sau khi chọn vùng chụp: chỉ lưu thẳng vào Clipboard, hoặc lưu vào Clipboard kèm hiện khung 8 điểm kéo để căn chỉnh lại vùng chụp.
-- Bốn kiểu khung nút tinh chỉnh sau khi chụp và tùy chọn tự nhớ vị trí khung ở lần chụp sau.
+- Bốn kiểu khung nút tinh chỉnh sau khi chụp, tùy chỉnh màu viền Chụp thông minh (6 màu chọn nhanh kèm bảng pha màu tùy ý), bật hoặc tắt hiệu ứng phát sáng viền (Glow) và tùy chọn nhớ vị trí khung ở lần chụp sau.
 - Tích hợp ống hút lấy mã màu `#HEX` có kính lúp phóng đại từng điểm ảnh.
 - Tự động lưu ảnh PNG kèm 4 kiểu đặt tên tệp chống ghi đè: chỉ ngày tháng kèm số thứ tự khi trùng (`2026-12-02.png`, `2026-12-02 (2).png`), đầy đủ ngày giờ phút giây (`2026-12-02_14-30-05.png`), `Screenshot + Ngày giờ` hoặc đánh số nối tiếp (`Screenshot (1).png`).
+- Có nút kiểm tra cập nhật thủ công trong mục Chung: chỉ kết nối khi bấm nút, tự tải bản mới, đối chiếu mã SHA-256 và thay thế trực tiếp tệp `.exe` hiện tại.
 - Tự động đổi giao diện Sáng / Tối và ngôn ngữ Tiếng Việt / Tiếng Anh theo cài đặt của Windows.
 - Nằm gọn ở khay hệ thống (`~8 - 14 MB` RAM), khởi động nhanh không gây quay chuột và tự trả lại toàn bộ phím tắt cho Windows ngay khi tắt phần mềm.
 

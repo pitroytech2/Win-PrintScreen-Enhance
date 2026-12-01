@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.0-107C10?style=flat-square&logo=github" alt="Release v0.8.0" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.0-107C10?style=flat-square&logo=github" alt="Release v0.9.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.1%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.1 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
@@ -59,7 +59,7 @@ I built this software because I got tired of how clumsy and slow the built-in Wi
 So I wrote **Win PrintScreen Enhance** to fix almost every weakness of the built-in tool: much faster response speed, **Smart Select** capture, extensive customization on par with paid screenshot utilities, and the same clean, familiar Windows interface.
 
 > [!TIP]
-> Completely free, open-source, ad-free, and 100% offline. The entire app is a single `~1.1 MB` portable `WinPrintScreenEnhance.exe` that runs immediately without installation.
+> Completely free, open-source, ad-free, and zero background network activity. The entire app is a single `~1.1 MB` portable `WinPrintScreenEnhance.exe` that runs immediately without installation.
 
 ## Smart Select
 
@@ -76,9 +76,10 @@ The strongest feature in this tool is **Smart Select**. When you press `PrintScr
 - Includes a direct switch to the native Windows screen video recorder on the top capture bar while preserving your selected region when switching back and forth.
 - Supports separate custom shortcuts for each mode: Smart Select, Rectangle, Window, Full Screen, Freeform, and Screen Recording. Shortcuts work even when an Administrator window is focused.
 - Two workflows after selecting an area: copy straight to the Clipboard, or copy to the Clipboard and keep an 8-handle frame open to fine-tune the edges.
-- Four post-capture toolbar styles and an option to remember toolbar positions for the next capture.
+- Four post-capture toolbar styles, customizable Smart Select border color (6 presets plus full RGB picker), optional border glow toggle, and toolbar position memory.
 - Built-in `#HEX` color picker with a pixel magnifier.
 - Automatic PNG saving with 4 collision-safe filename formats: date with sequence on duplicate (`2026-12-02.png`, `2026-12-02 (2).png`), full date and time (`2026-12-02_14-30-05.png`), `Screenshot + Date & time`, or sequential numbering (`Screenshot (1).png`).
+- Manual 1-click update button in Settings that checks GitHub Releases on demand, verifies SHA-256, and replaces the current `.exe` in place (never checks automatically in the background).
 - Automatically follows Windows Light / Dark theme and system display language (English / Vietnamese).
 - Stays quietly in the system tray (`~8 - 14 MB` RAM), starts instantly without spinning the mouse cursor, and restores all default keys to Windows as soon as you quit.
 
@@ -157,7 +158,7 @@ The standalone binary is produced at `target\release\WinPrintScreenEnhance.exe`.
 - `--startup` / `--tray` / `--silent`: Starts directly in the system tray.
 - `--capture` / `-c`: Opens the capture overlay immediately.
 
-**Local Storage (100% Offline, Zero Network Access):**
+**Local Storage (Zero Background Telemetry):**
 - JSON config: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
 - Registry config: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
 - Rolling toast thumbnail cache: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\Cache`

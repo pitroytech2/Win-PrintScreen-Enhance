@@ -117,6 +117,7 @@ pub struct HubRuntimeState {
     pub handoff_busy: bool,
     pub recording_slot: Option<CaptureHotkeySlot>,
     pub folder_dialog_open: bool,
+    pub update_busy: bool,
     pub snipping_tool_available: bool,
 }
 
@@ -162,6 +163,9 @@ pub struct HubUiGates {
     pub seg_theme_huawei: ControlGate,
     pub seg_pos_reset_each: ControlGate,
     pub seg_pos_remember_last: ControlGate,
+    pub swatch_smart_colors: [ControlGate; 6],
+    pub btn_smart_custom_color: ControlGate,
+    pub tgl_smart_border_glow: ControlGate,
 
     // Tab 5: Chung / General
     pub combo_language: ControlGate,
@@ -170,6 +174,7 @@ pub struct HubUiGates {
     pub tgl_close_to_tray: ControlGate,
     pub btn_open_config_json: ControlGate,
     pub btn_open_config_reg: ControlGate,
+    pub btn_check_update: ControlGate,
 
     // Footer
     pub btn_reset_defaults: ControlGate,
@@ -256,6 +261,12 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         ControlGate::open("")
     };
 
+    let btn_check_update = if state.update_busy {
+        ControlGate::locked(t.gate_processing())
+    } else {
+        gate_open_or_busy()
+    };
+
     HubUiGates {
         is_dirty_vs_saved: is_dirty,
         nav_tab_hotkeys: nav_gate(),
@@ -288,12 +299,16 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         seg_theme_huawei: gate_open_or_busy(),
         seg_pos_reset_each: gate_open_or_busy(),
         seg_pos_remember_last: gate_open_or_busy(),
+        swatch_smart_colors: std::array::from_fn(|_| gate_open_or_busy()),
+        btn_smart_custom_color: gate_open_or_busy(),
+        tgl_smart_border_glow: gate_open_or_busy(),
         combo_language: gate_open_or_busy(),
         tgl_start_with_windows: gate_open_or_busy(),
         tgl_start_minimized: gate_open_or_busy(),
         tgl_close_to_tray: gate_open_or_busy(),
         btn_open_config_json: gate_open_or_busy(),
         btn_open_config_reg: gate_open_or_busy(),
+        btn_check_update,
         btn_reset_defaults,
     }
 }
@@ -380,6 +395,7 @@ mod tests {
             handoff_busy: false,
             recording_slot: None,
             folder_dialog_open: false,
+            update_busy: false,
             snipping_tool_available: true,
         };
 
@@ -403,6 +419,7 @@ mod tests {
             handoff_busy: false,
             recording_slot: None,
             folder_dialog_open: false,
+            update_busy: false,
             snipping_tool_available: true,
         };
         let g = compute_hub_ui_gates(&st);

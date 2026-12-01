@@ -8,6 +8,7 @@ mod hub_window;
 mod i18n;
 mod snipping_bridge;
 mod ui_gates;
+mod updater;
 mod win_integration;
 mod window_snap;
 
@@ -168,6 +169,17 @@ fn main() {
         let arg_startup_bg = args
             .iter()
             .any(|a| a == "--startup" || a == "--tray" || a == "--silent");
+        let post_update_old_pid = args
+            .iter()
+            .position(|a| a == "--post-update")
+            .and_then(|pos| args.get(pos + 1))
+            .and_then(|s| s.parse::<u32>().ok());
+        let just_updated = post_update_old_pid.is_some();
+
+        // Nếu vừa tự thay thế tệp cập nhật mới: đợi tiến trình cũ nhả khóa và dọn sạch tệp `.old` trước khi giữ Mutex!
+        if just_updated {
+            crate::updater::cleanup_old_replaced_binary(post_update_old_pid);
+        }
 
         // 2. Single-Instance Mutex (cô lập theo từng Win32 Desktop + tự phục hồi nếu cửa sổ cũ không tồn tại)
         let mutex_wide = current_desktop_mutex_wide();
@@ -217,7 +229,8 @@ fn main() {
         spawn_out_of_process_restore_guard_no_feedback();
 
         let saved_cfg = load_config();
-        let start_hidden = arg_startup_bg || arg_capture_now || saved_cfg.start_minimized_to_tray;
+        let start_hidden = !just_updated
+            && (arg_startup_bg || arg_capture_now || saved_cfg.start_minimized_to_tray);
 
         // Nếu khởi động ẩn vào System Tray: tắt cờ `W32PF_APPSTARTING` của Explorer ngay tức khắc (< 0.3ms)
         // để con trỏ chuột KHÔNG BAO GIỜ xoay vòng xanh 5 giây như bị treo!
@@ -227,14 +240,15 @@ fn main() {
 
         register_overlay_class();
 
-        match HubAppController::create_and_show(start_hidden) {
+        match HubAppController::create_and_show(start_hidden, just_updated) {
             Ok(hub_hwnd) => {
-                // Đẩy toàn bộ tác vụ khởi tạo phụ (AUMID, Autostart Registry, làm nóng kênh Toast) sang luồng nền
-                // sau khi biểu tượng Tray đã lên sóng để thời gian khởi động đạt < 3ms giống ShareX / Snipaste!
+                // Đẩy toàn bộ tác vụ khởi tạo phụ (AUMID, Autostart Registry, làm nóng kênh Toast, dọn `.old`) sang luồng nền
+                // sau khi biểu tượng Tray đã lên sóng để thời gian khởi động đạt < 3ms!
                 let auto_start_flag = saved_cfg.start_with_windows;
                 let _ = thread::Builder::new()
                     .name("wpe-bg-init".to_string())
                     .spawn(move || {
+                        crate::updater::cleanup_old_replaced_binary(None);
                         ensure_aumid_and_protocol_registered();
                         let _ = sync_autostart_registry(auto_start_flag);
                         prewarm_toast_mta_engine();

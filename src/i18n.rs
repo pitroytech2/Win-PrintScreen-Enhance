@@ -536,6 +536,34 @@ impl Tr {
         }
     }
 
+    pub fn sec_smart_border(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Viền Chụp thông minh",
+            UiLang::En => "Smart Select border",
+        }
+    }
+
+    pub fn row_smart_border_color(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Màu viền khung bắt",
+            UiLang::En => "Border color",
+        }
+    }
+
+    pub fn btn_custom_color(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Màu khác...",
+            UiLang::En => "Custom...",
+        }
+    }
+
+    pub fn row_smart_border_glow(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Hiệu ứng phát sáng viền (Glow)",
+            UiLang::En => "Border glow effect",
+        }
+    }
+
     // ── Tab 5: Chung / General ──
     pub fn row_language(self) -> &'static str {
         match self.0 {
@@ -576,6 +604,147 @@ impl Tr {
         match self.0 {
             UiLang::Vi => "Mở tệp",
             UiLang::En => "Open file",
+        }
+    }
+
+    // ── Cập nhật thủ công (Manual Self-Updater) ──
+    pub fn sec_software_update(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Cập nhật phần mềm",
+            UiLang::En => "Software update",
+        }
+    }
+
+    pub fn row_current_version(self, ver: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Phiên bản hiện tại: v{}", ver),
+            UiLang::En => format!("Current version: v{}", ver),
+        }
+    }
+
+    pub fn upd_sub_idle(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Chỉ kiểm tra khi nhấn nút · Tự tải và thay thế tệp hiện tại nếu có bản mới",
+            UiLang::En => "Manual check only · Auto-downloads and replaces current file if newer",
+        }
+    }
+
+    pub fn upd_sub_checking(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đang kiểm tra bản mới trên GitHub...",
+            UiLang::En => "Checking GitHub Releases...",
+        }
+    }
+
+    pub fn upd_sub_uptodate(self, ver: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Bạn đang dùng bản mới nhất ({}).", ver),
+            UiLang::En => format!("You are on the latest version ({}).", ver),
+        }
+    }
+
+    pub fn upd_sub_downloading(self, ver: &str, pct: u8) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đang tải bản cập nhật {}... {}%", ver, pct),
+            UiLang::En => format!("Downloading update {}... {}%", ver, pct),
+        }
+    }
+
+    pub fn upd_sub_restarting(self, ver: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đang thay thế tệp và khởi động lại bản {}...", ver),
+            UiLang::En => format!("Replacing executable and restarting {}...", ver),
+        }
+    }
+
+    pub fn btn_check_update(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Kiểm tra cập nhật",
+            UiLang::En => "Check for updates",
+        }
+    }
+
+    pub fn btn_checking_update(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đang kiểm tra...",
+            UiLang::En => "Checking...",
+        }
+    }
+
+    pub fn btn_downloading_pct(self, pct: u8) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đang tải {}%", pct),
+            UiLang::En => format!("Downloading {}%", pct),
+        }
+    }
+
+    pub fn status_post_updated(self, ver: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đã cập nhật thành công lên v{}.", ver),
+            UiLang::En => format!("Updated successfully to v{}.", ver),
+        }
+    }
+
+    pub fn upd_err_network(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Không kết nối được GitHub. Hãy kiểm tra mạng.",
+            UiLang::En => "Cannot reach GitHub. Check your internet connection.",
+        }
+    }
+
+    pub fn upd_err_no_public_release(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Chưa có bản phát hành công khai trên GitHub.",
+            UiLang::En => "No public release available on GitHub yet.",
+        }
+    }
+
+    pub fn upd_err_http(self, code: u32) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Máy chủ GitHub trả về mã HTTP {}.", code),
+            UiLang::En => format!("GitHub returned HTTP status {}.", code),
+        }
+    }
+
+    pub fn upd_err_invalid_response(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Dữ liệu phản hồi từ GitHub không hợp lệ.",
+            UiLang::En => "Invalid release metadata from GitHub.",
+        }
+    }
+
+    pub fn upd_err_asset_missing(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Không tìm thấy tệp .exe trong bản phát hành mới.",
+            UiLang::En => "No .exe asset found in the latest release.",
+        }
+    }
+
+    pub fn upd_err_download_failed(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Tải tệp cập nhật thất bại.",
+            UiLang::En => "Failed to download update binary.",
+        }
+    }
+
+    pub fn upd_err_corrupt_binary(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Tệp tải về không hợp lệ (đã hủy thay thế an toàn).",
+            UiLang::En => "Downloaded file is invalid (aborted safely).",
+        }
+    }
+
+    pub fn upd_err_checksum_mismatch(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Sai mã kiểm tra SHA-256 (đã hủy thay thế an toàn).",
+            UiLang::En => "SHA-256 checksum mismatch (aborted safely).",
+        }
+    }
+
+    pub fn upd_err_write_denied(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Không có quyền ghi tại thư mục chứa tệp .exe hiện tại.",
+            UiLang::En => "No write permission in the current .exe folder.",
         }
     }
 

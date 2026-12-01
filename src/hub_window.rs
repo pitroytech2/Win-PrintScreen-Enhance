@@ -55,7 +55,7 @@ use crate::config::{
     config_file_path, load_config, persist_bar_positions_only, save_config, AppConfig,
     AppThemeMode, CaptureHotkeySlot, HotkeyBinding, HubTab, PostCaptureTheme, SaveNameFormat,
     SnipMode, TopBarStyle, WindowCornerBg, CONFIG_REGISTRY_SUBKEY, HK_MOD_ALT, HK_MOD_CTRL,
-    HK_MOD_SHIFT,
+    HK_MOD_SHIFT, SMART_BORDER_PRESETS,
 };
 use crate::fluent_gfx::{
     draw_h_line, draw_soft_shadow, draw_v_divider, fill_round_rect_aa, make_fluent_icon_font,
@@ -65,7 +65,32 @@ use crate::hotkey_hook::{HotkeyManager, WM_APP_SHOW_HUB, WM_APP_TRIGGER_CAPTURE}
 use crate::i18n::{AppLang, Tr, UiLang};
 use crate::snipping_bridge::detect_snipping_tool_installed;
 use crate::ui_gates::{compute_hub_ui_gates, ControlGate, HubRuntimeState, HubUiGates};
+use crate::updater::{
+    apply_staged_update_and_spawn_new, current_version_str, start_manual_check_and_download,
+    UpdateEventPayload, UpdateStatus, WM_APP_UPDATE_STATE,
+};
 use crate::win_integration::{promote_tray_icon_visibility, sync_autostart_registry};
+
+#[repr(C)]
+struct Win32ChooseColorW {
+    l_struct_size: u32,
+    hwnd_owner: HWND,
+    h_instance: HWND,
+    rgb_result: u32,
+    lp_cust_colors: *mut [u32; 16],
+    flags: u32,
+    l_cust_data: isize,
+    lpfn_hook: usize,
+    lp_template_name: PCWSTR,
+}
+
+const CC_RGBINIT: u32 = 0x0000_0001;
+const CC_FULLOPEN: u32 = 0x0000_0002;
+
+#[link(name = "comdlg32")]
+extern "system" {
+    fn ChooseColorW(lpcc: *mut Win32ChooseColorW) -> i32;
+}
 
 pub const HUB_WINDOW_CLASS: &str = "PitroySmartSnipHubWnd";
 const WM_APP_TRAY_ICON: u32 = 0x8020;
@@ -127,6 +152,9 @@ enum HubControlId {
     SegTheme(PostCaptureTheme),
     SegPosResetEach,
     SegPosRememberLast,
+    SwatchSmartColor(u32),
+    BtnPickCustomSmartColor,
+    TglSmartBorderGlow,
     // Tab 5: Chung / General
     ComboLanguage,
     TglStartWithWindows,
@@ -134,6 +162,7 @@ enum HubControlId {
     TglCloseToTray,
     BtnOpenConfigJson,
     BtnOpenConfigRegistry,
+    BtnCheckUpdate,
     // Footer
     BtnResetDefaults,
 }
@@ -145,6 +174,7 @@ enum ControlVisualKind {
     SegmentChoiceItem,
     DropdownComboBtn { icon: &'static str },
     ThemeCardChoice(PostCaptureTheme),
+    ColorSwatchItem { rgb: u32 },
     InlineToggleSwitch,
     InlineOutlineBtn,
     FooterStandardBtn,
@@ -206,6 +236,8 @@ pub struct HubAppController {
     tracking_mouse: bool,
     last_tray_click_ms: u64,
     taskbar_created_msg: u32,
+    update_status: UpdateStatus,
+    custom_color_palette: [u32; 16],
 }
 
 unsafe fn create_fluent_app_icon() -> HICON {
@@ -317,7 +349,7 @@ unsafe fn load_embedded_fluent_icons(
 }
 
 impl HubAppController {
-    pub fn create_and_show(start_hidden: bool) -> Result<HWND, String> {
+    pub fn create_and_show(start_hidden: bool, just_updated: bool) -> Result<HWND, String> {
         unsafe {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
             let (app_hicon, app_hicon_big) = load_embedded_fluent_icons(hinst);
@@ -340,6 +372,17 @@ impl HubAppController {
             let _ = RegisterClassExW(&wc);
 
             let saved_cfg = load_config();
+            let init_lang = saved_cfg.ui_lang();
+            let init_status = if just_updated {
+                Tr(init_lang).status_post_updated(current_version_str())
+            } else {
+                String::new()
+            };
+            let init_tab = if just_updated {
+                HubTab::General
+            } else {
+                HubTab::Hotkeys
+            };
             let snip_avail = detect_snipping_tool_installed();
             let runtime = HubRuntimeState {
                 saved_config: saved_cfg.clone(),
@@ -348,6 +391,7 @@ impl HubAppController {
                 handoff_busy: false,
                 recording_slot: None,
                 folder_dialog_open: false,
+                update_busy: false,
                 snipping_tool_available: snip_avail,
             };
             let gates = compute_hub_ui_gates(&runtime);
@@ -362,12 +406,12 @@ impl HubAppController {
                 app_hicon_big,
                 theme,
                 compact_mode: false,
-                active_tab: HubTab::Hotkeys,
+                active_tab: init_tab,
                 runtime,
                 gates,
                 hotkey_mgr: None,
                 active_overlay_hwnd: None,
-                status_line_vi: String::new(),
+                status_line_vi: init_status,
                 sidebar_width: 210,
                 sheet_rect: RECT::default(),
                 sheet2_title: String::new(),
@@ -389,6 +433,14 @@ impl HubAppController {
                 tracking_mouse: false,
                 last_tray_click_ms: 0,
                 taskbar_created_msg,
+                update_status: if just_updated {
+                    UpdateStatus::UpToDate {
+                        version: format!("v{}", current_version_str()),
+                    }
+                } else {
+                    UpdateStatus::Idle
+                },
+                custom_color_palette: [0x00FF_FFFF; 16],
             });
 
             let raw_ptr = Box::into_raw(controller);
@@ -470,7 +522,7 @@ impl HubAppController {
         } else {
             820.0
         };
-        let want_logical_h = if self.compact_mode { 512.0 } else { 564.0 };
+        let want_logical_h = if self.compact_mode { 536.0 } else { 576.0 };
 
         let client_w = (want_logical_w * scale).round() as i32;
         let client_h = (want_logical_h * scale).round() as i32;
@@ -1315,6 +1367,110 @@ impl HubAppController {
                     right: pane_right,
                     bottom: ry,
                 };
+
+                // Nhóm 2: Viền Chụp thông minh (Màu viền khung bắt + Hiệu ứng phát sáng viền Glow)
+                let sec2_label_top = ry + self.sc(if compact { 10 } else { 14 });
+                let sec2_label_bot = sec2_label_top + self.sc(22);
+                self.sheet2_title = t.sec_smart_border().to_string();
+                self.sheet2_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec2_label_top,
+                    right: pane_right,
+                    bottom: sec2_label_bot,
+                };
+
+                let s2_top = sec2_label_bot + self.sc(5);
+                let mut r2y = s2_top;
+
+                let cur_rgb = cfg.smart_border_rgb & 0x00FF_FFFF;
+                let row_col = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + path_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_col,
+                    icon: "\u{EF3C}",
+                    title: t.row_smart_border_color().to_string(),
+                    value_subtext: format!("#{:06X}", cur_rgb),
+                    right_reserve_px: 312,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+
+                let custom_w = self.sc(92);
+                let custom_h = self.sc(28);
+                let custom_y = (row_col.top + row_col.bottom - custom_h) / 2;
+                let custom_rc = RECT {
+                    left: row_col.right - self.sc(16) - custom_w,
+                    top: custom_y,
+                    right: row_col.right - self.sc(16),
+                    bottom: custom_y + custom_h,
+                };
+                let is_custom_active = !SMART_BORDER_PRESETS.contains(&cur_rgb);
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnPickCustomSmartColor,
+                    hit_rect: custom_rc,
+                    gate: g.btn_smart_custom_color,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: is_custom_active,
+                    label: t.btn_custom_color().to_string(),
+                });
+
+                let sw_sz = self.sc(24);
+                let sw_gap = self.sc(7);
+                let total_sw_w = sw_sz * (SMART_BORDER_PRESETS.len() as i32)
+                    + sw_gap * ((SMART_BORDER_PRESETS.len() as i32) - 1);
+                let mut sw_x = custom_rc.left - self.sc(10) - total_sw_w;
+                let sw_y = (row_col.top + row_col.bottom - sw_sz) / 2;
+                for (i, preset_rgb) in SMART_BORDER_PRESETS.iter().copied().enumerate() {
+                    self.controls.push(HubHitControl {
+                        id: HubControlId::SwatchSmartColor(preset_rgb),
+                        hit_rect: RECT {
+                            left: sw_x,
+                            top: sw_y,
+                            right: sw_x + sw_sz,
+                            bottom: sw_y + sw_sz,
+                        },
+                        gate: g.swatch_smart_colors[i].clone(),
+                        visual: ControlVisualKind::ColorSwatchItem { rgb: preset_rgb },
+                        selected_or_checked: cur_rgb == preset_rgb,
+                        label: format!("#{:06X}", preset_rgb),
+                    });
+                    sw_x += sw_sz + sw_gap;
+                }
+                r2y += path_row_h;
+
+                let row_glow = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + single_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_glow,
+                    icon: "\u{E706}",
+                    title: t.row_smart_border_glow().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglSmartBorderGlow,
+                    row_glow,
+                    g.tgl_smart_border_glow,
+                    cfg.smart_border_glow,
+                );
+                r2y += single_row_h;
+
+                self.sheet2_rect = RECT {
+                    left: pane_left,
+                    top: s2_top,
+                    right: pane_right,
+                    bottom: r2y,
+                };
             }
 
             HubTab::General => {
@@ -1477,6 +1633,85 @@ impl HubAppController {
                     top: sheet_top,
                     right: pane_right,
                     bottom: ry,
+                };
+
+                // Nhóm 2: Cập nhật phần mềm thủ công & tự thay thế tệp hiện tại
+                let sec2_label_top = ry + self.sc(if compact { 10 } else { 14 });
+                let sec2_label_bot = sec2_label_top + self.sc(22);
+                self.sheet2_title = t.sec_software_update().to_string();
+                self.sheet2_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec2_label_top,
+                    right: pane_right,
+                    bottom: sec2_label_bot,
+                };
+
+                let s2_top = sec2_label_bot + self.sc(5);
+                let row_upd = RECT {
+                    left: pane_left,
+                    top: s2_top,
+                    right: pane_right,
+                    bottom: s2_top + path_row_h,
+                };
+
+                let (upd_sub, upd_btn_lbl) = match &self.update_status {
+                    UpdateStatus::Idle => (
+                        t.upd_sub_idle().to_string(),
+                        t.btn_check_update().to_string(),
+                    ),
+                    UpdateStatus::Checking => (
+                        t.upd_sub_checking().to_string(),
+                        t.btn_checking_update().to_string(),
+                    ),
+                    UpdateStatus::UpToDate { version } => (
+                        t.upd_sub_uptodate(version),
+                        t.btn_check_update().to_string(),
+                    ),
+                    UpdateStatus::Downloading { version, percent } => (
+                        t.upd_sub_downloading(version, *percent),
+                        t.btn_downloading_pct(*percent),
+                    ),
+                    UpdateStatus::ReadyToRestart { version, .. } => (
+                        t.upd_sub_restarting(version),
+                        t.btn_checking_update().to_string(),
+                    ),
+                    UpdateStatus::Error { message } => {
+                        (message.clone(), t.btn_check_update().to_string())
+                    }
+                };
+
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_upd,
+                    icon: "\u{E895}",
+                    title: t.row_current_version(current_version_str()),
+                    value_subtext: upd_sub,
+                    right_reserve_px: 178,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+
+                let upd_w = self.sc(154);
+                let upd_h = self.sc(30);
+                let upd_y = (row_upd.top + row_upd.bottom - upd_h) / 2;
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnCheckUpdate,
+                    hit_rect: RECT {
+                        left: row_upd.right - self.sc(16) - upd_w,
+                        top: upd_y,
+                        right: row_upd.right - self.sc(16),
+                        bottom: upd_y + upd_h,
+                    },
+                    gate: g.btn_check_update,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: upd_btn_lbl,
+                });
+
+                self.sheet2_rect = RECT {
+                    left: pane_left,
+                    top: s2_top,
+                    right: pane_right,
+                    bottom: row_upd.bottom,
                 };
             }
         }
@@ -2081,6 +2316,27 @@ impl HubAppController {
                 self.runtime.draft_config.remember_bar_positions = true;
                 self.commit_live_config_change();
             }
+            HubControlId::SwatchSmartColor(rgb) => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.smart_border_rgb = rgb & 0x00FF_FFFF;
+                self.commit_live_config_change();
+            }
+            HubControlId::BtnPickCustomSmartColor => {
+                self.open_dropdown = None;
+                self.pick_custom_smart_border_color();
+            }
+            HubControlId::TglSmartBorderGlow => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.smart_border_glow =
+                    !self.runtime.draft_config.smart_border_glow;
+                self.commit_live_config_change();
+            }
+            HubControlId::BtnCheckUpdate => {
+                self.open_dropdown = None;
+                self.runtime.update_busy = true;
+                self.sync_hub_action_availability();
+                start_manual_check_and_download(self.hwnd, self.current_ui_lang());
+            }
             HubControlId::TglStartWithWindows => {
                 self.runtime.draft_config.start_with_windows =
                     !self.runtime.draft_config.start_with_windows;
@@ -2143,6 +2399,77 @@ impl HubAppController {
 
         self.runtime.folder_dialog_open = false;
         self.commit_live_config_change();
+    }
+
+    fn pick_custom_smart_border_color(&mut self) {
+        self.runtime.folder_dialog_open = true;
+        self.sync_hub_action_availability();
+
+        let cur = self.runtime.draft_config.smart_border_rgb & 0x00FF_FFFF;
+        let r = (cur >> 16) & 0xFF;
+        let g = (cur >> 8) & 0xFF;
+        let b = cur & 0xFF;
+        let init_colorref = (b << 16) | (g << 8) | r;
+
+        let mut cc = Win32ChooseColorW {
+            l_struct_size: size_of::<Win32ChooseColorW>() as u32,
+            hwnd_owner: self.hwnd,
+            h_instance: HWND::default(),
+            rgb_result: init_colorref,
+            lp_cust_colors: &mut self.custom_color_palette,
+            flags: CC_RGBINIT | CC_FULLOPEN,
+            l_cust_data: 0,
+            lpfn_hook: 0,
+            lp_template_name: PCWSTR::null(),
+        };
+
+        let chosen_ok = unsafe { ChooseColorW(&mut cc) != 0 };
+        self.runtime.folder_dialog_open = false;
+
+        if chosen_ok {
+            let cr = cc.rgb_result & 0xFF;
+            let cg = (cc.rgb_result >> 8) & 0xFF;
+            let cb = (cc.rgb_result >> 16) & 0xFF;
+            self.runtime.draft_config.smart_border_rgb = (cr << 16) | (cg << 8) | cb;
+            self.commit_live_config_change();
+        } else {
+            self.sync_hub_action_availability();
+        }
+    }
+
+    fn on_update_event(&mut self, status: UpdateStatus) {
+        match status {
+            UpdateStatus::Checking | UpdateStatus::Downloading { .. } => {
+                self.runtime.update_busy = true;
+                self.update_status = status;
+                self.sync_hub_action_availability();
+            }
+            UpdateStatus::UpToDate { .. } | UpdateStatus::Error { .. } | UpdateStatus::Idle => {
+                self.runtime.update_busy = false;
+                self.update_status = status;
+                self.sync_hub_action_availability();
+            }
+            UpdateStatus::ReadyToRestart {
+                version,
+                new_exe_ready,
+            } => {
+                self.update_status = UpdateStatus::ReadyToRestart {
+                    version: version.clone(),
+                    new_exe_ready: new_exe_ready.clone(),
+                };
+                self.sync_hub_action_availability();
+                match apply_staged_update_and_spawn_new(&new_exe_ready) {
+                    Ok(()) => {
+                        self.quit_entire_app();
+                    }
+                    Err(err_msg) => {
+                        self.runtime.update_busy = false;
+                        self.update_status = UpdateStatus::Error { message: err_msg };
+                        self.sync_hub_action_availability();
+                    }
+                }
+            }
+        }
     }
 
     fn handle_hotkey_recording_keydown(&mut self, vk: u32) {
@@ -2423,7 +2750,7 @@ impl HubAppController {
         SetTextColor(hdc, th.text_secondary.to_colorref());
         draw_text(
             hdc,
-            "Enhance · v0.8.0",
+            concat!("Enhance · v", env!("CARGO_PKG_VERSION")),
             RECT {
                 left: self.sc(45),
                 top: self.sc(31),
@@ -2992,6 +3319,67 @@ impl HubAppController {
                     }
                 }
             }
+            ControlVisualKind::ColorSwatchItem { rgb } => {
+                let cr = ((rgb >> 16) & 0xFF) as u8;
+                let cg = ((rgb >> 8) & 0xFF) as u8;
+                let cb = (rgb & 0xFF) as u8;
+                let sw_col = Rgba::rgb(cr, cg, cb);
+                if ctrl.selected_or_checked {
+                    let ring_rc = RECT {
+                        left: r.left - self.sc(2),
+                        top: r.top - self.sc(2),
+                        right: r.right + self.sc(2),
+                        bottom: r.bottom + self.sc(2),
+                    };
+                    let ring_rad = ((ring_rc.bottom - ring_rc.top) as f32) * 0.5;
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        ring_rc,
+                        ring_rad,
+                        Rgba(0, 0, 0, 0),
+                        Some((1.8 * scale, th.text_primary)),
+                    );
+                } else if hovered {
+                    let ring_rc = RECT {
+                        left: r.left - self.sc(1),
+                        top: r.top - self.sc(1),
+                        right: r.right + self.sc(1),
+                        bottom: r.bottom + self.sc(1),
+                    };
+                    let ring_rad = ((ring_rc.bottom - ring_rc.top) as f32) * 0.5;
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        ring_rc,
+                        ring_rad,
+                        Rgba(0, 0, 0, 0),
+                        Some((1.2 * scale, th.text_secondary)),
+                    );
+                }
+                let inset = if ctrl.selected_or_checked {
+                    RECT {
+                        left: r.left + self.sc(1),
+                        top: r.top + self.sc(1),
+                        right: r.right - self.sc(1),
+                        bottom: r.bottom - self.sc(1),
+                    }
+                } else {
+                    r
+                };
+                let inset_rad = ((inset.bottom - inset.top) as f32) * 0.5;
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    inset,
+                    inset_rad,
+                    sw_col,
+                    Some((1.0, Rgba::rgba(0, 0, 0, 38))),
+                );
+            }
             ControlVisualKind::InlineToggleSwitch => {
                 let sw_w = self.sc(40);
                 let sw_h = self.sc(20);
@@ -3218,7 +3606,7 @@ impl HubAppController {
                     DT_CENTER | DT_END_ELLIPSIS,
                 );
             }
-            ControlVisualKind::InlineToggleSwitch => {}
+            ControlVisualKind::ColorSwatchItem { .. } | ControlVisualKind::InlineToggleSwitch => {}
             ControlVisualKind::InlineOutlineBtn | ControlVisualKind::FooterStandardBtn => {
                 SelectObject(hdc, f_body);
                 let unassigned = Tr(self.current_ui_lang()).hk_unassigned();
@@ -3469,6 +3857,13 @@ unsafe extern "system" fn hub_wnd_proc(
                 None
             };
             app.on_overlay_finished(report);
+            LRESULT(0)
+        }
+        WM_APP_UPDATE_STATE => {
+            if lparam.0 != 0 {
+                let payload = *Box::from_raw(lparam.0 as *mut UpdateEventPayload);
+                app.on_update_event(payload.status);
+            }
             LRESULT(0)
         }
         WM_APP_TRAY_ICON => {
