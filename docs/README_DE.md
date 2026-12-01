@@ -74,6 +74,37 @@ Die größte Stärke ist der Modus **Intelligente Auswahl**. Nach dem Drücken v
 - Automatische Anpassung an das helle und dunkle Windows-Design.
 - Ressourcenschonend im System-Tray (`~8 - 14 MB` RAM) und automatische Wiederherstellung aller Windows-Standardtasten beim Beenden.
 
+## Programmoberfläche
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>Aufnahme: Intelligente Auswahl, Ecken & Schatten</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>Nach der Aufnahme: Benachrichtigungen & Dateinamen</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>Tastenkürzel: Systemtasten & 6 Modus-Kürzel</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>Darstellung: Hell / Dunkel & 4 Werkzeugleisten</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>Allgemein: Sprache, System-Tray & Speicherort</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## Download & Kompilierung
 
 Laden Sie [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) unter [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) herunter und starten Sie die Datei direkt.

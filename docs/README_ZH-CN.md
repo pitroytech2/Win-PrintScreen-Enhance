@@ -74,6 +74,37 @@
 - 自动跟随 Windows 浅色 / 深色主题。
 - 安静常驻系统托盘（内存占用仅 `~8 - 14 MB`），启动不转圈，退出时自动将所有系统快捷键归还给 Windows。
 
+## 界面截图
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>捕获设置：智能选区、圆角处理与窗口阴影</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>捕获后：系统通知、文件命名格式与保存目录</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>快捷键：系统热键与 6 项独立快捷键</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>外观：浅色/深色同步与 4 套工具栏样式</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>常规：界面语言、系统托盘与配置存储</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## 下载与源码编译
 
 前往 [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) 下载 [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) 直接运行即可。

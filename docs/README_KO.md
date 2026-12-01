@@ -74,6 +74,37 @@ Windows 기본 화면 캡처 도구가 매번 캡처 방식을 먼저 고르게 
 - Windows 라이트 / 다크 모드 자동 동기화.
 - 시스템 트레이에서 가볍게 동작(`~8 - 14 MB` RAM)하며, 종료 시 모든 기본 단축키를 Windows에 자동으로 반환합니다.
 
+## 인터페이스 미리보기
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>캡처 설정: 스마트 선택, 둥근 모서리 및 창 그림자</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>캡처 후: 알림, 파일 이름 형식 및 저장 폴더</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>단축키: 시스템 키 및 모드별 개별 단축키</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>모양: 라이트 / 다크 동기화 및 4가지 툴바</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>일반: 표시 언어, 시스템 트레이 및 설정 저장소</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## 다운로드 및 빌드
 
 [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest)에서 [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe)를 내려받아 바로 실행하세요.

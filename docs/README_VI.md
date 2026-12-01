@@ -36,9 +36,9 @@
   <br />
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="../assets/hero-light.png" />
-    <img src="../assets/hero-dark.png" width="100%" alt="Giao diện Win PrintScreen Enhance" />
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-vi-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../assets/hero-vi-light.png" />
+    <img src="../assets/hero-vi-dark.png" width="100%" alt="Giao diện Win PrintScreen Enhance" />
   </picture>
 </div>
 
@@ -79,33 +79,28 @@ Mạnh nhất ở phần mềm này là chế độ **Chụp thông minh**. Khi 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="../image/WSE%20(1).png" width="360" alt="Menu chế độ chụp" /><br />
-      <img src="../image/WSE%20(2).png" width="360" alt="Thanh công cụ chụp" /><br />
-      <sub><b>Thanh công cụ chụp & Menu chế độ</b></sub>
+      <img src="../image/wpe-vn-2.png" alt="Tab Khi chụp" /><br />
+      <sub><b>Khi chụp: Chụp thông minh, Khử góc bo tròn & Đổ bóng cửa sổ</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="../image/WSE%20(7).png" alt="Tab Phím tắt" /><br />
-      <sub><b>Đặt phím tắt riêng cho từng kiểu chụp</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="../image/WSE%20(3).png" alt="Tab Khi chụp" /><br />
-      <sub><b>Tùy chọn chế độ mặc định & thao tác sau chọn vùng</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="../image/WSE%20(5).png" alt="Tab Giao diện" /><br />
-      <sub><b>4 kiểu thanh tinh chỉnh & chế độ màu Sáng / Tối</b></sub>
+      <img src="../image/wpe-vn-3.png" alt="Tab Sau khi chụp" /><br />
+      <sub><b>Sau khi chụp: Thông báo, Định dạng tên tệp & Thư mục lưu</b></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="../image/WSE%20(4).png" alt="Tab Sau khi chụp" /><br />
-      <sub><b>Thông báo Windows, tự lưu PNG & thư mục lưu</b></sub>
+      <img src="../image/wpe-vn-1.png" alt="Tab Phím tắt" /><br />
+      <sub><b>Phím tắt: Phím hệ thống & 6 phím tắt riêng từng chế độ</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="../image/WSE%20(6).png" alt="Tab Chung" /><br />
-      <sub><b>Ngôn ngữ, khay hệ thống & nơi lưu cấu hình</b></sub>
+      <img src="../image/wpe-vn-4.png" alt="Tab Giao diện" /><br />
+      <sub><b>Giao diện: Chế độ Sáng / Tối & 4 kiểu thanh tinh chỉnh</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-vn-5.png" width="52%" alt="Tab Chung" /><br />
+      <sub><b>Chung: Ngôn ngữ, Khay hệ thống & Nơi lưu cấu hình</b></sub>
     </td>
   </tr>
 </table>

@@ -74,6 +74,37 @@ Windows 標準の画面キャプチャの使い勝手の悪さと重さに毎日
 - Windows のライト / ダークモードに自動連動。
 - システムトレイに常駐（メモリ約 `8 - 14 MB`）し、終了時にはすべての標準ショートカットキーを Windows に自動で戻します。
 
+## スクリーンショット
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>キャプチャ：スマート選択・角丸透過・ウィンドウの影</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>撮影後：通知・ファイル名形式・保存先フォルダー</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>ショートカット：システムキーとモード別設定</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>外観：ライト / ダーク連動と 4 種類のツールバー</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>全般：表示言語・システムトレイ・設定の保存先</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## ダウンロードとビルド
 
 [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) から [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) をダウンロードしてそのまま実行してください。

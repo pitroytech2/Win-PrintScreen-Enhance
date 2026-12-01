@@ -1,6 +1,7 @@
 # Rust & Build artifacts
 /target/
 /dist/
+/image update/
 *.exe
 *.pdb
 *.ilk

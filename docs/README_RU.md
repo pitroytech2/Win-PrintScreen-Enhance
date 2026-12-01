@@ -74,6 +74,37 @@
 - Автоматическая синхронизация со светлой и тёмной темой Windows.
 - Тихая работа в системном трее (`~8 - 14 МБ` ОЗУ) и автоматический возврат всех стандартных клавиш системе при выходе из программы.
 
+## Скриншоты интерфейса
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>Захват: Умное выделение, скруглённые углы и тень</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>После захвата: Уведомления и форматы имени файла</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>Горячие клавиши: Системные и 6 отдельных клавиш</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>Оформление: Светлая / Тёмная тема и 4 панели</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>Общие: Язык интерфейса, системный трей и настройки</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## Скачивание и сборка
 
 Скачайте [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) на странице [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) и запустите напрямую.

@@ -74,6 +74,37 @@
 - 自動跟隨 Windows 淺色 / 深色模式。
 - 常駐系統匣（記憶體僅 `~8 - 14 MB`），啟動不轉圈，關閉程式時自動將所有快捷鍵歸還給 Windows。
 
+## 實際介面
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>擷取設定：智慧選取、圓角去背與視窗陰影</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>擷取後：系統通知、檔名格式與儲存資料夾</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>快捷鍵：系統按鍵與 6 組獨立快捷鍵</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>外觀：淺色/深色同步與 4 種工具列樣式</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>一般：顯示語言、系統匣與設定檔儲存位置</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## 下載與編譯
 
 前往 [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) 下載 [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) 直接執行即可。

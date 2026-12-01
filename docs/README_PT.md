@@ -74,6 +74,37 @@ O recurso mais forte é a **Seleção Inteligente**. Ao pressionar `PrintScreen`
 - Sincronização automática com o tema Claro / Escuro do Windows.
 - Execução leve na bandeja do sistema (`~8 - 14 MB` de RAM) e devolução automática de todas as teclas padrão ao Windows ao fechar o programa.
 
+## Capturas da interface
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>Captura: Seleção Inteligente, cantos e sombra</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>Após capturar: Notificações e formatos de arquivo</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>Atalhos: Teclas do sistema e 6 atalhos por modo</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>Aparência: Tema Claro / Escuro e 4 barras</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>Geral: Idioma, bandeja do sistema e armazenamento</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## Download e compilação
 
 Baixe [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) em [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) e execute diretamente.

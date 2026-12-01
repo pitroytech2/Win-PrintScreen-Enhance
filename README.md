@@ -87,33 +87,28 @@ The strongest feature in this tool is **Smart Select**. When you press `PrintScr
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="image/WSE%20(1).png" width="360" alt="Capture mode menu" /><br />
-      <img src="image/WSE%20(2).png" width="360" alt="Top capture bar" /><br />
-      <sub><b>Top capture bar & Mode menu</b></sub>
+      <img src="image/wpe-eng-2.png" alt="Capture settings" /><br />
+      <sub><b>Capture: Smart Select, Rounded Corners & Drop Shadow</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="image/WSE%20(7).png" alt="Shortcuts tab" /><br />
-      <sub><b>Per-mode custom keyboard shortcuts</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="image/WSE%20(3).png" alt="Capture tab" /><br />
-      <sub><b>Default capture mode & post-selection workflow</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="image/WSE%20(5).png" alt="Appearance tab" /><br />
-      <sub><b>4 toolbar styles & Light / Dark theme sync</b></sub>
+      <img src="image/wpe-eng-3.png" alt="After capture settings" /><br />
+      <sub><b>After Capture: Notifications, Filename Formats & Save Folder</b></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="image/WSE%20(4).png" alt="After capture tab" /><br />
-      <sub><b>Notifications, auto-save PNG & folder settings</b></sub>
+      <img src="image/wpe-eng-1.png" alt="Shortcuts settings" /><br />
+      <sub><b>Shortcuts: System Keys & 6 Per-Mode Custom Hotkeys</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="image/WSE%20(6).png" alt="General tab" /><br />
-      <sub><b>Display language, system tray & config storage</b></sub>
+      <img src="image/wpe-eng-4.png" alt="Appearance settings" /><br />
+      <sub><b>Appearance: Light / Dark Sync & 4 Toolbar Styles</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="image/wpe-eng-5.png" width="52%" alt="General settings" /><br />
+      <sub><b>General: Display Language, System Tray & Configuration Storage</b></sub>
     </td>
   </tr>
 </table>

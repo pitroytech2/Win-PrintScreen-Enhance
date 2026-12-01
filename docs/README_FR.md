@@ -74,6 +74,37 @@ Le point fort du logiciel est la **Sélection Intelligente**. Dès que vous appu
 - Synchronisation automatique avec le thème Clair / Sombre de Windows.
 - Exécution discrète dans la barre d'état système (`~8 - 14 Mo` de RAM) et restitution automatique de tous les raccourcis Windows à la fermeture.
 
+## Aperçu de l'interface
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-2.png" alt="Capture" /><br />
+      <sub><b>Capture : Sélection Intelligente, coins arrondis et ombre</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-3.png" alt="After capture" /><br />
+      <sub><b>Après capture : Notifications et formats de nommage</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-1.png" alt="Shortcuts" /><br />
+      <sub><b>Raccourcis : Touches système et 6 raccourcis dédiés</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="../image/wpe-eng-4.png" alt="Appearance" /><br />
+      <sub><b>Apparence : Thème Clair / Sombre et 4 barres d'outils</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="../image/wpe-eng-5.png" width="52%" alt="General" /><br />
+      <sub><b>Général : Langue, barre d'état système et stockage</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## Téléchargement et compilation
 
 Téléchargez [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) depuis la page [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) et lancez-le directement.
