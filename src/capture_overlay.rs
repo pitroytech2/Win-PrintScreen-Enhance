@@ -3006,7 +3006,8 @@ impl OverlaySession {
                     (cr, cg, cb)
                 };
                 let snap_col = Rgba::rgb(sr, sg, sb);
-                let show_glow = self.config.smart_border_glow;
+                let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
+                let show_glow = self.config.smart_border_glow && glow_k > 0.005;
                 let use_dashed = self.config.smart_border_style == SmartBorderStyle::Dashed;
                 {
                     let buf = self.back_dib.as_mut_slice();
@@ -3021,24 +3022,24 @@ impl OverlaySession {
                         }
                     };
                     if show_glow {
-                        let glow_spread = if hover_is_sub_screen || self.active_mode == SnipMode::Window {
+                        let base_spread = if hover_is_sub_screen || self.active_mode == SnipMode::Window {
                             21.0 * s
                         } else {
                             16.0 * s
                         };
-                        let glow_alpha = if hover_is_sub_screen || self.active_mode == SnipMode::Window {
-                            168
+                        let base_alpha = if hover_is_sub_screen || self.active_mode == SnipMode::Window {
+                            168.0
                         } else {
-                            132
+                            132.0
                         };
                         draw_colored_outer_glow(
                             buf,
                             self.vw,
                             self.vh,
                             border_rc,
-                            glow_spread,
+                            base_spread * glow_k,
                             (sr, sg, sb),
-                            glow_alpha,
+                            (base_alpha * glow_k.sqrt()).round().clamp(0.0, 255.0) as u8,
                         );
                     }
                     if use_dashed {
@@ -3128,7 +3129,8 @@ impl OverlaySession {
             let cr = ((cfg_rgb >> 16) & 0xFF) as u8;
             let cg = ((cfg_rgb >> 8) & 0xFF) as u8;
             let cb = (cfg_rgb & 0xFF) as u8;
-            if is_adjusting && self.config.smart_border_glow {
+            let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
+            if is_adjusting && self.config.smart_border_glow && glow_k > 0.005 {
                 if let Some(r) = spotlight_rect {
                     let pulse = 0.5 + 0.5 * self.glow_phase.sin();
                     let buf = self.back_dib.as_mut_slice();
@@ -3137,9 +3139,9 @@ impl OverlaySession {
                         self.vw,
                         self.vh,
                         r,
-                        (20.0 + 10.0 * pulse) * self.post_bar_scale,
+                        (20.0 + 10.0 * pulse) * glow_k * self.post_bar_scale,
                         (cr, cg, cb),
-                        (115.0 + 65.0 * pulse) as u8,
+                        ((115.0 + 65.0 * pulse) * glow_k.sqrt()).round() as u8,
                     );
                 }
             }
@@ -3242,11 +3244,12 @@ impl OverlaySession {
         let vw = self.vw;
         let vh = self.vh;
         let pulse = 0.5 + 0.5 * self.glow_phase.sin(); // 0.0 -> 1.0 nhịp thở êm
-        let tight_spread = (17.0 + 9.0 * pulse) * s;
-        let subtle_alpha = (112.0 + 66.0 * pulse).round() as u8;
+        let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
+        let tight_spread = (17.0 + 9.0 * pulse) * glow_k * s;
+        let subtle_alpha = ((112.0 + 66.0 * pulse) * glow_k.sqrt()).round() as u8;
         let buf = self.back_dib.as_mut_slice();
 
-        let show_glow = self.config.smart_border_glow;
+        let show_glow = self.config.smart_border_glow && glow_k > 0.005;
         let use_dashed = self.config.smart_border_style == SmartBorderStyle::Dashed;
         let cfg_rgb = self.config.smart_border_rgb & 0x00FF_FFFF;
         let cr = ((cfg_rgb >> 16) & 0xFF) as u8;

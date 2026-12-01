@@ -25,8 +25,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE,
-    VK_ESCAPE, VK_MENU, VK_SHIFT,
+    GetAsyncKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    VK_BACK, VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, Shell_NotifyIconW,
@@ -156,6 +156,7 @@ enum HubControlId {
     SegSmartBorderSolid,
     SegSmartBorderDashed,
     TglSmartBorderGlow,
+    SliderSmartGlowSize,
     // Tab 5: Chung / General & Tab 6: Giới thiệu / About
     ComboLanguage,
     TglStartWithWindows,
@@ -179,6 +180,8 @@ enum ControlVisualKind {
     DropdownComboBtn { icon: &'static str },
     ThemeCardChoice(PostCaptureTheme),
     ColorSwatchItem { rgb: u32 },
+    FluentSlider { value_pct: u8 },
+    InlineHyperlink,
     InlineToggleSwitch,
     InlineOutlineBtn,
     FooterStandardBtn,
@@ -238,6 +241,8 @@ pub struct HubAppController {
     hovered_dropdown_idx: Option<usize>,
 
     tracking_mouse: bool,
+    dragging_glow_slider: bool,
+    glow_slider_track_rect: RECT,
     last_tray_click_ms: u64,
     taskbar_created_msg: u32,
     update_status: UpdateStatus,
@@ -435,6 +440,8 @@ impl HubAppController {
                 dropdown_items: Vec::new(),
                 hovered_dropdown_idx: None,
                 tracking_mouse: false,
+                dragging_glow_slider: false,
+                glow_slider_track_rect: RECT::default(),
                 last_tray_click_ms: 0,
                 taskbar_created_msg,
                 update_status: if just_updated {
@@ -520,13 +527,13 @@ impl HubAppController {
         let logical_work_h = (mon_h as f32) / scale;
         let logical_work_w = (mon_w as f32) / scale;
 
-        self.compact_mode = logical_work_h < 660.0;
+        self.compact_mode = logical_work_h < 684.0;
         let want_logical_w = if logical_work_w < 870.0 {
             (logical_work_w - 28.0).max(660.0)
         } else {
             820.0
         };
-        let want_logical_h = if self.compact_mode { 564.0 } else { 622.0 };
+        let want_logical_h = if self.compact_mode { 588.0 } else { 646.0 };
 
         let client_w = (want_logical_w * scale).round() as i32;
         let client_h = (want_logical_h * scale).round() as i32;
@@ -603,6 +610,7 @@ impl HubAppController {
         self.sheet3_rect = RECT::default();
         self.seg_track_rect = RECT::default();
         self.seg_track2_rect = RECT::default();
+        self.glow_slider_track_rect = RECT::default();
 
         let g = self.gates.clone();
         let cfg = self.runtime.draft_config.clone();
@@ -1201,8 +1209,8 @@ impl HubAppController {
             }
 
             HubTab::Appearance => {
-                let app_row_h = self.sc(if compact { 42 } else { 46 });
-                let app_color_row_h = self.sc(if compact { 48 } else { 54 });
+                let app_row_h = self.sc(if compact { 40 } else { 44 });
+                let app_color_row_h = self.sc(if compact { 46 } else { 52 });
                 let dd_w = self.sc(196);
                 let dd_h = self.sc(30);
 
@@ -1419,7 +1427,7 @@ impl HubAppController {
                     value_subtext: String::new(),
                     right_reserve_px: 76,
                     is_section_header_only: false,
-                    show_bottom_divider: false,
+                    show_bottom_divider: true,
                 });
                 self.push_inline_toggle(
                     HubControlId::TglSmartBorderGlow,
@@ -1427,6 +1435,50 @@ impl HubAppController {
                     g.tgl_smart_border_glow,
                     cfg.smart_border_glow,
                 );
+                r2y += app_row_h;
+
+                let row_glow_sz = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + app_row_h,
+                };
+                let glow_pct = cfg.smart_border_glow_size.min(100);
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_glow_sz,
+                    icon: "\u{E9E9}",
+                    title: t.row_smart_glow_thickness().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 236,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let sl_w = self.sc(168);
+                let sl_h = self.sc(28);
+                let sl_y = (row_glow_sz.top + row_glow_sz.bottom - sl_h) / 2;
+                let sl_rc = RECT {
+                    left: row_glow_sz.right - self.sc(16) - sl_w,
+                    top: sl_y,
+                    right: row_glow_sz.right - self.sc(16),
+                    bottom: sl_y + sl_h,
+                };
+                let thumb_r = self.sc(9);
+                self.glow_slider_track_rect = RECT {
+                    left: sl_rc.left + thumb_r,
+                    top: sl_rc.top,
+                    right: sl_rc.right - thumb_r,
+                    bottom: sl_rc.bottom,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::SliderSmartGlowSize,
+                    hit_rect: sl_rc,
+                    gate: g.slider_smart_glow_size,
+                    visual: ControlVisualKind::FluentSlider {
+                        value_pct: glow_pct,
+                    },
+                    selected_or_checked: self.dragging_glow_slider,
+                    label: format!("{}%", glow_pct),
+                });
                 r2y += app_row_h;
 
                 self.sheet2_rect = RECT {
@@ -1737,25 +1789,9 @@ impl HubAppController {
                     icon: "\u{E946}",
                     title: format!("Win PrintScreen Enhance · v{}", current_version_str()),
                     value_subtext: t.about_author_license_sub().to_string(),
-                    right_reserve_px: 146,
+                    right_reserve_px: 18,
                     is_section_header_only: false,
                     show_bottom_divider: true,
-                });
-                let gh_btn_w = self.sc(118);
-                let gh_btn_h = self.sc(30);
-                let gh_btn_y = (r0.top + r0.bottom - gh_btn_h) / 2;
-                self.controls.push(HubHitControl {
-                    id: HubControlId::BtnOpenGitHubRepo,
-                    hit_rect: RECT {
-                        left: r0.right - self.sc(16) - gh_btn_w,
-                        top: gh_btn_y,
-                        right: r0.right - self.sc(16),
-                        bottom: gh_btn_y + gh_btn_h,
-                    },
-                    gate: g.btn_open_github,
-                    visual: ControlVisualKind::InlineOutlineBtn,
-                    selected_or_checked: false,
-                    label: t.btn_open_github().to_string(),
                 });
                 ry += path_row_h;
 
@@ -1763,50 +1799,72 @@ impl HubAppController {
                     left: pane_left,
                     top: ry,
                     right: pane_right,
-                    bottom: ry + path_row_h,
+                    bottom: ry + single_row_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: r1,
                     icon: "\u{E774}",
                     title: t.row_github_community().to_string(),
-                    value_subtext: "github.com/pitroytech2/Win-PrintScreen-Enhance".to_string(),
-                    right_reserve_px: 232,
+                    value_subtext: String::new(),
+                    right_reserve_px: 266,
                     is_section_header_only: false,
                     show_bottom_divider: false,
                 });
-                let btn_h = self.sc(28);
-                let btn_y = (r1.top + r1.bottom - btn_h) / 2;
-                let iss_w = self.sc(88);
-                let rel_w = self.sc(112);
+                let lnk_h = self.sc(28);
+                let lnk_y = (r1.top + r1.bottom - lnk_h) / 2;
+                let gap = self.sc(10);
+                let iss_lbl = t.btn_report_issue();
+                let rel_lbl = t.btn_open_releases();
+                let gh_lbl = t.btn_open_github();
+
+                let iss_w = self.sc(if lang == UiLang::Vi { 62 } else { 56 });
+                let rel_w = self.sc(if lang == UiLang::Vi { 104 } else { 72 });
+                let gh_w = self.sc(62);
+
                 let iss_rc = RECT {
-                    left: r1.right - self.sc(16) - iss_w,
-                    top: btn_y,
-                    right: r1.right - self.sc(16),
-                    bottom: btn_y + btn_h,
+                    left: r1.right - self.sc(14) - iss_w,
+                    top: lnk_y,
+                    right: r1.right - self.sc(14),
+                    bottom: lnk_y + lnk_h,
                 };
                 let rel_rc = RECT {
-                    left: iss_rc.left - self.sc(6) - rel_w,
-                    top: btn_y,
-                    right: iss_rc.left - self.sc(6),
-                    bottom: btn_y + btn_h,
+                    left: iss_rc.left - gap - rel_w,
+                    top: lnk_y,
+                    right: iss_rc.left - gap,
+                    bottom: lnk_y + lnk_h,
                 };
+                let gh_rc = RECT {
+                    left: rel_rc.left - gap - gh_w,
+                    top: lnk_y,
+                    right: rel_rc.left - gap,
+                    bottom: lnk_y + lnk_h,
+                };
+
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnOpenGitHubRepo,
+                    hit_rect: gh_rc,
+                    gate: g.btn_open_github,
+                    visual: ControlVisualKind::InlineHyperlink,
+                    selected_or_checked: false,
+                    label: gh_lbl.to_string(),
+                });
                 self.controls.push(HubHitControl {
                     id: HubControlId::BtnOpenGitHubReleases,
                     hit_rect: rel_rc,
                     gate: g.btn_open_releases,
-                    visual: ControlVisualKind::InlineOutlineBtn,
+                    visual: ControlVisualKind::InlineHyperlink,
                     selected_or_checked: false,
-                    label: t.btn_open_releases().to_string(),
+                    label: rel_lbl.to_string(),
                 });
                 self.controls.push(HubHitControl {
                     id: HubControlId::BtnOpenGitHubIssues,
                     hit_rect: iss_rc,
                     gate: g.btn_report_issue,
-                    visual: ControlVisualKind::InlineOutlineBtn,
+                    visual: ControlVisualKind::InlineHyperlink,
                     selected_or_checked: false,
-                    label: t.btn_report_issue().to_string(),
+                    label: iss_lbl.to_string(),
                 });
-                ry += path_row_h;
+                ry += single_row_h;
 
                 self.sheet_rect = RECT {
                     left: pane_left,
@@ -2439,6 +2497,7 @@ impl HubAppController {
                     !self.runtime.draft_config.smart_border_glow;
                 self.commit_live_config_change();
             }
+            HubControlId::SliderSmartGlowSize => {}
             HubControlId::BtnOpenGitHubRepo => {
                 self.open_dropdown = None;
                 self.open_external_url("https://github.com/pitroytech2/Win-PrintScreen-Enhance");
@@ -2491,6 +2550,19 @@ impl HubAppController {
                     Tr(self.current_ui_lang()).status_defaults_restored().to_string();
                 self.invalidate();
             }
+        }
+    }
+
+    fn update_glow_slider_from_x(&mut self, x: i32) {
+        let tr = self.glow_slider_track_rect;
+        let span = (tr.right - tr.left).max(1);
+        let pct = (((x - tr.left) as f32 / (span as f32)) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as u8;
+        if self.runtime.draft_config.smart_border_glow_size != pct {
+            self.runtime.draft_config.smart_border_glow_size = pct;
+            self.rebuild_control_layout();
+            self.invalidate();
         }
     }
 
@@ -3546,6 +3618,129 @@ impl HubAppController {
                     Some((1.0, Rgba::rgba(0, 0, 0, 38))),
                 );
             }
+            ControlVisualKind::FluentSlider { value_pct } => {
+                let thumb_r = self.sc(9).max(7);
+                let track_l = r.left + thumb_r;
+                let track_r = (r.right - thumb_r).max(track_l + 4);
+                let cy = (r.top + r.bottom) / 2;
+                let th_half = self.sc(2).max(2);
+                let track_rc = RECT {
+                    left: track_l,
+                    top: cy - th_half,
+                    right: track_r,
+                    bottom: cy + th_half,
+                };
+                let tr_col = if ctrl.gate.enabled {
+                    if th.is_light {
+                        Rgba::rgba(0, 0, 0, 42)
+                    } else {
+                        Rgba::rgba(255, 255, 255, 48)
+                    }
+                } else {
+                    th.disabled_bg
+                };
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    track_rc,
+                    th_half as f32,
+                    tr_col,
+                    None,
+                );
+
+                let thumb_x = track_l
+                    + (((track_r - track_l) as f32) * ((value_pct.min(100) as f32) / 100.0)).round()
+                        as i32;
+                if thumb_x > track_l {
+                    let fill_col = if ctrl.gate.enabled {
+                        th.accent
+                    } else {
+                        th.text_disabled
+                    };
+                    fill_round_rect_aa(
+                        buf,
+                        cw,
+                        ch,
+                        RECT {
+                            left: track_l,
+                            top: cy - th_half,
+                            right: thumb_x,
+                            bottom: cy + th_half,
+                        },
+                        th_half as f32,
+                        fill_col,
+                        None,
+                    );
+                }
+
+                let knob_rc = RECT {
+                    left: thumb_x - thumb_r,
+                    top: cy - thumb_r,
+                    right: thumb_x + thumb_r,
+                    bottom: cy + thumb_r,
+                };
+                if ctrl.gate.enabled {
+                    draw_soft_shadow(
+                        buf,
+                        cw,
+                        ch,
+                        knob_rc,
+                        thumb_r as f32,
+                        4.0 * scale,
+                        1.0 * scale,
+                        28,
+                    );
+                }
+                let knob_bg = if ctrl.gate.enabled {
+                    if th.is_light {
+                        Rgba::rgb(255, 255, 255)
+                    } else {
+                        Rgba::rgb(62, 64, 70)
+                    }
+                } else {
+                    th.disabled_bg
+                };
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    knob_rc,
+                    thumb_r as f32,
+                    knob_bg,
+                    Some((1.0, th.card_stroke)),
+                );
+
+                let inner_r = if (hovered || ctrl.selected_or_checked) && ctrl.gate.enabled {
+                    self.sc(6).max(4)
+                } else {
+                    self.sc(5).max(3)
+                };
+                let dot_col = if ctrl.gate.enabled {
+                    th.accent
+                } else {
+                    th.text_disabled
+                };
+                fill_round_rect_aa(
+                    buf,
+                    cw,
+                    ch,
+                    RECT {
+                        left: thumb_x - inner_r,
+                        top: cy - inner_r,
+                        right: thumb_x + inner_r,
+                        bottom: cy + inner_r,
+                    },
+                    inner_r as f32,
+                    dot_col,
+                    None,
+                );
+            }
+            ControlVisualKind::InlineHyperlink => {
+                if hovered && ctrl.gate.enabled {
+                    fill_round_rect_aa(buf, cw, ch, r, 5.0 * scale, th.item_hover, None);
+                }
+            }
             ControlVisualKind::InlineToggleSwitch => {
                 let sw_w = self.sc(40);
                 let sw_h = self.sc(20);
@@ -3801,6 +3996,58 @@ impl HubAppController {
                 );
             }
             ControlVisualKind::ColorSwatchItem { .. } | ControlVisualKind::InlineToggleSwitch => {}
+            ControlVisualKind::FluentSlider { .. } => {
+                SelectObject(hdc, f_sub);
+                let lbl_col = if ctrl.gate.enabled {
+                    th.text_secondary
+                } else {
+                    th.text_disabled
+                };
+                SetTextColor(hdc, lbl_col.to_colorref());
+                draw_text(
+                    hdc,
+                    &ctrl.label,
+                    RECT {
+                        left: r.left - self.sc(52),
+                        top: r.top,
+                        right: r.left - self.sc(8),
+                        bottom: r.bottom,
+                    },
+                    windows::Win32::Graphics::Gdi::DT_RIGHT,
+                );
+            }
+            ControlVisualKind::InlineHyperlink => {
+                SelectObject(hdc, f_body);
+                let link_col = if !ctrl.gate.enabled {
+                    th.text_disabled
+                } else if th.is_light {
+                    Rgba::rgb(0, 103, 192)
+                } else {
+                    Rgba::rgb(96, 205, 255)
+                };
+                SetTextColor(hdc, link_col.to_colorref());
+                draw_text(hdc, &ctrl.label, r, DT_CENTER);
+                let tw = measure_text_px(hdc, &ctrl.label).min(r.right - r.left - self.sc(6));
+                if tw > 4 {
+                    let cx = (r.left + r.right) / 2;
+                    let uy = r.bottom - self.sc(5);
+                    let line_alpha = if self.hovered_idx.map(|i| self.controls[i].id) == Some(ctrl.id)
+                    {
+                        235
+                    } else {
+                        120
+                    };
+                    draw_h_line(
+                        _buf,
+                        _cw,
+                        _ch,
+                        cx - tw / 2,
+                        cx + tw / 2,
+                        uy,
+                        Rgba::rgba(link_col.0, link_col.1, link_col.2, line_alpha),
+                    );
+                }
+            }
             ControlVisualKind::InlineOutlineBtn | ControlVisualKind::FooterStandardBtn => {
                 SelectObject(hdc, f_body);
                 let unassigned = Tr(self.current_ui_lang()).hk_unassigned();
@@ -3932,6 +4179,11 @@ unsafe extern "system" fn hub_wnd_proc(
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
 
+            if app.dragging_glow_slider {
+                app.update_glow_slider_from_x(x);
+                return LRESULT(0);
+            }
+
             if app.open_dropdown.is_some() {
                 let new_dd = app
                     .dropdown_items
@@ -3966,6 +4218,7 @@ unsafe extern "system" fn hub_wnd_proc(
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            app.dragging_glow_slider = false;
 
             if app.open_dropdown.is_some() {
                 if let Some(didx) = app
@@ -4014,10 +4267,29 @@ unsafe extern "system" fn hub_wnd_proc(
             {
                 let ctrl = app.controls[idx].clone();
                 if ctrl.gate.enabled {
-                    app.on_control_clicked(ctrl.id);
+                    if ctrl.id == HubControlId::SliderSmartGlowSize {
+                        app.open_dropdown = None;
+                        app.dragging_glow_slider = true;
+                        SetCapture(hwnd);
+                        app.update_glow_slider_from_x(x);
+                        app.rebuild_control_layout();
+                        app.invalidate();
+                    } else {
+                        app.on_control_clicked(ctrl.id);
+                    }
                 } else {
                     app.invalidate();
                 }
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            if app.dragging_glow_slider {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                app.update_glow_slider_from_x(x);
+                app.dragging_glow_slider = false;
+                let _ = ReleaseCapture();
+                app.commit_live_config_change();
             }
             LRESULT(0)
         }

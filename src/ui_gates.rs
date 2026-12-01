@@ -169,6 +169,7 @@ pub struct HubUiGates {
     pub seg_smart_border_solid: ControlGate,
     pub seg_smart_border_dashed: ControlGate,
     pub tgl_smart_border_glow: ControlGate,
+    pub slider_smart_glow_size: ControlGate,
 
     // Tab 5: Chung / General & Tab 6: Giới thiệu / About
     pub combo_language: ControlGate,
@@ -275,6 +276,14 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         ControlGate::open(t.upd_sub_idle())
     };
 
+    let slider_smart_glow_size = if let Some(r) = busy_reason {
+        ControlGate::locked(r)
+    } else if !state.draft_config.smart_border_glow {
+        ControlGate::locked(t.gate_glow_disabled())
+    } else {
+        ControlGate::open("")
+    };
+
     HubUiGates {
         is_dirty_vs_saved: is_dirty,
         nav_tab_hotkeys: nav_gate(),
@@ -313,6 +322,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         seg_smart_border_solid: gate_open_or_busy(),
         seg_smart_border_dashed: gate_open_or_busy(),
         tgl_smart_border_glow: gate_open_or_busy(),
+        slider_smart_glow_size,
         combo_language: gate_open_or_busy(),
         tgl_start_with_windows: gate_open_or_busy(),
         tgl_start_minimized: gate_open_or_busy(),

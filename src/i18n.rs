@@ -607,6 +607,20 @@ impl Tr {
         }
     }
 
+    pub fn row_smart_glow_thickness(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Độ dày hiệu ứng Glow",
+            UiLang::En => "Glow thickness",
+        }
+    }
+
+    pub fn gate_glow_disabled(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Hãy bật Hiệu ứng phát sáng viền (Glow) để chỉnh độ dày.",
+            UiLang::En => "Turn on Border glow effect to adjust thickness.",
+        }
+    }
+
     // ── Tab 5: Chung / General ──
     pub fn row_language(self) -> &'static str {
         match self.0 {
@@ -667,8 +681,8 @@ impl Tr {
 
     pub fn btn_open_github(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Trang GitHub",
-            UiLang::En => "GitHub Repo",
+            UiLang::Vi => "GitHub",
+            UiLang::En => "GitHub",
         }
     }
 
