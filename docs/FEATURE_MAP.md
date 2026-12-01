@@ -2,8 +2,9 @@
 ## Win PrintScreen Enhance (`v0.9.1`) — Mục Giới Thiệu (`About` + Liên Kết GitHub), Đường Viền Nét Liền / Nét Đứt, Hào Quang Glow Quang Học 2× & Tự Cập Nhật Thủ Công (`src/updater.rs`)
 
 **Cập nhật lần cuối:** `2026-12-02`
-**Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
-**Tài liệu trạng thái đi kèm:** [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)
+**Kho GitHub Công Khai (`Public`) & Tự Cập Nhật:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.9.1` Initial Public Release — tệp độc lập `WinPrintScreenEnhance.exe` `~1.27 MB`, `0` phụ thuộc ngoài)
+**Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `WinHTTP` TLS Self-Updater, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
+**Tài liệu trạng thái & Đa ngôn ngữ đi kèm:** [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md) · [`README.md`](../README.md) (`EN` chính + `10` bản dịch `VI`, `ZH-CN`, `ZH-TW`, `JA`, `KO`, `ES`, `FR`, `DE`, `PT`, `RU` trong `docs/README_*.md`)
 
 ---
 
