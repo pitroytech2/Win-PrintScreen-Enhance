@@ -17,7 +17,7 @@ use windows::Win32::System::Registry::{
     KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
 };
 
-use crate::config::app_data_root;
+use crate::config::{app_data_root, SaveNameFormat};
 use crate::fluent_gfx::{fill_round_rect_aa, Rgba};
 use crate::i18n::{Tr, UiLang};
 use crate::snipping_bridge::{
@@ -636,7 +636,10 @@ pub struct MtaHandoffJob {
     pub bgra: Arc<Vec<u8>>,
     pub will_copy_to_clipboard: bool,
     pub save_permanent_png: bool,
+    pub save_name_format: SaveNameFormat,
     pub save_directory: String,
+    pub pre_allocated_save_path: Option<PathBuf>,
+    pub already_written_on_disk: bool,
     pub open_in_snipping_tool: bool,
     pub send_win_notification: bool,
     pub snipping_tool_available: bool,
@@ -710,9 +713,11 @@ fn handle_fast_capture_job(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
 
-    // 1. Cấp phát trước đường dẫn tệp đích (< 0.05ms, chưa nén 4K!) để gắn sẵn vào URI thông báo!
-    let planned_permanent = if job.save_permanent_png {
-        next_permanent_png_path(&job.save_directory).ok()
+    // 1. Dùng đường dẫn đã đặt chỗ trước (hoặc cấp phát mới < 0.05ms, chưa nén 4K!) để gắn sẵn vào URI thông báo!
+    let planned_permanent = if let Some(existing) = job.pre_allocated_save_path.clone() {
+        Some(existing)
+    } else if job.save_permanent_png {
+        next_permanent_png_path(&job.save_directory, job.save_name_format).ok()
     } else {
         None
     };
@@ -780,11 +785,15 @@ fn handle_fast_capture_job(
         );
     }
 
-    // 3. HẬU KỲ NỀN (SAU KHI THÔNG BÁO ĐÃ HIỆN TRÊN MÀN HÌNH!): Ghi ảnh gốc 4K không suy hao `.tmp -> .png`
+    // 3. HẬU KỲ NỀN (SAU KHI THÔNG BÁO ĐÃ HIỆN TRÊN MÀN HÌNH!): Ghi ảnh gốc 4K không suy hao
     if let Some(ref full_p) = full_target_path {
-        let _ = write_bgra_png_atomic(full_p, job.img_w, job.img_h, job.bgra.as_slice());
+        let write_ok = if job.already_written_on_disk && planned_permanent.as_ref() == Some(full_p) {
+            true
+        } else {
+            write_bgra_png_atomic(full_p, job.img_w, job.img_h, job.bgra.as_slice()).is_ok()
+        };
 
-        if job.open_in_snipping_tool {
+        if write_ok && job.open_in_snipping_tool {
             let launch_p = full_p.clone();
             // Tách sang luồng con để luồng `wpe-toast-mta` luôn rảnh 100% cho lần chụp kế tiếp!
             let _ = thread::Builder::new()

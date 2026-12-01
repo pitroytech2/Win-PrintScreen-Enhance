@@ -1,5 +1,6 @@
 use std::ffi::c_void;
 use std::mem::size_of;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::core::PCWSTR;
@@ -43,7 +44,7 @@ use crate::fluent_gfx::{
 use crate::i18n::{Tr, UiLang};
 use crate::snipping_bridge::{
     apply_freeform_polygon_mask, copy_bgra_to_clipboard, copy_text_to_clipboard, crop_bgra_region,
-    process_snapped_window_bgra,
+    next_permanent_png_path, process_snapped_window_bgra, write_bgra_png_atomic,
 };
 use crate::ui_gates::{
     compute_overlay_ui_gates, compute_top_bar_gates, ControlGate, OverlayGateInput, OverlayUiGates,
@@ -312,6 +313,7 @@ pub struct OverlaySession {
     tooltip_alpha: f32,
 
     closing: bool,
+    auto_saved_path: Option<PathBuf>,
     pub last_outcome: Option<CaptureOutcome>,
 }
 
@@ -488,6 +490,7 @@ impl OverlaySession {
                 tooltip_last_visible_ms: 0,
                 tooltip_alpha: 0.0,
                 closing: false,
+                auto_saved_path: None,
                 last_outcome: None,
             });
 
@@ -1915,6 +1918,7 @@ impl OverlaySession {
                 }
             }
 
+            self.discard_unconfirmed_autosave();
             self.selection_local = None;
             self.freeform_pts.clear();
             self.post_buttons.clear();
@@ -2316,7 +2320,7 @@ impl OverlaySession {
                 self.phase = OverlayPhase::AdjustingSelection;
                 self.rebuild_post_bar_layout();
                 if !self.video_mode {
-                    self.copy_current_selection_to_clipboard_silent();
+                    self.sync_adjust_clipboard_and_autosave();
                 }
             }
             _ => {}
@@ -2372,11 +2376,43 @@ impl OverlaySession {
         }
     }
 
-    fn copy_current_selection_to_clipboard_silent(&mut self) {
+    fn discard_unconfirmed_autosave(&mut self) {
+        if let Some(old_path) = self.auto_saved_path.take() {
+            let _ = std::fs::remove_file(old_path);
+        }
+    }
+
+    fn sync_adjust_clipboard_and_autosave(&mut self) {
         if let Some((cw, ch, bgra)) = self.extract_final_selection_bgra() {
-            if copy_bgra_to_clipboard(self.hwnd, cw, ch, &bgra).is_ok() {
+            let copied = copy_bgra_to_clipboard(self.hwnd, cw, ch, &bgra).is_ok();
+            let mut saved_fname: Option<String> = None;
+
+            if self.config.auto_save_file {
+                let target_res = match self.auto_saved_path.clone() {
+                    Some(existing) => Ok(existing),
+                    None => next_permanent_png_path(
+                        &self.config.save_directory,
+                        self.config.save_name_format,
+                    ),
+                };
+                if let Ok(path) = target_res {
+                    if write_bgra_png_atomic(&path, cw, ch, &bgra).is_ok() {
+                        saved_fname = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned());
+                        self.auto_saved_path = Some(path);
+                    }
+                }
+            }
+
+            let t = Tr(self.lang);
+            if let Some(fname) = saved_fname {
                 self.last_outcome = Some(CaptureOutcome {
-                    status_line: Tr(self.lang).status_copied_img(cw, ch),
+                    status_line: t.status_saved_named_img(&fname, cw, ch),
+                });
+            } else if copied {
+                self.last_outcome = Some(CaptureOutcome {
+                    status_line: t.status_copied_img(cw, ch),
                 });
             }
         }
@@ -2388,8 +2424,8 @@ impl OverlaySession {
         self.rebuild_post_bar_layout();
         if !self.video_mode {
             // Đúng chuẩn "Chép vào Clipboard và hiện thanh chỉnh sửa":
-            // Ngay khoảnh khắc nhả chuột, ảnh vùng chọn đã nằm sẵn trong Clipboard!
-            self.copy_current_selection_to_clipboard_silent();
+            // Ngay khoảnh khắc nhả chuột, ảnh vùng chọn đã nằm sẵn trong Clipboard (và lưu tệp PNG nếu bật Tự động lưu)!
+            self.sync_adjust_clipboard_and_autosave();
         }
         unsafe {
             let _ = SetTimer(self.hwnd, TIMER_GLOW_PULSE, 33, None);
@@ -2497,6 +2533,7 @@ impl OverlaySession {
             }
             PostBarBtnId::Reselect => {
                 self.stop_glow_timer();
+                self.discard_unconfirmed_autosave();
                 self.selection_local = None;
                 self.selected_window_snap = None;
                 self.freeform_pts.clear();
@@ -2525,6 +2562,19 @@ impl OverlaySession {
                         btn_id == PostBarBtnId::SavePng || self.config.auto_save_file;
                     let open_in_snipping_tool = btn_id == PostBarBtnId::OpenSnipOcr;
 
+                    let already_written_on_disk = self.auto_saved_path.is_some();
+                    let pre_allocated_save_path = if let Some(existing) = self.auto_saved_path.take() {
+                        Some(existing)
+                    } else if save_permanent_png {
+                        next_permanent_png_path(
+                            &self.config.save_directory,
+                            self.config.save_name_format,
+                        )
+                        .ok()
+                    } else {
+                        None
+                    };
+
                     // Đẩy NGAY LẬP TỨC (0.01ms, chia sẻ Arc không sao chép) sang luồng MTA làm nóng sẵn
                     // TRƯỚC CẢ KHI chép Clipboard để thông báo Windows 11 bung ra song song trên nhân CPU khác!
                     if save_permanent_png || open_in_snipping_tool || self.config.send_win_notification
@@ -2537,7 +2587,10 @@ impl OverlaySession {
                             bgra: std::sync::Arc::clone(&bgra_arc),
                             will_copy_to_clipboard: want_copy,
                             save_permanent_png,
+                            save_name_format: self.config.save_name_format,
                             save_directory: self.config.save_directory.clone(),
+                            pre_allocated_save_path: pre_allocated_save_path.clone(),
+                            already_written_on_disk,
                             open_in_snipping_tool,
                             send_win_notification: self.config.send_win_notification,
                             snipping_tool_available: self.snipping_tool_available,
@@ -2553,6 +2606,12 @@ impl OverlaySession {
                     let t = Tr(self.lang);
                     let summary_msg = if open_in_snipping_tool && self.snipping_tool_available {
                         t.status_opened_snip(cw, ch)
+                    } else if let Some(ref saved_p) = pre_allocated_save_path {
+                        let fname = saved_p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "PNG".to_string());
+                        t.status_saved_named_img(&fname, cw, ch)
                     } else if save_permanent_png {
                         t.status_saved_img(cw, ch)
                     } else if copied {
@@ -2595,7 +2654,9 @@ impl OverlaySession {
             | OverlayPhase::AdjustingSelection
             | OverlayPhase::DraggingPostBar => {
                 self.stop_glow_timer();
+                self.discard_unconfirmed_autosave();
                 self.selection_local = None;
+                self.selected_window_snap = None;
                 self.freeform_pts.clear();
                 self.post_buttons.clear();
                 self.phase = OverlayPhase::Hovering;
@@ -2691,8 +2752,16 @@ impl OverlaySession {
                     _ => moved = false,
                 }
                 if moved {
+                    if let Some((snap_rc, _, _)) = self.selected_window_snap {
+                        if r != snap_rc {
+                            self.selected_window_snap = None;
+                        }
+                    }
                     self.selection_local = Some(r);
                     self.rebuild_post_bar_layout();
+                    if !self.video_mode {
+                        self.sync_adjust_clipboard_and_autosave();
+                    }
                     self.invalidate_full();
                 }
             }

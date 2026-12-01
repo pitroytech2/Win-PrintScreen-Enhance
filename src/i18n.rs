@@ -381,6 +381,69 @@ impl Tr {
         }
     }
 
+    pub fn row_save_name_format(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Định dạng tên tệp",
+            UiLang::En => "File name format",
+        }
+    }
+
+    pub fn fmt_date_seq_label(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Ngày tháng + STT",
+            UiLang::En => "Date + sequence",
+        }
+    }
+
+    pub fn fmt_datetime_full_label(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Ngày giờ đầy đủ",
+            UiLang::En => "Full date & time",
+        }
+    }
+
+    pub fn fmt_prefix_datetime_label(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Screenshot + Ngày giờ",
+            UiLang::En => "Screenshot + Date & time",
+        }
+    }
+
+    pub fn fmt_win_seq_label(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Screenshot + STT",
+            UiLang::En => "Screenshot + sequence",
+        }
+    }
+
+    pub fn fmt_preview_date_seq(self, ymd: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Ví dụ: {}.png (trùng tên tự thêm (2), (3)...)", ymd),
+            UiLang::En => format!("Example: {}.png (adds (2), (3) if duplicate)", ymd),
+        }
+    }
+
+    pub fn fmt_preview_datetime_full(self, ymd_hms: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Ví dụ: {}.png", ymd_hms),
+            UiLang::En => format!("Example: {}.png", ymd_hms),
+        }
+    }
+
+    pub fn fmt_preview_prefix_datetime(self, ymd_hms: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Ví dụ: Screenshot_{}.png", ymd_hms),
+            UiLang::En => format!("Example: Screenshot_{}.png", ymd_hms),
+        }
+    }
+
+    pub fn fmt_preview_win_seq(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Ví dụ: Screenshot (1).png, Screenshot (2).png...",
+            UiLang::En => "Example: Screenshot (1).png, Screenshot (2).png...",
+        }
+    }
+
     pub fn row_save_folder(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Thư mục lưu",
@@ -824,6 +887,13 @@ impl Tr {
         match self.0 {
             UiLang::Vi => format!("Đã lưu ảnh {}×{} px", w, h),
             UiLang::En => format!("Saved {}×{} px screenshot", w, h),
+        }
+    }
+
+    pub fn status_saved_named_img(self, fname: &str, w: u32, h: u32) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đã lưu {} ({}×{} px)", fname, w, h),
+            UiLang::En => format!("Saved {} ({}×{} px)", fname, w, h),
         }
     }
 

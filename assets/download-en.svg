@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="54" viewBox="0 0 320 54" fill="none">
+  <defs>
+    <linearGradient id="btnGradEn" x1="0" y1="0" x2="0" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0078D4"/>
+      <stop offset="100%" stop-color="#0063B1"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="318" height="52" rx="10" fill="url(#btnGradEn)"/>
+  <rect x="1" y="1" width="318" height="52" rx="10" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+  <g transform="translate(20, 15)" fill="#FFFFFF">
+    <rect x="0" y="0" width="10.5" height="10.5" rx="1.5"/>
+    <rect x="12.5" y="0" width="10.5" height="10.5" rx="1.5"/>
+    <rect x="0" y="12.5" width="10.5" height="10.5" rx="1.5"/>
+    <rect x="12.5" y="12.5" width="10.5" height="10.5" rx="1.5"/>
+  </g>
+  <text x="56" y="25" fill="#FFFFFF" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif" font-size="14.5" font-weight="600">Download WinPrintScreenEnhance.exe</text>
+  <text x="56" y="42" fill="#DBEEFF" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif" font-size="11.5" font-weight="400">v0.8.0 · Portable ~1.1 MB · Standalone EXE</text>
+</svg>

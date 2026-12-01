@@ -436,6 +436,77 @@ impl WindowCornerBg {
     }
 }
 
+/// Định dạng đặt tên tệp PNG khi lưu ảnh chụp màn hình.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SaveNameFormat {
+    /// Chỉ ngày-tháng-năm, tự kèm `(2)`, `(3)`... nếu trùng trong ngày (`2026-12-02.png`, `2026-12-02 (2).png`).
+    #[default]
+    DateOnlySeq,
+    /// Đầy đủ ngày-tháng-năm và giờ-phút-giây (`2026-12-02_14-30-05.png`).
+    DateTimeFull,
+    /// Tiền tố `Screenshot_` + ngày giờ đầy đủ (`Screenshot_2026-12-02_14-30-05.png`).
+    PrefixDateTime,
+    /// Chuẩn đánh số nối tiếp kiểu Windows (`Screenshot (1).png`, `Screenshot (2).png`...).
+    WinSequential,
+}
+
+impl SaveNameFormat {
+    pub const ALL: [SaveNameFormat; 4] = [
+        SaveNameFormat::DateOnlySeq,
+        SaveNameFormat::DateTimeFull,
+        SaveNameFormat::PrefixDateTime,
+        SaveNameFormat::WinSequential,
+    ];
+
+    pub fn label(self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            SaveNameFormat::DateOnlySeq => t.fmt_date_seq_label(),
+            SaveNameFormat::DateTimeFull => t.fmt_datetime_full_label(),
+            SaveNameFormat::PrefixDateTime => t.fmt_prefix_datetime_label(),
+            SaveNameFormat::WinSequential => t.fmt_win_seq_label(),
+        }
+    }
+
+    pub fn fluent_glyph(self) -> &'static str {
+        match self {
+            SaveNameFormat::DateOnlySeq => "\u{E787}",    // Calendar
+            SaveNameFormat::DateTimeFull => "\u{E823}",   // Recent / Clock
+            SaveNameFormat::PrefixDateTime => "\u{E8A5}", // Document
+            SaveNameFormat::WinSequential => "\u{E8EC}",  // Tag / Numbered
+        }
+    }
+
+    pub fn preview_text(self, lang: UiLang) -> String {
+        let (ymd, ymd_hms) = crate::snipping_bridge::sample_local_date_strings();
+        let t = Tr(lang);
+        match self {
+            SaveNameFormat::DateOnlySeq => t.fmt_preview_date_seq(&ymd),
+            SaveNameFormat::DateTimeFull => t.fmt_preview_datetime_full(&ymd_hms),
+            SaveNameFormat::PrefixDateTime => t.fmt_preview_prefix_datetime(&ymd_hms),
+            SaveNameFormat::WinSequential => t.fmt_preview_win_seq().to_string(),
+        }
+    }
+
+    pub fn as_reg_str(self) -> &'static str {
+        match self {
+            SaveNameFormat::DateOnlySeq => "DateOnlySeq",
+            SaveNameFormat::DateTimeFull => "DateTimeFull",
+            SaveNameFormat::PrefixDateTime => "PrefixDateTime",
+            SaveNameFormat::WinSequential => "WinSequential",
+        }
+    }
+
+    pub fn from_reg_str(s: &str) -> Self {
+        match s.trim() {
+            "DateTimeFull" => SaveNameFormat::DateTimeFull,
+            "PrefixDateTime" => SaveNameFormat::PrefixDateTime,
+            "WinSequential" => SaveNameFormat::WinSequential,
+            _ => SaveNameFormat::DateOnlySeq,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -461,6 +532,7 @@ pub struct AppConfig {
     pub send_win_notification: bool,
     pub auto_open_snipping_tool: bool,
     pub auto_save_file: bool,
+    pub save_name_format: SaveNameFormat,
     pub save_directory: String,
 
     // 4. Giao diện
@@ -503,7 +575,8 @@ impl AppConfig {
 
             send_win_notification: true,
             auto_open_snipping_tool: false,
-            auto_save_file: false,
+            auto_save_file: true,
+            save_name_format: SaveNameFormat::DateOnlySeq,
             save_directory: default_captures_dir().to_string_lossy().into_owned(),
 
             theme_mode: AppThemeMode::System,
@@ -618,10 +691,35 @@ pub fn app_data_root() -> PathBuf {
 }
 
 pub fn default_captures_dir() -> PathBuf {
+    unsafe {
+        use windows::core::GUID;
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+
+        // 1. Ưu tiên đọc đúng thư mục KnownFolder `FOLDERID_Screenshots` của Windows (kể cả khi người dùng đồng bộ OneDrive hoặc dời sang ổ D:)
+        const FOLDERID_SCREENSHOTS: GUID = GUID::from_u128(0xb7bede81_df94_4682_a7d8_57a52620b86f);
+        if let Ok(pwstr) = SHGetKnownFolderPath(&FOLDERID_SCREENSHOTS, KF_FLAG_DEFAULT, None) {
+            let s = pwstr.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(pwstr.0 as *const c_void));
+            if !s.trim().is_empty() {
+                return PathBuf::from(s);
+            }
+        }
+
+        // 2. Dự phòng `FOLDERID_Pictures\Screenshots`
+        const FOLDERID_PICTURES: GUID = GUID::from_u128(0x33e28130_4e1e_4676_835a_98395c3bc3bb);
+        if let Ok(pwstr) = SHGetKnownFolderPath(&FOLDERID_PICTURES, KF_FLAG_DEFAULT, None) {
+            let s = pwstr.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(pwstr.0 as *const c_void));
+            if !s.trim().is_empty() {
+                return PathBuf::from(s).join("Screenshots");
+            }
+        }
+    }
+
     if let Ok(profile) = std::env::var("USERPROFILE") {
-        let shots = PathBuf::from(&profile).join("Pictures").join("Screenshots");
-        if shots.exists() {
-            return shots;
+        if !profile.trim().is_empty() {
+            return PathBuf::from(profile).join("Pictures").join("Screenshots");
         }
     }
     app_data_root().join("Captures")
@@ -632,10 +730,10 @@ pub fn config_file_path() -> PathBuf {
 }
 
 pub fn load_config() -> AppConfig {
-    if let Some(mut reg_cfg) = load_config_from_registry() {
+    if let Some((mut reg_cfg, schema_ver)) = load_config_from_registry() {
         reg_cfg.auto_copy_clipboard = true;
-        if !config_file_path().exists() {
-            let _ = save_config_json_only(&reg_cfg);
+        if schema_ver < 9 || !config_file_path().exists() {
+            let _ = save_config(&reg_cfg);
         }
         return reg_cfg;
     }
@@ -701,7 +799,7 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         .ok()
         .map_err(|e| format!("Registry open error: {}", e))?;
 
-        write_reg_dword(hk, "SchemaVersion", 8);
+        write_reg_dword(hk, "SchemaVersion", 9);
         write_reg_dword(hk, "InterceptPrintScreen", u32::from(cfg.intercept_print_screen));
         write_reg_dword(hk, "InterceptWinShiftS", u32::from(cfg.intercept_win_shift_s));
 
@@ -721,6 +819,7 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         write_reg_dword(hk, "SendWinNotification", u32::from(cfg.send_win_notification));
         write_reg_dword(hk, "AutoOpenSnippingTool", u32::from(cfg.auto_open_snipping_tool));
         write_reg_dword(hk, "AutoSaveFile", u32::from(cfg.auto_save_file));
+        write_reg_sz_val(hk, "SaveNameFormat", cfg.save_name_format.as_reg_str());
         write_reg_sz_val(hk, "SaveDirectory", &cfg.save_directory);
 
         write_reg_sz_val(hk, "ThemeMode", cfg.theme_mode.as_reg_str());
@@ -741,7 +840,7 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
     }
 }
 
-fn load_config_from_registry() -> Option<AppConfig> {
+fn load_config_from_registry() -> Option<(AppConfig, u32)> {
     unsafe {
         let subkey: Vec<u16> = format!("{}\0", CONFIG_REGISTRY_SUBKEY)
             .encode_utf16()
@@ -792,7 +891,7 @@ fn load_config_from_registry() -> Option<AppConfig> {
             def.remember_bar_positions
         };
 
-        Some(AppConfig {
+        Some((AppConfig {
             intercept_print_screen: read_reg_dword(&subkey, "InterceptPrintScreen")
                 .map(|v| v != 0)
                 .unwrap_or(def.intercept_print_screen),
@@ -840,9 +939,17 @@ fn load_config_from_registry() -> Option<AppConfig> {
             auto_open_snipping_tool: read_reg_dword(&subkey, "AutoOpenSnippingTool")
                 .map(|v| v != 0)
                 .unwrap_or(def.auto_open_snipping_tool),
-            auto_save_file: read_reg_dword(&subkey, "AutoSaveFile")
-                .map(|v| v != 0)
-                .unwrap_or(def.auto_save_file),
+            auto_save_file: if schema_ver >= 9 {
+                read_reg_dword(&subkey, "AutoSaveFile")
+                    .map(|v| v != 0)
+                    .unwrap_or(def.auto_save_file)
+            } else {
+                // Nâng cấp từ SchemaVersion <= 8 (khi mặc định cũ tắt nhầm AutoSaveFile): bật lại theo chuẩn gốc Windows 11!
+                true
+            },
+            save_name_format: read_reg_sz_val(&subkey, "SaveNameFormat")
+                .map(|s| SaveNameFormat::from_reg_str(&s))
+                .unwrap_or(def.save_name_format),
             save_directory: read_reg_sz_val(&subkey, "SaveDirectory")
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(def.save_directory),
@@ -881,7 +988,7 @@ fn load_config_from_registry() -> Option<AppConfig> {
             close_to_tray: read_reg_dword(&subkey, "CloseToTray")
                 .map(|v| v != 0)
                 .unwrap_or(def.close_to_tray),
-        })
+        }, schema_ver))
     }
 }
 

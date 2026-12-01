@@ -71,7 +71,7 @@
 - `HubTab` (5 nhóm theo đúng thứ tự thiết kế chuẩn STE100):
   1. `Hotkeys` (**Phím tắt** — `PrintScreen`, `Win + Shift + S` + **6 phím tắt riêng cho từng loại chụp**: `Chụp thông minh`, `Vùng chữ nhật`, `Cửa sổ`, `Toàn màn hình`, `Vùng tự do`, `Quay màn hình`; hỗ trợ phím `Delete` xóa nhanh về `Không dùng`)
   2. `WhenCapturing` (**Khi chụp** — `Kiểu chụp mặc định` mở menu Dropdown xổ xuống thật chuẩn WinUI 3 + nhóm **`Sau khi chọn vùng chụp`** dạng 2 dòng công tắc loại trừ lẫn nhau: `Chỉ lưu vào Clipboard` hoặc `Lưu vào Clipboard và hiện thanh tùy chỉnh`)
-  3. `AfterCapture` (**Sau khi chụp** — đã lược bỏ dòng Clipboard trùng lặp; gồm `Gửi thông báo Windows sau khi chụp`, `Mở ngay trong Snipping Tool`, `Tự động lưu tệp PNG`, `Thư mục lưu`)
+  3. `AfterCapture` (**Sau khi chụp** — gồm `Hiện thông báo sau khi chụp`, `Mở ngay trong Snipping Tool`, `Tự động lưu tệp PNG` [mặc định **Bật** giống Windows 11], **`Định dạng tên tệp`** [`Ngày tháng + STT` (`2026-12-02.png` -> `2026-12-02 (2).png`), `Ngày giờ đầy đủ` (`2026-12-02_01-15-42.png`), `Screenshot + Ngày giờ`, `Screenshot + STT` (`Screenshot (N).png`)], và `Thư mục lưu` ưu tiên `SHGetKnownFolderPath(FOLDERID_Screenshots)`)
   4. `Appearance` (**Giao diện** — `Khung chọn chế độ chụp`: `Như mặc định`, `Khung chọn khi chụp`: `Windows 11 / macOS / Linux / Huawei`, và `Vị trí khung chọn ở lần chụp tiếp`: `Về mặc định` hoặc `Nhớ lần trước`)
   5. `General` (**Chung** — `Khởi động cùng Windows`, `Khởi động thu nhỏ vào khay hệ thống`, `Thu nhỏ vào khay khi đóng cửa sổ`, `Nơi lưu cấu hình`: `Registry & config.json`)
 

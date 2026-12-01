@@ -15,7 +15,7 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
-use crate::config::WindowCornerBg;
+use crate::config::{SaveNameFormat, WindowCornerBg};
 
 const SNIPPING_TOOL_PFN: &str = "Microsoft.ScreenSketch_8wekyb3d8bbwe";
 const CF_DIB_FORMAT: u32 = 8;
@@ -479,32 +479,164 @@ pub fn copy_bgra_to_clipboard(
     Ok(())
 }
 
-pub fn next_permanent_png_path(save_dir: &str) -> Result<PathBuf, String> {
-    let dir = if save_dir.trim().is_empty() {
+/// Cấp phát nguyên tử (`CREATE_NEW`) đường dẫn tệp PNG duy nhất theo `SaveNameFormat` đã chọn:
+/// - Không bao giờ ghi đè ảnh cũ kể cả khi chụp liên thanh nhiều tấm trong cùng 1 giây/ngày!
+/// - Nếu thư mục tùy chỉnh bị tháo ổ đĩa / mất quyền ghi, tự động dự phòng sang thư mục `Screenshots` chuẩn của Windows.
+pub fn next_permanent_png_path(save_dir: &str, fmt: SaveNameFormat) -> Result<PathBuf, String> {
+    let preferred = if save_dir.trim().is_empty() {
         crate::config::default_captures_dir()
     } else {
         PathBuf::from(save_dir.trim())
     };
-    fs::create_dir_all(&dir).map_err(|e| format!("Create save dir error: {}", e))?;
-    Ok(dir.join(generate_timestamp_filename()))
+
+    let dir = if fs::create_dir_all(&preferred).is_ok() {
+        preferred
+    } else {
+        let fallback = crate::config::default_captures_dir();
+        fs::create_dir_all(&fallback).map_err(|e| format!("Create save dir error: {}", e))?;
+        fallback
+    };
+
+    let mut st = Win32SystemTime::default();
+    unsafe {
+        GetLocalTime(&mut st);
+    }
+    reserve_unique_png_in_dir(&dir, fmt, &st)
 }
 
-/// Ghi tệp PNG RGBA độ phân giải gốc 100% không suy hao (bảo toàn trọn vẹn kênh Alpha trong suốt!).
+fn reserve_unique_png_in_dir(
+    dir: &Path,
+    fmt: SaveNameFormat,
+    st: &Win32SystemTime,
+) -> Result<PathBuf, String> {
+    use std::fs::OpenOptions;
+    use std::io::ErrorKind;
+
+    match fmt {
+        SaveNameFormat::WinSequential => {
+            let mut next_idx = scan_max_win_screenshot_index(dir).saturating_add(1).max(1);
+            for _ in 0..10_000 {
+                let candidate = dir.join(format!("Screenshot ({}).png", next_idx));
+                match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+                    Ok(_) => return Ok(candidate),
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                        next_idx = next_idx.saturating_add(1);
+                    }
+                    Err(e) => return Err(format!("Reserve PNG path error: {}", e)),
+                }
+            }
+            Err("Too many sequential screenshots in folder.".to_string())
+        }
+        SaveNameFormat::DateOnlySeq
+        | SaveNameFormat::DateTimeFull
+        | SaveNameFormat::PrefixDateTime => {
+            let stem = match fmt {
+                SaveNameFormat::DateOnlySeq => {
+                    format!("{:04}-{:02}-{:02}", st.year, st.month, st.day)
+                }
+                SaveNameFormat::DateTimeFull => format!(
+                    "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+                    st.year, st.month, st.day, st.hour, st.minute, st.second
+                ),
+                SaveNameFormat::PrefixDateTime => format!(
+                    "Screenshot_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+                    st.year, st.month, st.day, st.hour, st.minute, st.second
+                ),
+                SaveNameFormat::WinSequential => unreachable!(),
+            };
+
+            let first = dir.join(format!("{}.png", stem));
+            match OpenOptions::new().write(true).create_new(true).open(&first) {
+                Ok(_) => return Ok(first),
+                Err(e) if e.kind() != ErrorKind::AlreadyExists => {
+                    return Err(format!("Reserve PNG path error: {}", e));
+                }
+                Err(_) => {}
+            }
+
+            for seq in 2..=10_000u32 {
+                let candidate = dir.join(format!("{} ({}).png", stem, seq));
+                match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+                    Ok(_) => return Ok(candidate),
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(format!("Reserve PNG path error: {}", e)),
+                }
+            }
+            Err("Too many duplicate screenshots with same date stem.".to_string())
+        }
+    }
+}
+
+fn scan_max_win_screenshot_index(dir: &Path) -> u32 {
+    let mut max_idx = 0u32;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    for ent in entries.flatten() {
+        let fname = ent.file_name();
+        let s = fname.to_string_lossy();
+        // Khớp `Screenshot (N).png` (không phân biệt hoa thường phần đuôi `.png`)
+        if let Some(rest) = s.strip_prefix("Screenshot (") {
+            if let Some(end_paren) = rest.find(')') {
+                let tail = &rest[end_paren + 1..];
+                if tail.eq_ignore_ascii_case(".png") {
+                    if let Ok(n) = rest[..end_paren].trim().parse::<u32>() {
+                        max_idx = max_idx.max(n);
+                    }
+                }
+            }
+        }
+    }
+    max_idx
+}
+
+/// Ghi tệp PNG RGBA độ phân giải gốc 100% không suy hao (bảo toàn trọn vẹn kênh Alpha trong suốt!),
+/// chống lỗi khóa tệp tạm thời (`SharingViolation` / `os error 32`) từ Windows Defender / OneDrive / Explorer!
 pub fn write_bgra_png_atomic(
     full_path: &Path,
     width: u32,
     height: u32,
     bgra_top_down: &[u8],
 ) -> Result<(), String> {
-    let png_bytes = encode_rgba_png_bytes(width, height, bgra_top_down)?;
-    let tmp_path = full_path.with_extension("png.tmp");
-    {
-        let file = File::create(&tmp_path).map_err(|e| format!("Create temp PNG error: {}", e))?;
-        let mut w = BufWriter::new(file);
-        std::io::Write::write_all(&mut w, &png_bytes)
-            .map_err(|e| format!("Write temp PNG error: {}", e))?;
+    if let Some(parent) = full_path.parent() {
+        let _ = fs::create_dir_all(parent);
     }
-    fs::rename(&tmp_path, full_path).map_err(|e| format!("Rename PNG error: {}", e))?;
+    let png_bytes = encode_rgba_png_bytes(width, height, bgra_top_down)?;
+
+    let pid = std::process::id();
+    let tmp_name = format!(
+        "{}.{}.wpe.tmp",
+        full_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "shot.png".to_string()),
+        pid
+    );
+    let tmp_path = full_path.with_file_name(tmp_name);
+
+    if let Ok(file) = File::create(&tmp_path) {
+        let mut w = BufWriter::new(file);
+        if std::io::Write::write_all(&mut w, &png_bytes).is_ok()
+            && std::io::Write::flush(&mut w).is_ok()
+        {
+            drop(w);
+            for attempt in 0..3 {
+                if fs::rename(&tmp_path, full_path).is_ok() {
+                    return Ok(());
+                }
+                if attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
+
+    // Dự phòng ghi trực tiếp vào `full_path` (đặc biệt khi `full_path` đã được giữ chỗ `create_new` hoặc Defender đang quét `.tmp`)
+    let file = File::create(full_path).map_err(|e| format!("Create PNG error: {}", e))?;
+    let mut w = BufWriter::new(file);
+    std::io::Write::write_all(&mut w, &png_bytes).map_err(|e| format!("Write PNG error: {}", e))?;
+    std::io::Write::flush(&mut w).map_err(|e| format!("Flush PNG error: {}", e))?;
     Ok(())
 }
 
@@ -562,15 +694,17 @@ extern "system" {
     fn GetLocalTime(lpSystemTime: *mut Win32SystemTime);
 }
 
-fn generate_timestamp_filename() -> String {
+pub fn sample_local_date_strings() -> (String, String) {
     let mut st = Win32SystemTime::default();
     unsafe {
         GetLocalTime(&mut st);
     }
-    format!(
-        "Screenshot_{:04}-{:02}-{:02}_{:02}{:02}{:02}_{:03}.png",
-        st.year, st.month, st.day, st.hour, st.minute, st.second, st.milliseconds
-    )
+    let ymd = format!("{:04}-{:02}-{:02}", st.year, st.month, st.day);
+    let ymd_hms = format!(
+        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        st.year, st.month, st.day, st.hour, st.minute, st.second
+    );
+    (ymd, ymd_hms)
 }
 
 #[cfg(test)]
@@ -621,5 +755,64 @@ mod tests {
         assert!(w2 > 200 && h2 > 140);
         // Rìa ngoài cùng (0,0) khi chọn nền Trắng phải là #FFFFFF trắng tinh và alpha = 255
         assert_eq!(&white_with_sh[0..4], &[255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn save_name_formats_handle_duplicates_and_sequences_atomically() {
+        let tmp_dir = std::env::temp_dir().join(format!("wpe_test_fmt_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+
+        let st = Win32SystemTime {
+            year: 2026,
+            month: 12,
+            day_of_week: 3,
+            day: 2,
+            hour: 1,
+            minute: 15,
+            second: 42,
+            milliseconds: 123,
+        };
+
+        // 1. DateOnlySeq: 2026-12-02.png -> 2026-12-02 (2).png -> 2026-12-02 (3).png
+        let p1 = reserve_unique_png_in_dir(&tmp_dir, SaveNameFormat::DateOnlySeq, &st).unwrap();
+        let p2 = reserve_unique_png_in_dir(&tmp_dir, SaveNameFormat::DateOnlySeq, &st).unwrap();
+        let p3 = reserve_unique_png_in_dir(&tmp_dir, SaveNameFormat::DateOnlySeq, &st).unwrap();
+        assert_eq!(p1.file_name().unwrap().to_str().unwrap(), "2026-12-02.png");
+        assert_eq!(
+            p2.file_name().unwrap().to_str().unwrap(),
+            "2026-12-02 (2).png"
+        );
+        assert_eq!(
+            p3.file_name().unwrap().to_str().unwrap(),
+            "2026-12-02 (3).png"
+        );
+
+        // Kiểm tra ghi đè tệp giữ chỗ bằng ảnh thật
+        let tiny_bgra = vec![255u8; 4 * 4 * 4];
+        write_bgra_png_atomic(&p1, 4, 4, &tiny_bgra).unwrap();
+        assert!(fs::metadata(&p1).unwrap().len() > 40);
+
+        // 2. DateTimeFull: 2026-12-02_01-15-42.png -> 2026-12-02_01-15-42 (2).png
+        let dt1 = reserve_unique_png_in_dir(&tmp_dir, SaveNameFormat::DateTimeFull, &st).unwrap();
+        let dt2 = reserve_unique_png_in_dir(&tmp_dir, SaveNameFormat::DateTimeFull, &st).unwrap();
+        assert_eq!(
+            dt1.file_name().unwrap().to_str().unwrap(),
+            "2026-12-02_01-15-42.png"
+        );
+        assert_eq!(
+            dt2.file_name().unwrap().to_str().unwrap(),
+            "2026-12-02_01-15-42 (2).png"
+        );
+
+        // 3. WinSequential nối tiếp sau Screenshot (339).png -> Screenshot (340).png
+        fs::write(tmp_dir.join("Screenshot (339).png"), b"dummy").unwrap();
+        let ws = reserve_unique_png_in_dir(&tmp_dir, SaveNameFormat::WinSequential, &st).unwrap();
+        assert_eq!(
+            ws.file_name().unwrap().to_str().unwrap(),
+            "Screenshot (340).png"
+        );
+
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

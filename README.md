@@ -1,114 +1,166 @@
-# Win PrintScreen Enhance
+<div align="center">
+  <img src="assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
+  <h1>Win PrintScreen Enhance</h1>
+  <p><b> Công cụ chụp màn hình gọn nhẹ cho Windows 11: Chụp thông minh, tốc độ phản hồi nhanh và giữ trọn luồng xử lý của Snipping Tool. </b></p>
 
-**Trình nâng cấp phím chụp màn hình chuẩn Native cho Windows 11** — Giữ trọn 100% cảm giác quen thuộc của trình chụp gốc Windows 11 (`Snipping Tool` / `ScreenClippingHost`), nhưng phản hồi tức thì (`< 5 ms`), nhận diện cửa sổ chuẩn ShareX/Snagit, tinh chỉnh lại khung chọn sau khi quét, và chạy ngầm siêu nhẹ bằng **1 tệp `.exe` Rust Native duy nhất (`~1 MB`, `0% CPU` khi chờ, không kết nối mạng)**.
+  <p>
+    <b>Tiếng Việt</b> · <a href="docs/README_EN.md">English</a>
+  </p>
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?logo=windows11&logoColor=white)](#)
-[![Language](https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20WinRT-DEA584?logo=rust&logoColor=black)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-22C55E.svg)](LICENSE)
+  <p>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.0-107C10?style=flat-square&logo=github" alt="Release v0.8.0" /></a>
+    <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.1%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.1 MB" /></a>
+    <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
+  </p>
 
-> **English Summary:** *Win PrintScreen Enhance* is a single-binary, zero-telemetry Rust Win32/DWM/WinRT enhancement for the stock Windows 11 screen clipper. It preserves 1:1 native Windows 11 UX (smoky gray scrim, Fluent 2 top bar, native Hero Toast notification, seamless handoff to Snipping Tool OneOCR & Screen Recorder) while adding `< 5 ms` instant wake, ShareX/Snagit Z-order smart window snap, post-capture crop handles, 6 per-mode hotkeys, 4 post-capture toolbar themes, an eyedropper, and a 4-layer hotkey restore guard.
+  <br />
 
----
+  <p>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
+      <img src="assets/download-vi.svg" height="52" alt="Tải xuống WinPrintScreenEnhance.exe" />
+    </a>
+  </p>
 
-## 1. Bảng so sánh với trình chụp gốc của Windows 11 (`Snipping Tool`)
+  <p>
+    <a href="#giới-thiệu">Giới thiệu</a> ·
+    <a href="#chụp-thông-minh-hoạt-động-thế-nào">Chụp thông minh</a> ·
+    <a href="#giao-diện-thực-tế">Giao diện</a> ·
+    <a href="#so-sánh-với-trình-chụp-gốc-windows-11">So sánh</a> ·
+    <a href="#cài-đặt-và-biên-dịch">Cài đặt</a>
+  </p>
 
-### A. Điểm giống hệt 1:1 (Giữ nguyên thói quen gốc của người dùng Windows 11)
+  <br />
 
-| Khía cạnh trải nghiệm | Trình chụp gốc Windows 11 | Win PrintScreen Enhance |
-|---|---|---|
-| **Phím tắt quen thuộc** | `PrintScreen`, `Win + Shift + S`, `Alt + PrintScreen` | Giữ nguyên 100% các phím gốc; khi thoát tự trả lại toàn bộ phím cho Windows |
-| **Hiệu ứng xám phủ mờ & quét sáng** | Màn hình phủ xám mờ, quét chọn tới đâu sáng rõ 100% tới đó | Tái tạo chuẩn lớp phủ xám khói `Smoky Gray Scrim` + cắt sáng `Spotlight Cutout` và tự ẩn thanh đỉnh khi kéo chuột |
-| **Ngôn ngữ thiết kế Microsoft Fluent 2** | `Segoe UI Variable` + `Segoe Fluent Icons`, tự đồng bộ Sáng / Tối | Đồng bộ Light/Dark Mode theo hệ thống, bo góc WinUI 3, Tooltip trễ tự nhiên kèm hiệu ứng fade-in/out 60 FPS |
-| **Đầy đủ các kiểu chụp & quay gốc** | Chữ nhật, Cửa sổ, Toàn màn hình, Vùng tự do, Quay màn hình | Hỗ trợ trọn vẹn cả 5 chế độ; phần Quay màn hình kết nối trực tiếp vào engine quay video gốc của Windows 11 |
-| **Thông báo Hero Toast & Hậu kỳ OCR** | Bắn thông báo góc dưới phải kèm ảnh xem trước, bấm mở Snipping Tool | Bắn thông báo **WinRT `ToastGeneric` Hero Image** y hệt bản gốc vào Action Center (`Win + N`), bấm mở thẳng trong **Snipping Tool** (vẽ chú thích & trích xuất chữ **OneOCR**) |
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.png" />
+    <img src="assets/hero-dark.png" width="100%" alt="Giao diện Win PrintScreen Enhance" />
+  </picture>
+</div>
 
-### B. Điểm vượt trội hoàn toàn so với trình chụp gốc
+<br />
 
-| Hạng mục nâng cấp | Trình chụp gốc Windows 11 (`ScreenClippingHost`) | Win PrintScreen Enhance (`v0.8.0`) |
-|---|---|---|
-| **Tốc độ mở lớp phủ chụp** | Trễ `300 – 900 ms` (phải khởi tạo tiến trình XAML/UWP) | **Tức thì `< 5 ms`** (vẽ trực tiếp bằng GDI DIB + DWM trong RAM) |
-| **Tốc độ hiện thông báo sau chụp** | Thường trễ `0.8 – 2.0 giây` sau khi thả chuột | **`4.6 – 11.7 ms` ngay khi nhả chuột** nhờ luồng MTA làm nóng sẵn (`wpe-toast-mta`) |
-| **Bắt cửa sổ thông minh & Khử viền góc bo** | Phải đổi tay sang *Window*; chụp cửa sổ bo góc hay dính 4 góc nền tối phía sau | **Chuẩn ShareX / CleanShot X:** Tự bắt cửa sổ theo Z-order, **tự khử sạch 4 góc đen của cửa sổ bo tròn Windows 11** sang **Trong suốt (`PNG` Alpha)** hoặc **Màu trắng**, kèm tùy chọn **Giữ / Bỏ đổ bóng cửa sổ** sạch không dính chữ nền |
-| **Chỉnh lại vùng chụp sau khi thả chuột** | Không có — quét lệch 1px phải hủy chụp lại từ đầu | Tùy chọn **Chép vào Clipboard & hiện thanh chỉnh sửa**: chép ngay vào Clipboard khi nhả chuột, đồng thời hiện **8 tay nắm kéo chỉnh lại biên** |
-| **Phím tắt riêng cho từng chế độ** | Chỉ có phím mở chung (`PrtScn` / `Win+Shift+S` / `Win+Shift+R`) | **6 ô gán phím tắt độc lập** cho từng kiểu: *Chụp thông minh, Chữ nhật, Cửa sổ, Toàn màn hình, Tự do, Quay màn hình* |
-| **Chuyển đổi Chụp ảnh ↔ Quay phim** | Chuyển chế độ chậm, mất vùng vừa căn | **Giữ lâu nhất có thể (`Hold-Until-Record`):** Trượt qua lại `[📷] ↔ [🎥]` độ trễ `0 ms`, bảo toàn nguyên khung vùng đã chọn; chỉ gọi trình quay gốc của Windows đúng lúc bấm **`● Bắt đầu`** |
-| **Bắt phím xuyên cửa sổ quyền Admin** | Hay kẹt phím hoặc lỡ bung Start Menu khi đang mở app Admin | Luồng `WH_KEYBOARD_LL` thời gian thực tách biệt (`< 0.005 ms`), không bung Start Menu nhầm và không bị Windows gỡ hook |
-| **Tùy biến Sáng/Tối, Ngôn ngữ & Giao diện** | Phụ thuộc cứng vào gói ngôn ngữ Store | **Sáng / Tối tự động theo Windows** (kể cả menu chuột phải System Tray), **Song ngữ Anh – Việt (`En–Vi`) tự nhận diện theo Windows**, **4 phong cách thanh hậu kỳ** (`Windows 11`, `macOS`, `Linux`, `Huawei`) + tay nắm `⋮⋮` kéo tự do |
-| **Công cụ hút màu màn hình (`Eyedropper`)** | Không có (phải cài thêm PowerToys) | Tích hợp sẵn **Ống hút màu `#HEX`** trực tiếp trên thanh chụp |
-| **Độ ổn định System Tray & Khởi động** | Tiến trình nền nặng (`40 – 90 MB` RAM) | **1 file `.exe` `~1 MB`**, `~8 – 14 MB` RAM, khởi động ẩn vào khay `< 0.3 ms` **không xoay vòng chuột**, tự ghim icon cạnh đồng hồ |
-| **An toàn trả lại phím hệ thống** | N/A | **Bảo vệ 4 lớp** (Thoát thường, Tắt máy `WM_ENDSESSION`, Panic/SEH, và tiến trình canh gác `--restore-guard` `0% CPU` trả phím ngay cả khi bị *End Task*) |
+## Giới thiệu
 
----
+Tôi viết phần mềm này vì quá khó chịu với sự ngớ ngẩn của công cụ chụp màn hình mặc định trên Windows. Mỗi lần bấm chụp, nó luôn bắt tôi phải chọn kiểu chụp trước và cho cảm giác mở lên rất nặng nề. Ngược lại, tôi hoàn toàn thích các bước xử lý sau khi chụp của Windows, nhất là khả năng nhận diện chữ (OCR) cùng giao diện đơn giản, dễ dùng trong Snipping Tool.
 
-## 2. Cấu trúc 5 Tab Cài đặt & Giá trị Mặc định Xuất xưởng (`v0.8.0`)
+Vì vậy tôi quyết định viết **Win PrintScreen Enhance** để cải thiện hầu như mọi điểm yếu của phần mềm gốc: tăng tốc độ xử lý, thêm khả năng **Chụp thông minh**, mở rộng hệ thống tùy chọn như các phần mềm chụp ảnh trả phí, và giữ nguyên giao diện đơn giản, dễ sử dụng của Windows.
 
-1. **Phím tắt (`Shortcuts`):** `PrintScreen` (**Bật**), `Win + Shift + S` (**Bật**), và 6 ô gán phím tắt riêng cho từng chế độ chụp (mặc định **Không dùng / None** để không xung đột ứng dụng khác).
-2. **Khi chụp (`Capture`):**
-   - Chế độ chụp mặc định: **Chụp thông minh (`Smart select`)**.
-   - Sau khi chọn vùng chụp: **Chỉ chép vào Clipboard** *(mặc định chuẩn 1 bước của Windows 11)* hoặc **Chép vào Clipboard và hiện thanh chỉnh sửa**.
-   - Khi chụp cửa sổ: Tùy chọn **Nền góc bo tròn** (**Trong suốt** / *Màu trắng*) và **Đổ bóng cửa sổ** (**Bỏ bóng** / *Giữ bóng*).
-3. **Sau khi chụp (`After capture`):** Hiện thông báo sau khi chụp (**Bật**), mở ngay trong Snipping Tool (**Tắt**), tự động lưu tệp PNG (**Tắt**), thư mục lưu mặc định `Pictures\Screenshots`.
-4. **Giao diện (`Appearance`):** Chế độ màu **Theo Windows (`Use system setting`)**, khung chọn chế độ chụp **Mặc định Windows 11**, thanh hậu kỳ **Windows 11** (`Windows 11 / macOS / Linux / Huawei`), vị trí khung chọn ở lần chụp tiếp **Về mặc định (`Reset`)**.
-5. **Chung (`General`):** Ngôn ngữ hiển thị **Theo Windows (`Use system setting` — Tiếng Việt / English)**, khởi động cùng Windows (**Tắt**), khởi động thu nhỏ vào khay (**Tắt**), thu nhỏ vào khay khi đóng cửa sổ (**Bật**), và mở nhanh nơi lưu cấu hình (`config.json` & `Registry`).
+> [!TIP]
+> Phần mềm hoàn toàn miễn phí, mã nguồn mở, không quảng cáo và không kết nối mạng. Toàn bộ chương trình nằm gọn trong 1 tệp `WinPrintScreenEnhance.exe` khoảng `1.1 MB`, tải về là chạy ngay mà không cần cài đặt.
 
----
+## Chụp thông minh hoạt động thế nào
 
-## 3. Cài đặt & Biên dịch từ mã nguồn
+Mạnh nhất ở phần mềm này là chế độ **Chụp thông minh**. Khi bấm `PrintScreen` hoặc `Win + Shift + S`, bạn thao tác trực tiếp ngay trên màn hình mà không cần bấm chọn chế độ trước:
 
-### Chạy trực tiếp bản phát hành (Portable)
-1. Tải `WinPrintScreenEnhance.exe` từ mục **Releases**.
-2. Chạy trực tiếp (không cần cài đặt, không cần quyền Administrator). Biểu tượng sẽ xuất hiện ngay trên khay hệ thống cạnh đồng hồ Windows 11.
+- Đưa chuột tới đâu, khung viền tự bắt đúng cửa sổ đang nằm trên cùng tại vị trí đó. Nhấp chuột trái một lần là chụp gọn cửa sổ đó ngay.
+- Lăn con lăn chuột để thu khung chọn vào phần nội dung bên trong hoặc từng vùng con của cửa sổ; lăn ngược lại để mở rộng ra cửa sổ cha.
+- Nhấn giữ và kéo chuột trái tại bất kỳ đâu nếu bạn muốn tự quét vùng chữ nhật thay vì chụp cả cửa sổ.
+- Khi chụp cửa sổ bo tròn 4 góc trên Windows 11, phần mềm tự xử lý sạch phần nền đen thừa ở 4 góc sang nền trong suốt (hoặc nền trắng) và cho phép chọn giữ hay bỏ bóng đổ của cửa sổ.
 
-### Tự biên dịch từ mã nguồn (Build from Source)
-Yêu cầu: **Windows 11 (x64)** + [Rust Toolchain (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/).
+## Các tính năng khác
+
+- Mở màn hình chụp ngay khi bấm phím (`< 5 ms`); hiện thông báo Windows ngay sau khi chụp để mở thẳng ảnh vừa chụp vào Snipping Tool (nhận diện chữ OCR, vẽ chú thích, cắt ảnh).
+- Tích hợp nút chuyển sang chế độ quay video màn hình gốc của Windows ngay trên thanh chọn chế độ chụp, giữ nguyên vùng chọn khi đổi qua lại giữa chụp ảnh và quay phim.
+- Cho phép đặt phím tắt riêng cho từng kiểu chụp: Chụp thông minh, Vùng chữ nhật, Cửa sổ, Toàn màn hình, Tự do và Quay video. Bắt được phím tắt ngay cả khi đang mở ứng dụng chạy quyền Admin.
+- Hai cách xử lý sau khi chọn vùng chụp: chỉ lưu thẳng vào Clipboard, hoặc lưu vào Clipboard kèm hiện khung 8 điểm kéo để căn chỉnh lại vùng chụp.
+- Bốn kiểu khung nút tinh chỉnh sau khi chụp (Windows 11, macOS, Linux, Huawei) và tùy chọn tự nhớ vị trí khung ở lần chụp sau.
+- Tích hợp ống hút lấy mã màu `#HEX` có kính lúp phóng đại từng điểm ảnh.
+- Tự động lưu ảnh PNG kèm 4 kiểu đặt tên tệp chống ghi đè: chỉ ngày tháng kèm số thứ tự khi trùng (`2026-12-02.png`, `2026-12-02 (2).png`), đầy đủ ngày giờ phút giây (`2026-12-02_14-30-05.png`), `Screenshot + Ngày giờ` hoặc đánh số nối tiếp kiểu Windows (`Screenshot (1).png`).
+- Tự động đổi giao diện Sáng / Tối và ngôn ngữ Tiếng Việt / Tiếng Anh theo cài đặt của Windows.
+- Nằm gọn ở khay hệ thống (`~8 - 14 MB` RAM), khởi động nhanh không gây quay chuột và tự trả lại toàn bộ phím tắt cho Windows ngay khi tắt phần mềm.
+
+## Giao diện thực tế
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="image/WSE%20(1).png" width="360" alt="Menu chế độ chụp" /><br />
+      <img src="image/WSE%20(2).png" width="360" alt="Thanh công cụ chụp" /><br />
+      <sub><b>Thanh công cụ chụp & Menu chế độ</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="image/WSE%20(7).png" alt="Tab Phím tắt" /><br />
+      <sub><b>Đặt phím tắt riêng cho từng kiểu chụp</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="image/WSE%20(3).png" alt="Tab Khi chụp" /><br />
+      <sub><b>Tùy chọn chế độ mặc định & thao tác sau chọn vùng</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="image/WSE%20(5).png" alt="Tab Giao diện" /><br />
+      <sub><b>4 kiểu thanh tinh chỉnh & chế độ màu Sáng / Tối</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="image/WSE%20(4).png" alt="Tab Sau khi chụp" /><br />
+      <sub><b>Thông báo Windows, Snipping Tool & tự lưu PNG</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="image/WSE%20(6).png" alt="Tab Chung" /><br />
+      <sub><b>Ngôn ngữ, khay hệ thống & nơi lưu cấu hình</b></sub>
+    </td>
+  </tr>
+</table>
+
+## So sánh với trình chụp gốc Windows 11
+
+| Hạng mục | Trình chụp gốc Windows 11 | Win PrintScreen Enhance |
+| :--- | :--- | :--- |
+| **Tốc độ mở màn hình chụp** | Trễ `300 - 900 ms` do khởi tạo tiến trình XAML | Mở ngay `< 5 ms` từ bộ nhớ đệm GDI / DWM |
+| **Chế độ chụp khi vừa bấm phím** | Bắt chọn trước Vùng chữ nhật hoặc Cửa sổ | **Chụp thông minh**: nhấp chọn cửa sổ, lăn chọn vùng con, kéo quét vùng tự do |
+| **Góc bo tròn & đổ bóng cửa sổ** | Dễ dính 4 góc nền tối phía sau cửa sổ | Tự tách sạch 4 góc sang trong suốt hoặc trắng; tùy chọn giữ / bỏ bóng đổ |
+| **Căn chỉnh lại vùng chụp** | Không hỗ trợ, lệch tay phải chụp lại | Có tùy chọn giữ khung 8 điểm kéo để chỉnh lại biên chụp |
+| **Phím tắt từng chế độ** | Chỉ có phím mở chung | 6 ô đặt phím tắt riêng cho từng chế độ chụp & quay |
+| **Hậu kỳ OCR & Quay video** | Có sẵn trong Snipping Tool | Kết nối trực tiếp sang đúng Snipping Tool OCR & trình quay gốc của Windows |
+| **Ống hút màu `#HEX`** | Không có | Có sẵn trên thanh chụp kèm kính lúp điểm ảnh |
+| **Dung lượng & RAM chạy nền** | `40 - 90 MB` RAM | 1 tệp `.exe` `~1.1 MB`, `~8 - 14 MB` RAM, `0%` CPU khi chờ |
+
+## Cài đặt và biên dịch
+
+### 1. Chạy trực tiếp bản Portable (Khuyên dùng)
+
+1. Tải tệp [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) tại trang [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest).
+2. Mở tệp vừa tải. Biểu tượng ứng dụng sẽ nằm ở khay hệ thống cạnh đồng hồ Windows 11 (không cần cài đặt, không cần quyền Admin).
+
+### 2. Tự biên dịch từ mã nguồn
+
+Yêu cầu: Windows 11 (x64) và [Rust Toolchain (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/).
 
 ```powershell
-git clone https://github.com/pitroytech2/win-printscreen-enhance.git
-cd win-printscreen-enhance
+git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
+cd Win-PrintScreen-Enhance
 
-# Chạy kiểm thử máy trạng thái giao diện (FSM UI Gates)
 cargo test
-
-# Biên dịch bản Release tối ưu (Zero-Console GUI)
 cargo build --release --bin WinPrintScreenEnhance
 ```
 
-Tệp thực thi độc lập nằm tại: `target\release\WinPrintScreenEnhance.exe`.
+Tệp thực thi sau khi biên dịch nằm tại `target\release\WinPrintScreenEnhance.exe`.
 
-### Tham số dòng lệnh hỗ trợ
-- *(Không tham số)*: Mở cửa sổ Cài đặt (hoặc ẩn vào khay nếu bật *Khởi động thu nhỏ vào khay hệ thống*).
-- `--startup` / `--tray` / `--silent`: Khởi động ngầm tuyệt đối vào System Tray.
-- `--capture` / `-c`: Mở ngay lớp phủ chụp màn hình (nếu ứng dụng đang chạy sẵn dưới khay sẽ kích hoạt ngay phiên đang chạy qua IPC nội bộ).
+<details>
+<summary><b>Tham số dòng lệnh & Nơi lưu cấu hình</b></summary>
 
----
+<br />
 
-## 4. Minh bạch Lưu trữ, Quyền riêng tư & Dọn dẹp sạch 100%
+**Tham số dòng lệnh:**
+- *(Không tham số)*: Mở cửa sổ Cài đặt (hoặc ẩn vào khay nếu đã bật *Khởi động thu nhỏ vào khay hệ thống*).
+- `--startup` / `--tray` / `--silent`: Khởi động ẩn trực tiếp vào khay hệ thống.
+- `--capture` / `-c`: Kích hoạt màn hình chụp ngay lập tức.
 
-- **100% Offline — Không Telemetry:** Ứng dụng không mở bất kỳ kết nối mạng nào (`WinInet` / `WinHTTP` / `Winsock` hoàn toàn không có trong cây phụ thuộc).
-- **Nơi lưu cấu hình & bộ đệm:**
-  - Tệp cấu hình JSON: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
-  - Nhánh Registry cấu hình: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
-  - Bộ đệm ảnh thông báo xoay vòng (tối đa 12 ảnh gần nhất): `%LOCALAPPDATA%\PitroyTech\SmartSnip\Cache`
-  - Khóa khởi động cùng Windows (chỉ tạo khi bật trong Tab *Chung*): `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\SmartSnip`
-- **Tài liệu kiến trúc mã nguồn:**
-  - Bản đồ phân hệ & hàm chi tiết: [`docs/FEATURE_MAP.md`](docs/FEATURE_MAP.md)
-  - Sơ đồ máy trạng thái & cổng khóa giao diện: [`docs/UI_FLOW_STATE_GRAPH.md`](docs/UI_FLOW_STATE_GRAPH.md)
+**Nơi lưu trữ trên máy (100% Offline):**
+- Tệp cấu hình JSON: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
+- Nhánh Registry cấu hình: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
+- Bộ đệm ảnh thông báo xoay vòng (tối đa 12 ảnh): `%LOCALAPPDATA%\PitroyTech\SmartSnip\Cache`
+- Khóa khởi động cùng Windows (chỉ tạo khi bật trong Tab *Chung*): `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\SmartSnip`
+- Tài liệu kiến trúc mã nguồn: [`docs/FEATURE_MAP.md`](docs/FEATURE_MAP.md) · [`docs/UI_FLOW_STATE_GRAPH.md`](docs/UI_FLOW_STATE_GRAPH.md)
 
----
+</details>
 
-## Hình ảnh giao diện thực tế
+## Giấy phép
 
-| Thanh chụp & Chọn chế độ | Phím tắt riêng từng chế độ |
-|---|---|
-| ![Menu chế độ chụp](image/WSE%20(1).png)<br>![Thanh chụp đỉnh màn hình](image/WSE%20(2).png) | ![Tab Phím tắt](image/WSE%20(7).png) |
-
-| Khi chụp & Sau khi chụp | Giao diện & Chung |
-|---|---|
-| ![Tab Khi chụp](image/WSE%20(3).png) | ![Tab Giao diện](image/WSE%20(5).png) |
-| ![Tab Sau khi chụp](image/WSE%20(4).png) | ![Tab Chung](image/WSE%20(6).png) |
-
----
-
-## Giấy phép (License)
-
-Phát hành theo giấy phép mã nguồn mở [MIT License](LICENSE) — Copyright (c) 2026 PitroyTech.
+Phát hành miễn phí theo giấy phép [MIT License](LICENSE). Copyright (c) 2026 PitroyTech.

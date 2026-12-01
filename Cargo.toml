@@ -6,6 +6,7 @@ rust-version = "1.75"
 authors = ["PitroyTech"]
 description = "Native-speed Windows 11 PrintScreen & Snipping Tool enhancer with smart Z-order window snap, per-mode hotkeys, post-capture crop adjust, and zero-telemetry Rust Win32 core."
 license = "MIT"
+repository = "https://github.com/pitroytech2/Win-PrintScreen-Enhance"
 readme = "README.md"
 keywords = ["windows", "screenshot", "snipping-tool", "printscreen", "win32"]
 categories = ["gui", "os::windows-apis"]

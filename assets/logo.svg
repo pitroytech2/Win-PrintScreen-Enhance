@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgBack" x1="24" y1="10" x2="114" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="bgFront" x1="14" y1="26" x2="102" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0078D4"/>
+      <stop offset="100%" stop-color="#005A9E"/>
+    </linearGradient>
+    <filter id="cardShadow" x="4" y="18" width="108" height="108" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#001E3C" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <!-- Back Fluent Layer -->
+  <rect x="28" y="12" width="88" height="88" rx="22" fill="url(#bgBack)"/>
+  <rect x="28.75" y="12.75" width="86.5" height="86.5" rx="21.25" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
+  <!-- Front Fluent Layer -->
+  <g filter="url(#cardShadow)">
+    <rect x="12" y="28" width="88" height="88" rx="22" fill="url(#bgFront)"/>
+    <rect x="12.75" y="28.75" width="86.5" height="86.5" rx="21.25" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.5"/>
+  </g>
+  <!-- Smart Select Dashed Frame & Plus -->
+  <path d="M34 59V53C34 49.6863 36.6863 47 40 47H46" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+  <path d="M46 97H40C36.6863 97 34 94.3137 34 91V85" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+  <path d="M78 85V91C78 94.3137 75.3137 97 72 97H66" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+  <line x1="34" y1="68" x2="34" y2="76" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-opacity="0.85"/>
+  <line x1="53" y1="97" x2="59" y2="97" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-opacity="0.85"/>
+  <!-- Smart Snap Plus Badge -->
+  <line x1="74" y1="43" x2="74" y2="61" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+  <line x1="65" y1="52" x2="83" y2="52" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+</svg>

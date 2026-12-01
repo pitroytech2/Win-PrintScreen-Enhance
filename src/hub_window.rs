@@ -53,8 +53,9 @@ use crate::capture_overlay::{
 };
 use crate::config::{
     config_file_path, load_config, persist_bar_positions_only, save_config, AppConfig,
-    AppThemeMode, CaptureHotkeySlot, HotkeyBinding, HubTab, PostCaptureTheme, SnipMode,
-    TopBarStyle, WindowCornerBg, CONFIG_REGISTRY_SUBKEY, HK_MOD_ALT, HK_MOD_CTRL, HK_MOD_SHIFT,
+    AppThemeMode, CaptureHotkeySlot, HotkeyBinding, HubTab, PostCaptureTheme, SaveNameFormat,
+    SnipMode, TopBarStyle, WindowCornerBg, CONFIG_REGISTRY_SUBKEY, HK_MOD_ALT, HK_MOD_CTRL,
+    HK_MOD_SHIFT,
 };
 use crate::fluent_gfx::{
     draw_h_line, draw_soft_shadow, draw_v_divider, fill_round_rect_aa, make_fluent_icon_font,
@@ -78,6 +79,7 @@ const CMD_TRAY_EXIT: usize = 4004;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HubDropdownKind {
     DefaultSnipMode,
+    SaveNameFormat,
     ThemeMode,
     TopBarStyle,
     Language,
@@ -90,6 +92,7 @@ struct HubDropdownItem {
     label: String,
     selected: bool,
     snip_mode: Option<SnipMode>,
+    save_format: Option<SaveNameFormat>,
     theme_mode: Option<AppThemeMode>,
     top_style: Option<TopBarStyle>,
     app_lang: Option<AppLang>,
@@ -115,6 +118,7 @@ enum HubControlId {
     TglSendWinNotification,
     TglAutoOpenSnip,
     TglAutoSaveFile,
+    ComboSaveNameFormat,
     BtnPickSaveDir,
     BtnOpenSaveDir,
     // Tab 4: Giao diện / Appearance
@@ -1037,6 +1041,42 @@ impl HubAppController {
                 );
                 ry += single_row_h;
 
+                // Định dạng tên tệp lưu (kèm xem trước trực quan ở dòng phụ)
+                let r_fmt = RECT {
+                    left: pane_left,
+                    top: ry,
+                    right: pane_right,
+                    bottom: ry + path_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_fmt,
+                    icon: cfg.save_name_format.fluent_glyph(),
+                    title: t.row_save_name_format().to_string(),
+                    value_subtext: cfg.save_name_format.preview_text(lang),
+                    right_reserve_px: 236,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                let dd_w = self.sc(214);
+                let dd_h = self.sc(32);
+                let dd_y = (r_fmt.top + r_fmt.bottom - dd_h) / 2;
+                self.controls.push(HubHitControl {
+                    id: HubControlId::ComboSaveNameFormat,
+                    hit_rect: RECT {
+                        left: r_fmt.right - self.sc(16) - dd_w,
+                        top: dd_y,
+                        right: r_fmt.right - self.sc(16),
+                        bottom: dd_y + dd_h,
+                    },
+                    gate: g.combo_save_name_format,
+                    visual: ControlVisualKind::DropdownComboBtn {
+                        icon: cfg.save_name_format.fluent_glyph(),
+                    },
+                    selected_or_checked: self.open_dropdown == Some(HubDropdownKind::SaveNameFormat),
+                    label: cfg.save_name_format.label(lang).to_string(),
+                });
+                ry += path_row_h;
+
                 let r4 = RECT {
                     left: pane_left,
                     top: ry,
@@ -1455,6 +1495,7 @@ impl HubAppController {
 
         let anchor_id = match kind {
             HubDropdownKind::DefaultSnipMode => HubControlId::ComboDefaultSnipMode,
+            HubDropdownKind::SaveNameFormat => HubControlId::ComboSaveNameFormat,
             HubDropdownKind::ThemeMode => HubControlId::ComboThemeMode,
             HubDropdownKind::TopBarStyle => HubControlId::ComboTopBarStyle,
             HubDropdownKind::Language => HubControlId::ComboLanguage,
@@ -1470,9 +1511,10 @@ impl HubAppController {
         let lang = self.current_ui_lang();
         let pad = self.sc(5);
         let item_h = self.sc(36);
-        let pop_w = (ctrl.hit_rect.right - ctrl.hit_rect.left).max(self.sc(216));
+        let pop_w = (ctrl.hit_rect.right - ctrl.hit_rect.left).max(self.sc(224));
         let count = match kind {
             HubDropdownKind::DefaultSnipMode => SnipMode::ALL.len() as i32,
+            HubDropdownKind::SaveNameFormat => SaveNameFormat::ALL.len() as i32,
             HubDropdownKind::ThemeMode => AppThemeMode::ALL.len() as i32,
             HubDropdownKind::TopBarStyle => TopBarStyle::ALL.len() as i32,
             HubDropdownKind::Language => AppLang::ALL.len() as i32,
@@ -1506,6 +1548,29 @@ impl HubAppController {
                         label: m.label(lang).to_string(),
                         selected: cur == m,
                         snip_mode: Some(m),
+                        save_format: None,
+                        theme_mode: None,
+                        top_style: None,
+                        app_lang: None,
+                    });
+                }
+            }
+            HubDropdownKind::SaveNameFormat => {
+                let cur = self.runtime.draft_config.save_name_format;
+                for (i, sf) in SaveNameFormat::ALL.iter().copied().enumerate() {
+                    let iy = pop_top + pad + (i as i32) * item_h;
+                    self.dropdown_items.push(HubDropdownItem {
+                        rect: RECT {
+                            left: pop_left + pad,
+                            top: iy,
+                            right: pop_left + pop_w - pad,
+                            bottom: iy + item_h,
+                        },
+                        icon: sf.fluent_glyph(),
+                        label: sf.label(lang).to_string(),
+                        selected: cur == sf,
+                        snip_mode: None,
+                        save_format: Some(sf),
                         theme_mode: None,
                         top_style: None,
                         app_lang: None,
@@ -1527,6 +1592,7 @@ impl HubAppController {
                         label: tm.label(lang).to_string(),
                         selected: cur == tm,
                         snip_mode: None,
+                        save_format: None,
                         theme_mode: Some(tm),
                         top_style: None,
                         app_lang: None,
@@ -1548,6 +1614,7 @@ impl HubAppController {
                         label: st.label(lang).to_string(),
                         selected: cur == st,
                         snip_mode: None,
+                        save_format: None,
                         theme_mode: None,
                         top_style: Some(st),
                         app_lang: None,
@@ -1569,6 +1636,7 @@ impl HubAppController {
                         label: lg.dropdown_label(lang).to_string(),
                         selected: cur == lg,
                         snip_mode: None,
+                        save_format: None,
                         theme_mode: None,
                         top_style: None,
                         app_lang: Some(lg),
@@ -1585,16 +1653,13 @@ impl HubAppController {
         gate: ControlGate,
         checked: bool,
     ) {
-        let hit_w = self.sc(46);
-        let hit_h = self.sc(30);
-        let cy = (row_rect.top + row_rect.bottom) / 2;
         self.controls.push(HubHitControl {
             id,
             hit_rect: RECT {
-                left: row_rect.right - self.sc(16) - hit_w,
-                top: cy - hit_h / 2,
+                left: row_rect.left + self.sc(8),
+                top: row_rect.top + self.sc(2),
                 right: row_rect.right - self.sc(16),
-                bottom: cy + hit_h / 2,
+                bottom: row_rect.bottom - self.sc(2),
             },
             gate,
             visual: ControlVisualKind::InlineToggleSwitch,
@@ -1956,9 +2021,19 @@ impl HubAppController {
                 self.commit_live_config_change();
             }
             HubControlId::TglAutoSaveFile => {
+                self.open_dropdown = None;
                 self.runtime.draft_config.auto_save_file =
                     !self.runtime.draft_config.auto_save_file;
                 self.commit_live_config_change();
+            }
+            HubControlId::ComboSaveNameFormat => {
+                if self.open_dropdown == Some(HubDropdownKind::SaveNameFormat) {
+                    self.open_dropdown = None;
+                } else {
+                    self.open_dropdown = Some(HubDropdownKind::SaveNameFormat);
+                }
+                self.rebuild_control_layout();
+                self.invalidate();
             }
             HubControlId::BtnPickSaveDir => {
                 self.pick_save_folder();
@@ -3321,6 +3396,9 @@ unsafe extern "system" fn hub_wnd_proc(
                     app.hovered_dropdown_idx = None;
                     if let Some(m) = chosen.snip_mode {
                         app.runtime.draft_config.default_snip_mode = m;
+                        app.commit_live_config_change();
+                    } else if let Some(sf) = chosen.save_format {
+                        app.runtime.draft_config.save_name_format = sf;
                         app.commit_live_config_change();
                     } else if let Some(tm) = chosen.theme_mode {
                         app.runtime.draft_config.theme_mode = tm;

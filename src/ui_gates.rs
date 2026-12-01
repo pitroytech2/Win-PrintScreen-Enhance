@@ -1,6 +1,5 @@
 use crate::config::{is_valid_save_dir_path, AppConfig, CaptureHotkeySlot};
 use crate::i18n::{Tr, UiLang};
-use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControlGate {
@@ -150,6 +149,7 @@ pub struct HubUiGates {
     pub tgl_send_win_notification: ControlGate,
     pub tgl_auto_open_snip: ControlGate,
     pub tgl_auto_save_file: ControlGate,
+    pub combo_save_name_format: ControlGate,
     pub btn_pick_save_dir: ControlGate,
     pub btn_open_save_dir: ControlGate,
 
@@ -181,8 +181,6 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
     let is_dirty = state.draft_config != state.saved_config;
     let matches_factory = state.draft_config == AppConfig::factory_default();
     let save_dir_valid = is_valid_save_dir_path(&state.draft_config.save_directory);
-    let save_dir_exists =
-        save_dir_valid && Path::new(state.draft_config.save_directory.trim()).exists();
 
     let busy_reason = if state.overlay_active {
         Some(t.gate_overlay_open())
@@ -244,7 +242,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
 
     let btn_open_save_dir = if state.recording_slot.is_some() {
         ControlGate::locked(t.gate_recording_hotkey())
-    } else if !save_dir_exists {
+    } else if !save_dir_valid {
         ControlGate::locked(t.gate_save_dir_missing())
     } else {
         ControlGate::open("")
@@ -279,6 +277,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         tgl_send_win_notification: gate_open_or_busy(),
         tgl_auto_open_snip,
         tgl_auto_save_file: gate_open_or_busy(),
+        combo_save_name_format: gate_open_or_busy(),
         btn_pick_save_dir,
         btn_open_save_dir,
         combo_theme_mode: gate_open_or_busy(),
