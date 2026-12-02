@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Fast, lightweight screen capture utility for Windows 11 with Smart Select and direct Snipping Tool OCR handoff.</b></p>
+  <p><b>Lightweight native Rust upgrade for Windows 11 PrintScreen: adds Smart Select (click for window, drag for region) and practical capture features to make the built-in tool better.</b></p>
 
   <p>
     <b>English</b> ·
@@ -20,7 +20,7 @@
   <p>
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.3-107C10?style=flat-square&logo=github" alt="Release v0.9.3" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.1%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.1 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.2%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.2 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -54,12 +54,14 @@
 
 ## Introduction
 
-I built this software because I got tired of how clumsy and slow the built-in Windows screen capture tool feels. Every time I press capture, it forces me to choose a capture type first and takes too long to open. At the same time, I really like what Windows does *after* a screenshot is taken, especially text recognition (OCR) and the clean, simple editing interface inside Snipping Tool.
+After years of taking tens of thousands of screenshots for work and using almost every popular free and paid capture tool out there, I got tired of the built-in Windows capture flow and built **Win PrintScreen Enhance** in Rust, keeping only the features that actually matter day to day.
 
-So I wrote **Win PrintScreen Enhance** to fix almost every weakness of the built-in tool: much faster response speed, **Smart Select** capture, extensive customization on par with paid screenshot utilities, and the same clean, familiar Windows interface.
+The app is tiny and feels completely native to Windows 11, while adding the one thing stock Windows still misses: **Smart Select**. Press capture once and the app automatically tells whether you want a window or a region. **Left-click once** to grab a window, or **press and drag** to select a custom area, without switching modes beforehand.
+
+Why keep it so close to the built-in Windows app? Because stock Windows 11 is only clumsy *while* capturing. *After* the shot is taken, the built-in Snipping Tool is already great, with accurate text OCR and clean basic editing. Instead of replacing that with a heavy editor, **Win PrintScreen Enhance** keeps the native Windows post-capture experience intact and upgrades the capture step itself with Smart Select and practical quality-of-life features, just as the name says.
 
 > [!TIP]
-> Completely free, open-source, ad-free, and zero background network activity. The entire app is a single `~1.1 MB` portable `WinPrintScreenEnhance.exe` that runs immediately without installation.
+> Completely free, open-source (MIT), ad-free, and zero background network activity. The entire app is a single `~1.2 MB` portable `WinPrintScreenEnhance.exe` that runs immediately without installation.
 
 ## Smart Select
 
@@ -76,10 +78,10 @@ The strongest feature in this tool is **Smart Select**. When you press `PrintScr
 - Includes a direct switch to the native Windows screen video recorder on the top capture bar while preserving your selected region when switching back and forth.
 - Supports separate custom shortcuts for each mode: Smart Select, Rectangle, Window, Full Screen, Freeform, and Screen Recording. Shortcuts work even when an Administrator window is focused.
 - Two workflows after selecting an area: copy straight to the Clipboard, or copy to the Clipboard and keep an 8-handle frame open to fine-tune the edges.
-- Four post-capture toolbar styles, customizable Smart Select border color (6 presets plus full RGB picker), optional border glow toggle, and toolbar position memory.
+- Four post-capture toolbar styles, customizable Smart Select border color (6 presets plus full RGB picker), solid or dashed border styles, optional border glow with an adjustable thickness slider (`0% - 100%`), and toolbar position memory.
 - Built-in `#HEX` color picker with a pixel magnifier.
 - Automatic PNG saving with 4 collision-safe filename formats: date with sequence on duplicate (`2026-12-02.png`, `2026-12-02 (2).png`), full date and time (`2026-12-02_14-30-05.png`), `Screenshot + Date & time`, or sequential numbering (`Screenshot (1).png`).
-- Manual 1-click update button in Settings that checks GitHub Releases on demand, verifies SHA-256, and replaces the current `.exe` in place (never checks automatically in the background).
+- Manual 1-click update button on the Settings sidebar that checks GitHub Releases on demand, verifies SHA-256, and replaces the current `.exe` in place (never checks automatically in the background).
 - Automatically follows Windows Light / Dark theme and system display language (English / Vietnamese).
 - Stays quietly in the system tray (`~8 - 14 MB` RAM), starts instantly without spinning the mouse cursor, and restores all default keys to Windows as soon as you quit.
 
@@ -125,7 +127,7 @@ The strongest feature in this tool is **Smart Select**. When you press `PrintScr
 | **Per-mode shortcuts** | General trigger keys only | 6 independent shortcut slots for every capture and recording mode |
 | **Auto-save filename formats** | Single fixed naming pattern | 4 formats (`Date + sequence`, `Full date & time`, `Screenshot + Date & time`, `Screenshot (N)`) |
 | **Color picker (`#HEX`)** | Not included | Built into the top capture bar with pixel zoom |
-| **Memory footprint** | `40 - 90 MB` background RAM | Single `~1.1 MB` `.exe`, `~8 - 14 MB` RAM, `0%` idle CPU |
+| **Memory footprint** | `40 - 90 MB` background RAM | Single `~1.2 MB` `.exe`, `~8 - 14 MB` RAM, `0%` idle CPU |
 
 ## Installation & Build
 

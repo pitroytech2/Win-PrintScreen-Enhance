@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Công cụ chụp màn hình gọn nhẹ cho Windows 11: Chụp thông minh, phản hồi nhanh và kết nối thẳng vào Snipping Tool.</b></p>
+  <p><b>Bản nâng cấp gọn nhẹ bằng Rust cho Windows 11 PrintScreen: bổ sung Chụp thông minh (nhấp 1 lần chụp cửa sổ, kéo thả chụp vùng) cùng các tiện ích thực chiến giúp bản gốc tốt hơn.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -20,7 +20,7 @@
   <p>
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.3-107C10?style=flat-square&logo=github" alt="Release v0.9.3" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.1%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.1 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.2%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.2 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -46,12 +46,14 @@
 
 ## Giới thiệu
 
-Tôi viết phần mềm này vì quá khó chịu với sự ngớ ngẩn của công cụ chụp màn hình mặc định trên Windows. Mỗi lần bấm chụp, nó luôn bắt tôi phải chọn kiểu chụp trước và cho cảm giác mở lên rất nặng nề. Ngược lại, tôi hoàn toàn thích các bước xử lý sau khi chụp của Windows, nhất là khả năng nhận diện chữ (OCR) cùng giao diện đơn giản, dễ dùng trong Snipping Tool.
+Công việc suốt nhiều năm qua cần chụp tới hàng vạn tấm ảnh màn hình và đã dùng qua hầu hết các phần mềm chụp ảnh nổi tiếng cả trả phí lẫn miễn phí, mình quá chán sự bất tiện khi bấm chụp của ứng dụng mặc định trên Windows nên tự viết **Win PrintScreen Enhance** bằng Rust, chắt lọc lại đúng những gì hữu dụng nhất.
 
-Vì vậy tôi quyết định viết **Win PrintScreen Enhance** để cải thiện hầu như mọi điểm yếu của phần mềm gốc: tăng tốc độ xử lý, thêm khả năng **Chụp thông minh**, mở rộng hệ thống tùy chọn như các phần mềm chụp ảnh trả phí, và giữ nguyên giao diện đơn giản, dễ sử dụng của Windows.
+Ứng dụng siêu nhẹ, mang trải nghiệm thuần gốc (native) y hệt Windows 11 nhưng bổ sung tính năng quan trọng nhất mà Windows mãi chưa có: **Chụp thông minh (Smart Select)**. Bạn chỉ cần bấm phím chụp, phần mềm tự nhận biết ý định ngay trên màn hình: muốn chụp cửa sổ thì **nhấp chuột trái 1 lần**, muốn chụp vùng tùy ý thì **nhấn giữ chuột trái và kéo thả**, không cần chọn chế độ trước.
+
+Lý do phần mềm giữ trọn phong cách gốc của Windows rất đơn giản: công cụ mặc định của Windows 11 hiện nay chỉ dở ở lúc bấm chụp, còn **sau khi chụp thì đã quá ngon** với nhận diện chữ (OCR) cực chuẩn và bộ chỉnh sửa cơ bản gọn gàng. Vì vậy **Win PrintScreen Enhance** giữ nguyên toàn bộ sức mạnh hậu kỳ sẵn có của Windows và tập trung nâng cấp bước chụp bằng Smart Select cùng những tính năng thực dụng còn thiếu, đúng như chính tên gọi của phần mềm.
 
 > [!TIP]
-> Phần mềm hoàn toàn miễn phí, mã nguồn mở, không quảng cáo và không chạy ngầm kết nối mạng. Toàn bộ chương trình nằm gọn trong 1 tệp `WinPrintScreenEnhance.exe` khoảng `1.1 MB`, tải về là chạy ngay không cần cài đặt.
+> Phần mềm hoàn toàn miễn phí, mã nguồn mở (MIT), không quảng cáo và không chạy ngầm kết nối mạng. Toàn bộ chương trình nằm gọn trong 1 tệp `WinPrintScreenEnhance.exe` khoảng `1.2 MB`, tải về là chạy ngay không cần cài đặt.
 
 ## Chụp thông minh
 
@@ -68,10 +70,10 @@ Mạnh nhất ở phần mềm này là chế độ **Chụp thông minh**. Khi 
 - Tích hợp nút chuyển sang chế độ quay video màn hình gốc của Windows ngay trên thanh chọn chế độ chụp, giữ nguyên vùng chọn khi đổi qua lại giữa chụp ảnh và quay phim.
 - Cho phép đặt phím tắt riêng cho từng kiểu chụp: Chụp thông minh, Vùng chữ nhật, Cửa sổ, Toàn màn hình, Tự do và Quay video. Bắt được phím tắt ngay cả khi đang mở ứng dụng chạy quyền Admin.
 - Hai cách xử lý sau khi chọn vùng chụp: chỉ lưu thẳng vào Clipboard, hoặc lưu vào Clipboard kèm hiện khung 8 điểm kéo để căn chỉnh lại vùng chụp.
-- Bốn kiểu khung nút tinh chỉnh sau khi chụp, tùy chỉnh màu viền Chụp thông minh (6 màu chọn nhanh kèm bảng pha màu tùy ý), bật hoặc tắt hiệu ứng phát sáng viền (Glow) và tùy chọn nhớ vị trí khung ở lần chụp sau.
+- Bốn kiểu khung nút tinh chỉnh sau khi chụp, tùy chỉnh màu viền Chụp thông minh (6 màu chọn nhanh kèm bảng pha màu tùy ý), kiểu viền nét liền hoặc nét đứt, hiệu ứng phát sáng viền (Glow) kèm thanh trượt chỉnh độ dày (`0% - 100%`) và tùy chọn nhớ vị trí khung ở lần chụp sau.
 - Tích hợp ống hút lấy mã màu `#HEX` có kính lúp phóng đại từng điểm ảnh.
 - Tự động lưu ảnh PNG kèm 4 kiểu đặt tên tệp chống ghi đè: chỉ ngày tháng kèm số thứ tự khi trùng (`2026-12-02.png`, `2026-12-02 (2).png`), đầy đủ ngày giờ phút giây (`2026-12-02_14-30-05.png`), `Screenshot + Ngày giờ` hoặc đánh số nối tiếp (`Screenshot (1).png`).
-- Có nút kiểm tra cập nhật thủ công trong mục Chung: chỉ kết nối khi bấm nút, tự tải bản mới, đối chiếu mã SHA-256 và thay thế trực tiếp tệp `.exe` hiện tại.
+- Có nút kiểm tra cập nhật thủ công ngay góc dưới thanh bên Cài đặt: chỉ kết nối khi bấm nút, tự tải bản mới, đối chiếu mã SHA-256 và thay thế trực tiếp tệp `.exe` hiện tại.
 - Tự động đổi giao diện Sáng / Tối và ngôn ngữ Tiếng Việt / Tiếng Anh theo cài đặt của Windows.
 - Nằm gọn ở khay hệ thống (`~8 - 14 MB` RAM), khởi động nhanh không gây quay chuột và tự trả lại toàn bộ phím tắt cho Windows ngay khi tắt phần mềm.
 
@@ -117,7 +119,7 @@ Mạnh nhất ở phần mềm này là chế độ **Chụp thông minh**. Khi 
 | **Phím tắt từng chế độ** | Chỉ có phím mở chung | 6 ô đặt phím tắt riêng cho từng chế độ chụp & quay |
 | **Định dạng tên tệp tự lưu** | 1 kiểu cố định | 4 kiểu (`Ngày tháng + STT`, `Ngày giờ đầy đủ`, `Screenshot + Ngày giờ`, `Screenshot + STT`) |
 | **Ống hút màu `#HEX`** | Không có | Có sẵn trên thanh chụp kèm kính lúp điểm ảnh |
-| **Dung lượng & RAM chạy nền** | `40 - 90 MB` RAM | 1 tệp `.exe` `~1.1 MB`, `~8 - 14 MB` RAM, `0%` CPU khi chờ |
+| **Dung lượng & RAM chạy nền** | `40 - 90 MB` RAM | 1 tệp `.exe` `~1.2 MB`, `~8 - 14 MB` RAM, `0%` CPU khi chờ |
 
 ## Cài đặt và biên dịch
 

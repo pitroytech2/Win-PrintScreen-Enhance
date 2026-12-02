@@ -6,6 +6,11 @@
 **Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `WinHTTP` TLS Self-Updater, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
 **Tài liệu trạng thái & Đa ngôn ngữ đi kèm:** [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md) · [`README.md`](../README.md) (`EN` chính + `10` bản dịch `VI`, `ZH-CN`, `ZH-TW`, `JA`, `KO`, `ES`, `FR`, `DE`, `PT`, `RU` trong `docs/README_*.md`)
 
+## 0. Triết Lý Sản Phẩm Cốt Lõi (`Win PrintScreen Enhance`)
+- Đúc kết từ nhu cầu thực tế chụp hàng vạn bức ảnh màn hình trong công việc suốt nhiều năm và trải nghiệm qua hầu hết các phần mềm chụp ảnh trả phí lẫn miễn phí: chắt lọc những tính năng thực dụng nhất vào một tệp thực thi Rust siêu nhẹ (`~1.2 MB`), mang cảm giác thuần gốc (`100% Native`) của Windows 11.
+- **Bổ sung thứ Windows mặc định còn thiếu — `Smart Select`:** Nhấn phím chụp là thao tác trực tiếp, phần mềm tự nhận biết người dùng muốn chụp cửa sổ (**nhấp chuột trái 1 lần**) hay chụp vùng tùy ý (**nhấn giữ chuột trái và kéo thả**) mà không cần chọn chế độ trước.
+- **Giữ trọn sức mạnh hậu kỳ của Windows gốc:** Trình chụp mặc định của Windows 11 chỉ bất tiện ở bước bấm chụp, còn **sau khi chụp thì rất mạnh** (nhận diện chữ `OCR` chuẩn xác và chỉnh sửa cơ bản gọn nhẹ trong Snipping Tool). Vì vậy ứng dụng giữ nguyên trải nghiệm hậu kỳ gốc của Windows và nâng cấp bước chụp bằng `Smart Select` cùng bộ tiện ích thực chiến — đúng như tên gọi **Win PrintScreen Enhance**.
+
 ---
 
 ## 1. Kiến Trúc Phân Hệ & Bản Đồ Hàm Chi Tiết (`src/`)

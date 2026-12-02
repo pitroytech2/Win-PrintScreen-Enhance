@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Schnelles, schlankes Screenshot-Werkzeug für Windows 11 mit Intelligenter Auswahl und direkter Übergabe an die OCR-Funktion des Snipping Tools.</b></p>
+  <p><b>Ultraschlankes natives Rust-Upgrade für Windows 11 PrintScreen: ergänzt Intelligente Auswahl (Klick für Fenster, Ziehen für Bereich) und praktische Funktionen, die das Standard-Werkzeug spürbar verbessern.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -46,12 +46,14 @@
 
 ## Hintergrund
 
-Ich habe dieses Programm geschrieben, weil mich die Standard-Bildschirmaufnahme von Windows jeden Tag genervt hat: Bei jeder Aufnahme muss man zuerst umständlich den Modus auswählen, und das Öffnen wirkt träge. Gleichzeitig gefallen mir die anschließenden Schritte in Windows sehr gut, vor allem die Texterkennung (OCR) und die schlichte Oberfläche im Snipping Tool.
+Nachdem ich beruflich über Jahre hinweg zehntausende Screenshots gemacht und fast jedes bekannte kostenlose wie kostenpflichtige Screenshot-Programm ausprobiert habe, hatte ich genug von der umständlichen Standard-Aufnahme in Windows und habe **Win PrintScreen Enhance** in Rust geschrieben, reduziert auf das Beste aus der Praxis.
 
-Deshalb habe ich **Win PrintScreen Enhance** entwickelt, um fast alle Schwächen des Standard-Werkzeugs zu beheben: deutlich schnellere Reaktion, **Intelligente Auswahl**, umfangreiche Einstellungen wie bei kostenpflichtigen Programmen und dieselbe einfache Windows-Bedienung.
+Die Anwendung ist winzig, fühlt sich zu 100 % wie ein natives Windows-11-Werkzeug an und ergänzt genau die Funktion, die Windows bis heute fehlt: **Intelligente Auswahl (Smart Select)**. Nach dem Drücken der Aufnahmetaste erkennt das Programm sofort Ihre Absicht: **ein einzelner Linksklick** erfasst das Fenster unter dem Mauszeiger, **Gedrückthalten und Ziehen** wählt frei einen Bereich aus, ganz ohne vorherigen Moduswechsel.
+
+Warum bleibt alles so nah am Windows-Original? Weil das eingebaute Werkzeug von Windows 11 nur *beim Aufnehmen* unpraktisch ist, **nach der Aufnahme aber bereits hervorragend arbeitet**, mit sehr genauer Texterkennung (OCR) und sauberer Grundbearbeitung. Deshalb behält **Win PrintScreen Enhance** die gesamte native Nachbearbeitung von Windows bei und verbessert gezielt den Aufnahmeschritt durch Intelligente Auswahl und nützliche Zusatzfunktionen, genau wie der Name sagt.
 
 > [!TIP]
-> Komplett kostenlos, Open Source, werbefrei und zu 100 % offline. Das gesamte Programm besteht aus einer einzigen portablen `WinPrintScreenEnhance.exe` (`~1,1 MB`) und läuft sofort ohne Installation.
+> Komplett kostenlos, Open Source (MIT), werbefrei und zu 100 % offline. Das gesamte Programm besteht aus einer einzigen portablen `WinPrintScreenEnhance.exe` (`~1,2 MB`) und läuft sofort ohne Installation.
 
 ## Intelligente Auswahl (Smart Select)
 
