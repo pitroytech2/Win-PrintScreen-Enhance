@@ -2,6 +2,22 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v0.10.1] - 2026-12-06
+
+### System Tray Overflow Fix
+- **Respect Hidden Tray Overflow (`^`):** Removed post-capture / post-recording tray re-promotion and updated `promote_tray_icon_visibility()` to set `IsPromoted = 1` **only once on a brand-new install** (when `IsPromoted` has never been created in `HKCU\Control Panel\NotifyIconSettings`). Once you drag the tray icon into the hidden overflow flyout (`^`, `IsPromoted = 0`), it stays hidden permanently across screenshots, recordings, and system restarts.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v0.10.1</b></summary>
+
+<br />
+
+- **Sửa lỗi icon System Tray tự nhảy ra ngoài sau khi chụp / quay:** Bỏ lệnh ép hiện lại icon sau mỗi lần chụp/quay và chỉ đặt `IsPromoted = 1` duy nhất ở lần chạy đầu tiên trong đời của tệp `.exe`. Khi bạn đã kéo icon vào ngăn ẩn `^` trên Taskbar, phần mềm giữ nguyên vị trí đó vĩnh viễn qua mọi lần chụp, quay và khởi động lại máy.
+
+</details>
+
+---
+
 ## [v0.10.0] - 2026-12-06
 
 ### Multi-Window Smart Select (`Ctrl + Click`) & Portable Autostart Self-Healing

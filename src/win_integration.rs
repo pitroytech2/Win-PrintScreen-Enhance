@@ -17,7 +17,7 @@ use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_ENUMERATE_SUB_KEYS, KEY_READ, KEY_SET_VALUE,
     KEY_WRITE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_BINARY,
-    RRF_RT_REG_SZ,
+    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, SendMessageTimeoutW,
@@ -772,30 +772,31 @@ unsafe fn write_reg_sz(hkey: HKEY, name_wide: Option<&[u16]>, value: &str) -> Re
         .map_err(|e| format!("RegSetValueExW lỗi: {}", e))
 }
 
-/// Tự động bật `IsPromoted = 1` trong `HKCU\Control Panel\NotifyIconSettings` cho tệp `.exe` hiện tại
-/// (chạy ngay lập tức và lặp lại sau 450ms sau khi `explorer.exe` tạo khóa mới) để biểu tượng luôn hiện rõ trên Taskbar!
+/// Bật `IsPromoted = 1` trong `HKCU\Control Panel\NotifyIconSettings` **DUY NHẤT LẦN ĐẦU TIÊN**
+/// khi khóa của tệp `.exe` hiện tại chưa từng có giá trị `IsPromoted`.
+/// Nếu người dùng đã tự kéo biểu tượng vào ngăn ẩn `^` (`IsPromoted = 0` đã tồn tại), TUYỆT ĐỐI giữ nguyên lựa chọn của người dùng!
 pub fn promote_tray_icon_visibility() {
-    promote_tray_icon_visibility_once();
+    if promote_tray_icon_visibility_once() {
+        return;
+    }
     let _ = thread::Builder::new()
         .name("wpe-tray-promote".to_string())
         .spawn(|| {
             thread::sleep(std::time::Duration::from_millis(450));
-            promote_tray_icon_visibility_once();
+            let _ = promote_tray_icon_visibility_once();
         });
 }
 
-fn promote_tray_icon_visibility_once() {
+fn promote_tray_icon_visibility_once() -> bool {
     let Ok(cur_exe) = std::env::current_exe() else {
-        return;
+        return false;
     };
-    let exe_norm = cur_exe.to_string_lossy().to_lowercase();
-    let exe_name = cur_exe
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if exe_name.is_empty() {
-        return;
+    let exe_norm = norm_win_path_key(&cur_exe);
+    if exe_norm.is_empty() {
+        return false;
     }
+
+    let mut matched_cur_exe = false;
 
     unsafe {
         let root_subkey: Vec<u16> = "Control Panel\\NotifyIconSettings\0".encode_utf16().collect();
@@ -809,8 +810,11 @@ fn promote_tray_icon_visibility_once() {
         )
         .is_err()
         {
-            return;
+            return false;
         }
+
+        let val_exec: Vec<u16> = "ExecutablePath\0".encode_utf16().collect();
+        let val_prom: Vec<u16> = "IsPromoted\0".encode_utf16().collect();
 
         let mut index = 0u32;
         loop {
@@ -840,7 +844,6 @@ fn promote_tray_icon_visibility_once() {
             .encode_utf16()
             .collect();
 
-            let val_exec: Vec<u16> = "ExecutablePath\0".encode_utf16().collect();
             let mut path_buf = [0u16; 520];
             let mut cb = (path_buf.len() * 2) as u32;
             if RegGetValueW(
@@ -855,32 +858,52 @@ fn promote_tray_icon_visibility_once() {
             .is_ok()
             {
                 let char_len = ((cb as usize) / 2).saturating_sub(1);
-                let found_path = String::from_utf16_lossy(&path_buf[..char_len]).to_lowercase();
-                if found_path.contains(&exe_name) || found_path == exe_norm {
-                    let mut hchild = HKEY::default();
-                    if RegOpenKeyExW(
+                let found_raw = String::from_utf16_lossy(&path_buf[..char_len]);
+                let found_norm = norm_win_path_key(Path::new(&found_raw));
+                if found_norm == exe_norm {
+                    matched_cur_exe = true;
+
+                    // Kiểm tra xem `IsPromoted` đã tồn tại chưa:
+                    // - Khi ứng dụng chạy lần đầu tiên trong đời, `explorer.exe` tạo khóa mà CHƯA CÓ `IsPromoted` -> ta đặt `1` một lần duy nhất.
+                    // - Khi người dùng kéo icon vào ngăn ẩn `^`, Windows ghi `IsPromoted = 0` -> giá trị ĐÃ TỒN TẠI nên TUYỆT ĐỐI không ghi đè!
+                    let mut existing_prom: u32 = 0;
+                    let mut prom_cb = size_of::<u32>() as u32;
+                    let already_configured = RegGetValueW(
                         HKEY_CURRENT_USER,
                         PCWSTR(child_path.as_ptr()),
-                        0,
-                        KEY_SET_VALUE,
-                        &mut hchild,
+                        PCWSTR(val_prom.as_ptr()),
+                        RRF_RT_REG_DWORD,
+                        None,
+                        Some(&mut existing_prom as *mut u32 as *mut c_void),
+                        Some(&mut prom_cb),
                     )
-                    .is_ok()
-                    {
-                        let val_prom: Vec<u16> = "IsPromoted\0".encode_utf16().collect();
-                        let one: u32 = 1;
-                        let bytes = std::slice::from_raw_parts(
-                            &one as *const u32 as *const u8,
-                            size_of::<u32>(),
-                        );
-                        let _ = RegSetValueExW(
-                            hchild,
-                            PCWSTR(val_prom.as_ptr()),
+                    .is_ok();
+
+                    if !already_configured {
+                        let mut hchild = HKEY::default();
+                        if RegOpenKeyExW(
+                            HKEY_CURRENT_USER,
+                            PCWSTR(child_path.as_ptr()),
                             0,
-                            REG_DWORD,
-                            Some(bytes),
-                        );
-                        let _ = RegCloseKey(hchild);
+                            KEY_SET_VALUE,
+                            &mut hchild,
+                        )
+                        .is_ok()
+                        {
+                            let one: u32 = 1;
+                            let bytes = std::slice::from_raw_parts(
+                                &one as *const u32 as *const u8,
+                                size_of::<u32>(),
+                            );
+                            let _ = RegSetValueExW(
+                                hchild,
+                                PCWSTR(val_prom.as_ptr()),
+                                0,
+                                REG_DWORD,
+                                Some(bytes),
+                            );
+                            let _ = RegCloseKey(hchild);
+                        }
                     }
                 }
             }
@@ -888,6 +911,8 @@ fn promote_tray_icon_visibility_once() {
 
         let _ = RegCloseKey(hroot);
     }
+
+    matched_cur_exe
 }
 
 pub struct MtaHandoffJob {

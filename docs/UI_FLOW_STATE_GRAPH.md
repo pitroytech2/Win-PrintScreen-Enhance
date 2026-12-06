@@ -1,8 +1,8 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
-## Win PrintScreen Enhance `v0.10.0` — HSM Gatekeeper, `Ctrl + Click` Chụp Đa Cửa Sổ Tách Nền Trong Suốt & Tự Chữa Lành Đường Dẫn `Autostart` Khi Di Chuyển `.exe`
+## Win PrintScreen Enhance `v0.10.1` — HSM Gatekeeper, `Ctrl + Click` Chụp Đa Cửa Sổ Tách Nền Trong Suốt & Tự Chữa Lành Đường Dẫn `Autostart` Khi Di Chuyển `.exe`
 
 **Cập nhật lần cuối:** `2026-12-06`
-**Kho mã nguồn & Phát hành công khai:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.10.0`)
+**Kho mã nguồn & Phát hành công khai:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.10.1`)
 **Tệp thực thi trung tâm:** [`src/main.rs`](../src/main.rs) · [`src/ui_gates.rs`](../src/ui_gates.rs) · [`src/screen_recorder.rs`](../src/screen_recorder.rs) · [`src/hotkey_hook.rs`](../src/hotkey_hook.rs) · [`src/capture_overlay.rs`](../src/capture_overlay.rs) · [`src/hub_window.rs`](../src/hub_window.rs) · [`src/updater.rs`](../src/updater.rs) · [`src/win_integration.rs`](../src/win_integration.rs)
 
 ---

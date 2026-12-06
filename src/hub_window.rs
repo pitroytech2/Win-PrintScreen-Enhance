@@ -2627,8 +2627,6 @@ impl HubAppController {
             }
         }
 
-        self.ensure_tray_icon(false);
-        promote_tray_icon_visibility();
         self.sync_hub_action_availability();
     }
 
@@ -2649,8 +2647,6 @@ impl HubAppController {
                 self.status_line_vi = rep.outcome_status;
             }
         }
-        self.ensure_tray_icon(false);
-        promote_tray_icon_visibility();
         self.sync_hub_action_availability();
     }
 

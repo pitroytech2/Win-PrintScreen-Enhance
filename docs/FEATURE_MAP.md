@@ -1,8 +1,8 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
-## Win PrintScreen Enhance (`v0.10.0`) — `Ctrl + Click` Chụp Đa Cửa Sổ Tách Nền Trong Suốt (`4×4 MSAA SDF Union`), Tự Chữa Lành Khóa `Autostart` Khi Dời `.exe` & Quay Màn Hình `Smart Select`
+## Win PrintScreen Enhance (`v0.10.1`) — `Ctrl + Click` Chụp Đa Cửa Sổ Tách Nền Trong Suốt (`4×4 MSAA SDF Union`), Tự Chữa Lành Khóa `Autostart` Khi Dời `.exe` & Tôn Trọng Ngăn Ẩn Tray `^`
 
 **Cập nhật lần cuối:** `2026-12-06`
-**Kho GitHub Công Khai (`Public`) & Tự Cập Nhật:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.10.0` Latest — tệp độc lập `WinPrintScreenEnhance.exe` `~1.40 MB`, `0` phụ thuộc ngoài)
+**Kho GitHub Công Khai (`Public`) & Tự Cập Nhật:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.10.1` Latest — tệp độc lập `WinPrintScreenEnhance.exe` `~1.43 MB`, `0` phụ thuộc ngoài)
 **Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, `Media Foundation IMFSinkWriter` H.264/AAC, `WASAPI` Loopback + Mic, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `WinHTTP` TLS Self-Updater, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
 **Tài liệu trạng thái & Đa ngôn ngữ đi kèm:** [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md) · [`README.md`](../README.md) (`EN` chính + `10` bản dịch `VI`, `ZH-CN`, `ZH-TW`, `JA`, `KO`, `ES`, `FR`, `DE`, `PT`, `RU` trong `docs/README_*.md`)
 
@@ -41,9 +41,9 @@
   - **3. Bẫy lỗi (`std::panic::set_hook` & `seh_crash_restore_filter` trong `main.rs`):** Khôi phục ngay lập tức nếu gặp lỗi runtime/FFI.
   - **4. Tiến trình canh gác `0% CPU` (`--restore-guard <main_pid>` trong `main.rs`):** Sau khi `WaitForSingleObject(h_proc, INFINITE)` phát hiện tiến trình chính kết thúc (kể cả **Task Manager -> End Task**), chờ `45 ms` cho nhân thu hồi hết handle cửa sổ rồi phát xung `0 -> 1` trả sạch phím gốc về Windows 11 (`LeftoverProcs = 0`).
 
-### 1.1. `src/win_integration.rs` — Tích Hợp Hệ Thống Windows 11 Gốc (Autostart, Tự Hiện Icon Tray `IsPromoted=1` & MTA Hero Toast)
-- `promote_tray_icon_visibility()`:
-  - Tự động bật `IsPromoted = 1` trong `HKCU\Control Panel\NotifyIconSettings` cho tệp thực thi hiện tại để biểu tượng `Win PrintScreen Enhance` **hiện thẳng ra khay hệ thống cạnh đồng hồ Windows 11** (không bị giấu vào ngăn mũi tên `^`).
+### 1.1. `src/win_integration.rs` — Tích Hợp Hệ Thống Windows 11 Gốc (Autostart, Tôn Trọng Ngăn Ẩn Tray `IsPromoted` & MTA Hero Toast)
+- `promote_tray_icon_visibility()` (`v0.10.1`):
+  - Chỉ đặt `IsPromoted = 1` trong `HKCU\Control Panel\NotifyIconSettings` **duy nhất ở lần chạy đầu tiên** (khi khóa của tệp `.exe` hiện tại chưa có giá trị `IsPromoted`), và không bao giờ gọi lại sau khi chụp ảnh hay quay phim. Khi người dùng kéo biểu tượng vào ngăn ẩn `^` (`IsPromoted = 0`), lựa chọn đó được giữ nguyên vĩnh viễn qua cả các lần chụp, quay lẫn khởi động lại máy.
 - `prewarm_toast_mta_engine()` & `spawn_background_mta_handoff(...)`:
   - Khởi động sẵn một luồng MTA thường trực (`wpe-toast-mta`) ngay lúc bật ứng dụng, giữ nóng kết nối RPC `ToastNotifier` và `XmlDocument`.
   - Ngay khoảnh khắc thả chuột, nhận `Arc<Vec<u8>>` không sao chép, tạo ảnh thu nhỏ Hero `<= 640px` (`RGB`, `NoFilter` + `Fast`, `~1.5ms`), xóa thẻ treo cũ qua `RemoveGroupedTagWithId` (không bao giờ bị giữ trong hàng đợi 5 giây của Windows 11) và bắn thông báo trong **`4.6ms – 11.7ms`**, sau đó mới ghi nguyên tử `.tmp -> .png` ảnh 4K gốc cho Snipping Tool OneOCR.
