@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Gdi::{
     InvalidateRect, LineTo, MONITORINFO, MONITOR_DEFAULTTONEAREST, MonitorFromPoint, MoveToEx,
     PAINTSTRUCT, PS_SOLID, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, DT_CENTER, DT_LEFT,
-    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_NORMAL,
+    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, FW_SEMIBOLD,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
@@ -26,15 +26,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_NO, IDC_SIZEALL,
     IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
     SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
-    WM_CREATE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_CREATE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::config::{
     persist_audio_toggles_only, persist_bar_positions_only, AppConfig, CaptureHotkeySlot,
-    NormBarAnchor, PostCaptureTheme, SmartBorderStyle, SnipMode,
+    NormBarAnchor, PostCaptureTheme, SmartBorderStyle, SnipMode, WindowCornerBg,
 };
 use crate::fluent_gfx::{
     blur_rect_bgra, draw_colored_outer_glow, draw_dashed_rect_thick,
@@ -45,7 +45,8 @@ use crate::fluent_gfx::{
 use crate::i18n::{Tr, UiLang};
 use crate::snipping_bridge::{
     apply_freeform_polygon_mask, copy_bgra_to_clipboard, copy_text_to_clipboard, crop_bgra_region,
-    next_permanent_png_path, process_snapped_window_bgra, write_bgra_png_atomic,
+    next_permanent_png_path, process_multi_window_bgra, process_snapped_window_bgra,
+    write_bgra_png_atomic, MultiWindowSliceSpec,
 };
 use crate::ui_gates::{
     compute_overlay_ui_gates, compute_top_bar_gates, ControlGate, OverlayGateInput, OverlayUiGates,
@@ -167,6 +168,14 @@ struct TooltipVisualSpec {
     text: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct MultiWinItem {
+    hwnd: isize,
+    rect_local: RECT,
+    dpi_scale: f32,
+    corner_radius_px: f32,
+}
+
 #[derive(Debug, Clone)]
 struct PostBarBtnBox {
     id: PostBarBtnId,
@@ -278,9 +287,11 @@ pub struct OverlaySession {
     wheel_layer_offset: usize,
 
     hover_rect_local: Option<RECT>,
+    hover_hwnd: isize,
     hover_title: String,
     hover_snap_meta: Option<(SnapLayerKind, f32, f32)>,
     selected_window_snap: Option<(RECT, f32, f32)>,
+    multi_window_snaps: Vec<MultiWinItem>,
     selection_local: Option<RECT>,
     freeform_pts: Vec<POINT>,
     drag_start_sel: RECT,
@@ -452,9 +463,11 @@ impl OverlaySession {
                 bar_drag_grab_offset: POINT::default(),
                 wheel_layer_offset: 0,
                 hover_rect_local: None,
+                hover_hwnd: 0,
                 hover_title: String::new(),
                 hover_snap_meta: None,
                 selected_window_snap: None,
+                multi_window_snaps: Vec::new(),
                 selection_local: None,
                 freeform_pts: Vec::new(),
                 drag_start_sel: RECT::default(),
@@ -1758,13 +1771,96 @@ impl OverlaySession {
         pt_in_rect(pt, &self.top_bar_rect)
     }
 
+    /// Tính năng `Ctrl + Click` chọn nhiều cửa sổ CHỈ hoạt động khi công tắc trong Tab Phím tắt đang Bật
+    /// VÀ đang ở chế độ Chụp ảnh `Chụp thông minh` (`Smart`) hoặc `Chụp cửa sổ` (`Window`)!
+    fn can_ctrl_multi_select_windows(&self) -> bool {
+        self.config.ctrl_click_multi_window
+            && !self.video_mode
+            && !self.color_picker_active
+            && matches!(self.active_mode, SnipMode::Smart | SnipMode::Window)
+    }
+
+    fn is_ctrl_multi_hover_active(&self) -> bool {
+        self.phase == OverlayPhase::AdjustingSelection
+            && is_vk_down(VK_CONTROL.0 as i32)
+            && self.can_ctrl_multi_select_windows()
+    }
+
+    fn toggle_window_in_multi_list(&mut self, item: MultiWinItem) {
+        let same_rect = |a: RECT, b: RECT| -> bool {
+            (a.left - b.left).abs() <= 3
+                && (a.top - b.top).abs() <= 3
+                && (a.right - b.right).abs() <= 3
+                && (a.bottom - b.bottom).abs() <= 3
+        };
+
+        // Nếu trước đó người dùng đã chọn sẵn 1 cửa sổ đơn (chế độ Hiện thanh chỉnh sửa), tự nâng cấp cửa sổ đó vào danh sách đa cửa sổ!
+        if self.multi_window_snaps.is_empty() {
+            if let Some((prev_rc, prev_ds, prev_cr)) = self.selected_window_snap.take() {
+                self.multi_window_snaps.push(MultiWinItem {
+                    hwnd: 0,
+                    rect_local: prev_rc,
+                    dpi_scale: prev_ds,
+                    corner_radius_px: prev_cr,
+                });
+            }
+        }
+
+        if let Some(pos) = self.multi_window_snaps.iter().position(|ex| {
+            (item.hwnd != 0 && ex.hwnd == item.hwnd && same_rect(ex.rect_local, item.rect_local))
+                || same_rect(ex.rect_local, item.rect_local)
+        }) {
+            self.multi_window_snaps.remove(pos);
+        } else {
+            self.multi_window_snaps.push(item);
+        }
+
+        if self.multi_window_snaps.is_empty() {
+            self.stop_glow_timer();
+            self.discard_unconfirmed_autosave();
+            self.selection_local = None;
+            self.selected_window_snap = None;
+            self.post_buttons.clear();
+            self.phase = OverlayPhase::Hovering;
+            self.refresh_hover_at_cursor();
+            self.update_hover_states();
+            return;
+        }
+
+        let mut u = self.multi_window_snaps[0].rect_local;
+        for w in self.multi_window_snaps.iter().skip(1) {
+            u = union_rect(u, w.rect_local);
+        }
+        self.selection_local = Some(u);
+        self.selected_window_snap = None;
+        self.freeform_pts.clear();
+
+        if self.phase != OverlayPhase::AdjustingSelection {
+            self.enter_frozen_adjust_phase();
+        } else {
+            self.rebuild_post_bar_layout();
+            if !self.video_mode {
+                self.sync_adjust_clipboard_and_autosave();
+            }
+        }
+        self.refresh_hover_at_cursor();
+        self.update_hover_states();
+    }
+
     fn refresh_hover_at_cursor(&mut self) {
-        if self.phase != OverlayPhase::Hovering
+        let allow_phase =
+            self.phase == OverlayPhase::Hovering || self.is_ctrl_multi_hover_active();
+        let over_post_bar = self.phase == OverlayPhase::AdjustingSelection
+            && pt_in_rect(self.cursor_local, &self.post_bar_rect);
+
+        if !allow_phase
+            || over_post_bar
             || self.color_picker_active
             || (!self.video_mode && !matches!(self.active_mode, SnipMode::Smart | SnipMode::Window))
             || self.pointer_over_top_chrome(self.cursor_local)
         {
             self.hover_rect_local = None;
+            self.hover_hwnd = 0;
             self.hover_title.clear();
             self.hover_snap_meta = None;
             return;
@@ -1775,6 +1871,7 @@ impl OverlaySession {
         let hits = candidates_at_point(&self.candidates, sx, sy);
         if hits.is_empty() {
             self.hover_rect_local = None;
+            self.hover_hwnd = 0;
             self.hover_title.clear();
             self.hover_snap_meta = None;
             return;
@@ -1789,10 +1886,16 @@ impl OverlaySession {
         };
         if (local.right - local.left) >= 2 && (local.bottom - local.top) >= 2 {
             self.hover_rect_local = Some(local);
+            self.hover_hwnd = if chosen.kind == SnapLayerKind::WindowFrame {
+                chosen.hwnd
+            } else {
+                0
+            };
             self.hover_title = chosen.title.clone();
             self.hover_snap_meta = Some((chosen.kind, chosen.dpi_scale, chosen.corner_radius_px));
         } else {
             self.hover_rect_local = None;
+            self.hover_hwnd = 0;
             self.hover_title.clear();
             self.hover_snap_meta = None;
         }
@@ -1941,6 +2044,18 @@ impl OverlaySession {
                 return;
             }
 
+            // Giữ `Ctrl + Click` trong lúc đang chọn để cộng thêm / bỏ bớt cửa sổ (chỉ khi bật công tắc và ở Smart Select / Cửa sổ)!
+            if is_vk_down(VK_CONTROL.0 as i32) && self.can_ctrl_multi_select_windows() {
+                self.refresh_hover_at_cursor();
+                self.phase = OverlayPhase::PendingPress;
+                unsafe {
+                    SetCapture(self.hwnd);
+                }
+                self.update_hover_states();
+                self.invalidate_full();
+                return;
+            }
+
             if self.freeform_pts.is_empty() {
                 if let Some(handle) = self.hit_test_selection_handles(pt) {
                     self.drag_start_sel = self.selection_local.unwrap_or_default();
@@ -1965,6 +2080,8 @@ impl OverlaySession {
 
             self.discard_unconfirmed_autosave();
             self.selection_local = None;
+            self.selected_window_snap = None;
+            self.multi_window_snaps.clear();
             self.freeform_pts.clear();
             self.post_buttons.clear();
         }
@@ -2010,6 +2127,7 @@ impl OverlaySession {
                 self.mode_menu_open = false;
                 self.color_picker_active = false;
                 self.instant_ocr_mode = false;
+                self.multi_window_snaps.clear();
                 self.freeform_pts.clear();
                 self.rebuild_top_bar_layout();
                 self.rebuild_post_bar_layout();
@@ -2023,6 +2141,7 @@ impl OverlaySession {
             TopBarBtnId::VideoFullScreen => {
                 self.selection_local = Some(self.active_mon_local);
                 self.selected_window_snap = None;
+                self.multi_window_snaps.clear();
                 self.freeform_pts.clear();
                 self.finish_selection_or_adjust();
                 self.update_hover_states();
@@ -2064,8 +2183,11 @@ impl OverlaySession {
         let s = self.top_bar_scale.max(self.post_bar_scale).max(1.0);
         let pad_sel = ((56.0 * s).round() as i32).max(48);
         let pad_bar = ((72.0 * s).round() as i32).max(64);
-        if let Some(r) = self.selection_local.or(self.hover_rect_local) {
+        if let Some(r) = self.selection_local {
             u = union_rect(u, inflate_rect(r, pad_sel, self.vw, self.vh));
+        }
+        if let Some(hr) = self.hover_rect_local {
+            u = union_rect(u, inflate_rect(hr, pad_sel, self.vw, self.vh));
         }
         if self.is_top_bar_visible() {
             let mut tb_dirty = inflate_rect(self.top_bar_rect, pad_bar, self.vw, self.vh);
@@ -2177,6 +2299,9 @@ impl OverlaySession {
                     && (dx * dx + dy * dy >= DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX)
                 {
                     self.hover_rect_local = None;
+                    self.hover_hwnd = 0;
+                    self.multi_window_snaps.clear();
+                    self.selected_window_snap = None;
                     self.phase = OverlayPhase::DraggingRect;
                     self.update_dragging_rect(clamped);
                 }
@@ -2198,6 +2323,15 @@ impl OverlaySession {
                 self.apply_move_or_resize(handle, clamped);
             }
             OverlayPhase::AdjustingSelection => {
+                if self.is_ctrl_multi_hover_active() {
+                    self.wheel_layer_offset = 0;
+                    self.refresh_hover_at_cursor();
+                } else if self.hover_rect_local.is_some() {
+                    self.hover_rect_local = None;
+                    self.hover_hwnd = 0;
+                    self.hover_title.clear();
+                    self.hover_snap_meta = None;
+                }
                 self.update_hover_states();
             }
             OverlayPhase::HandingOff => {}
@@ -2325,7 +2459,32 @@ impl OverlaySession {
             }
             OverlayPhase::PendingPress => {
                 if self.video_mode || matches!(self.active_mode, SnipMode::Smart | SnipMode::Window) {
-                    if let Some(hov) = self.hover_rect_local {
+                    let ctrl_multi =
+                        is_vk_down(VK_CONTROL.0 as i32) && self.can_ctrl_multi_select_windows();
+                    if ctrl_multi {
+                        if let Some(hov) = self.hover_rect_local {
+                            let (ds, cr) = match self.hover_snap_meta {
+                                Some((SnapLayerKind::WindowFrame, ds, cr)) => (ds, cr),
+                                Some((_, ds, _)) => (ds, 0.0),
+                                None => (self.post_bar_scale, 0.0),
+                            };
+                            self.toggle_window_in_multi_list(MultiWinItem {
+                                hwnd: self.hover_hwnd,
+                                rect_local: hov,
+                                dpi_scale: ds,
+                                corner_radius_px: cr,
+                            });
+                        } else if !self.multi_window_snaps.is_empty()
+                            || self.selection_local.is_some()
+                        {
+                            self.phase = OverlayPhase::AdjustingSelection;
+                            self.refresh_hover_at_cursor();
+                        } else {
+                            self.phase = OverlayPhase::Hovering;
+                            self.refresh_hover_at_cursor();
+                        }
+                    } else if let Some(hov) = self.hover_rect_local {
+                        self.multi_window_snaps.clear();
                         self.selection_local = Some(hov);
                         self.selected_window_snap = match self.hover_snap_meta {
                             Some((SnapLayerKind::WindowFrame, ds, cr)) => Some((hov, ds, cr)),
@@ -2342,6 +2501,7 @@ impl OverlaySession {
             }
             OverlayPhase::DraggingRect => {
                 self.selected_window_snap = None;
+                self.multi_window_snaps.clear();
                 if self.has_valid_selection() {
                     self.finish_selection_or_adjust();
                 } else {
@@ -2352,6 +2512,7 @@ impl OverlaySession {
             }
             OverlayPhase::DraggingFreeform => {
                 self.selected_window_snap = None;
+                self.multi_window_snaps.clear();
                 if self.freeform_pts.len() >= 3 && self.has_valid_selection() {
                     self.finish_selection_or_adjust();
                 } else {
@@ -2406,6 +2567,40 @@ impl OverlaySession {
                 &self.freeform_pts,
             );
             Some((cw, ch, bgra))
+        } else if !self.multi_window_snaps.is_empty() {
+            let specs: Vec<MultiWindowSliceSpec> = self
+                .multi_window_snaps
+                .iter()
+                .map(|w| MultiWindowSliceSpec {
+                    rel_rect: RECT {
+                        left: w.rect_local.left - sel.left,
+                        top: w.rect_local.top - sel.top,
+                        right: w.rect_local.right - sel.left,
+                        bottom: w.rect_local.bottom - sel.top,
+                    },
+                    corner_radius_px: w.corner_radius_px,
+                })
+                .collect();
+            let max_dpi = self
+                .multi_window_snaps
+                .iter()
+                .map(|w| w.dpi_scale)
+                .fold(1.0_f32, f32::max);
+            // Khi chọn >= 2 cửa sổ bằng Ctrl+Click: toàn bộ phần không thuộc các cửa sổ được chọn luôn trong suốt 100%!
+            let bg_mode = if self.multi_window_snaps.len() >= 2 {
+                WindowCornerBg::Transparent
+            } else {
+                self.config.window_corner_bg
+            };
+            Some(process_multi_window_bgra(
+                cw,
+                ch,
+                bgra,
+                &specs,
+                max_dpi,
+                bg_mode,
+                self.config.window_shadow,
+            ))
         } else if let Some((snap_rc, dpi_scale, corner_r)) = self.selected_window_snap {
             if sel == snap_rc {
                 Some(process_snapped_window_bgra(
@@ -2524,6 +2719,7 @@ impl OverlaySession {
                 self.execute_default_confirm();
             }
             PostBarBtnId::Cancel => {
+                self.discard_unconfirmed_autosave();
                 self.close_overlay();
             }
             PostBarBtnId::ToggleSysAudio => {
@@ -2587,6 +2783,7 @@ impl OverlaySession {
                 self.discard_unconfirmed_autosave();
                 self.selection_local = None;
                 self.selected_window_snap = None;
+                self.multi_window_snaps.clear();
                 self.freeform_pts.clear();
                 self.post_buttons.clear();
                 self.phase = OverlayPhase::Hovering;
@@ -2708,6 +2905,7 @@ impl OverlaySession {
                 self.discard_unconfirmed_autosave();
                 self.selection_local = None;
                 self.selected_window_snap = None;
+                self.multi_window_snaps.clear();
                 self.freeform_pts.clear();
                 self.post_buttons.clear();
                 self.phase = OverlayPhase::Hovering;
@@ -2732,7 +2930,17 @@ impl OverlaySession {
                 self.mode_menu_open = false;
                 self.invalidate_full();
             } else {
+                self.discard_unconfirmed_autosave();
                 self.close_overlay();
+            }
+            return;
+        }
+        if matches!(vk, x if x == VK_CONTROL.0 as u32 || x == 0xA2 || x == 0xA3) {
+            if self.phase == OverlayPhase::AdjustingSelection && self.can_ctrl_multi_select_windows()
+            {
+                self.refresh_hover_at_cursor();
+                self.update_cursor_shape();
+                self.invalidate_full();
             }
             return;
         }
@@ -2819,8 +3027,21 @@ impl OverlaySession {
         }
     }
 
+    fn on_key_up(&mut self, vk: u32) {
+        if matches!(vk, x if x == VK_CONTROL.0 as u32 || x == 0xA2 || x == 0xA3) {
+            if self.phase == OverlayPhase::AdjustingSelection && self.hover_rect_local.is_some() {
+                self.hover_rect_local = None;
+                self.hover_hwnd = 0;
+                self.hover_title.clear();
+                self.hover_snap_meta = None;
+                self.update_cursor_shape();
+                self.invalidate_full();
+            }
+        }
+    }
+
     fn on_mouse_wheel(&mut self, delta: i16) {
-        if self.phase == OverlayPhase::Hovering
+        if (self.phase == OverlayPhase::Hovering || self.is_ctrl_multi_hover_active())
             && !self.mode_menu_open
             && (self.video_mode || matches!(self.active_mode, SnipMode::Smart | SnipMode::Window))
             && delta != 0
@@ -3011,7 +3232,51 @@ impl OverlaySession {
             None
         };
 
-        if let Some(r) = spotlight_rect {
+        if !self.multi_window_snaps.is_empty() {
+            SelectObject(hdc_src, self.full_dib.hbitmap);
+            let sel_clip = self
+                .selection_local
+                .map(|s| intersect_rect(&s, &clip))
+                .unwrap_or(clip);
+            for w in &self.multi_window_snaps {
+                let vis = intersect_rect(&w.rect_local, &sel_clip);
+                let vw_vis = vis.right - vis.left;
+                let vh_vis = vis.bottom - vis.top;
+                if vw_vis > 0 && vh_vis > 0 {
+                    let _ = BitBlt(
+                        hdc_back,
+                        vis.left,
+                        vis.top,
+                        vw_vis,
+                        vh_vis,
+                        hdc_src,
+                        vis.left,
+                        vis.top,
+                        SRCCOPY,
+                    );
+                }
+            }
+            if self.is_ctrl_multi_hover_active() && hover_is_sub_screen {
+                if let Some(hr) = self.hover_rect_local {
+                    let vis = intersect_rect(&hr, &clip);
+                    let vw_vis = vis.right - vis.left;
+                    let vh_vis = vis.bottom - vis.top;
+                    if vw_vis > 0 && vh_vis > 0 {
+                        let _ = BitBlt(
+                            hdc_back,
+                            vis.left,
+                            vis.top,
+                            vw_vis,
+                            vh_vis,
+                            hdc_src,
+                            vis.left,
+                            vis.top,
+                            SRCCOPY,
+                        );
+                    }
+                }
+            }
+        } else if let Some(r) = spotlight_rect {
             let vis = intersect_rect(&r, &clip);
             let vw_vis = vis.right - vis.left;
             let vh_vis = vis.bottom - vis.top;
@@ -3039,9 +3304,9 @@ impl OverlaySession {
                 | OverlayPhase::MovingOrResizing(_)
         );
 
-        // Khung viền & Nhãn kích thước cửa sổ khi đang rê chuột bắt cửa sổ (`Hovering`):
-        if self.phase == OverlayPhase::Hovering
-            && self.selection_local.is_none()
+        // Khung viền & Nhãn kích thước cửa sổ khi đang rê chuột bắt cửa sổ (`Hovering` hoặc `Ctrl + Hover` đa cửa sổ):
+        if ((self.phase == OverlayPhase::Hovering && self.selection_local.is_none())
+            || self.is_ctrl_multi_hover_active())
             && (self.video_mode || matches!(self.active_mode, SnipMode::Smart | SnipMode::Window))
         {
             if let Some(hr) = self.hover_rect_local {
@@ -3211,6 +3476,117 @@ impl OverlaySession {
             }
             SelectObject(hdc_back, op);
             let _ = DeleteObject(pen_w);
+        } else if !self.multi_window_snaps.is_empty() && is_adjusting {
+            // Chế độ Đa cửa sổ (`Ctrl + Click`): vẽ viền + nhịp thở Glow trên từng cửa sổ được chọn kèm huy hiệu thứ tự #1, #2...
+            let s = self.post_bar_scale;
+            let sc = |px: i32| ((px as f32) * s).round() as i32;
+            let (cr, cg, cb) = self.active_border_rgb_tuple();
+            let win_col = Rgba::rgb(cr, cg, cb);
+            let pulse = 0.5 + 0.5 * self.glow_phase.sin();
+            let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
+            let show_glow = self.config.smart_border_glow && glow_k > 0.005;
+            let use_dashed = self.config.smart_border_style == SmartBorderStyle::Dashed;
+
+            let f_badge = make_fluent_text_font(sc(11).max(10), FW_SEMIBOLD.0 as i32);
+            let old_fb = SelectObject(hdc_back, f_badge);
+
+            let multi_list = self.multi_window_snaps.clone();
+            for (idx, w) in multi_list.iter().enumerate() {
+                let wr = w.rect_local;
+                {
+                    let buf = self.back_dib.as_mut_slice();
+                    if show_glow {
+                        draw_colored_outer_glow(
+                            buf,
+                            self.vw,
+                            self.vh,
+                            wr,
+                            (16.0 + 8.0 * pulse) * glow_k * s,
+                            (cr, cg, cb),
+                            ((108.0 + 60.0 * pulse) * glow_k.sqrt()).round().clamp(0.0, 255.0) as u8,
+                        );
+                    }
+                    if use_dashed {
+                        draw_dashed_rect_thick(
+                            buf,
+                            self.vw,
+                            self.vh,
+                            wr,
+                            ((2.0 * s).round() as i32).max(2),
+                            sc(8).max(6),
+                            sc(5).max(4),
+                            win_col,
+                            Rgba::rgba(0, 0, 0, 72),
+                        );
+                    } else {
+                        fill_round_rect_aa(
+                            buf,
+                            self.vw,
+                            self.vh,
+                            wr,
+                            0.0,
+                            Rgba(0, 0, 0, 0),
+                            Some(((2.2 * s).max(1.8), win_col)),
+                        );
+                    }
+                }
+
+                // Huy hiệu số thứ tự cửa sổ `#1`, `#2`... góc trên-trái mỗi cửa sổ đã chọn
+                let badge_txt = format!("#{}", idx + 1);
+                let bw = (measure_text_px(hdc_back, &badge_txt) + sc(12)).max(sc(24));
+                let bh = sc(20).max(18);
+                let bx = (wr.left + sc(6)).clamp(0, (self.vw - bw).max(0));
+                let by = (wr.top + sc(6)).clamp(0, (self.vh - bh).max(0));
+                let b_rc = RECT {
+                    left: bx,
+                    top: by,
+                    right: bx + bw,
+                    bottom: by + bh,
+                };
+                {
+                    let buf = self.back_dib.as_mut_slice();
+                    fill_round_rect_aa(
+                        buf,
+                        self.vw,
+                        self.vh,
+                        b_rc,
+                        4.5 * s,
+                        Rgba::rgba(cr, cg, cb, 236),
+                        Some((1.0, Rgba::rgba(255, 255, 255, 160))),
+                    );
+                }
+                SetTextColor(hdc_back, COLORREF(0x00FF_FFFF));
+                let mut trc = b_rc;
+                let mut wide: Vec<u16> = badge_txt.encode_utf16().chain(std::iter::once(0)).collect();
+                DrawTextW(
+                    hdc_back,
+                    &mut wide,
+                    &mut trc,
+                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+                );
+            }
+
+            SelectObject(hdc_back, old_fb);
+            let _ = DeleteObject(f_badge);
+
+            // Nếu chọn >= 2 cửa sổ, vẽ thêm đường bao mảnh gợi ý khung hợp nhất và 8 tay nắm biên ngoài cùng
+            if let Some(r) = spotlight_rect {
+                let buf = self.back_dib.as_mut_slice();
+                if multi_list.len() >= 2 {
+                    draw_dashed_rect_thick(
+                        buf,
+                        self.vw,
+                        self.vh,
+                        r,
+                        1,
+                        sc(6).max(4),
+                        sc(6).max(4),
+                        Rgba::rgba(255, 255, 255, 110),
+                        Rgba::rgba(0, 0, 0, 48),
+                    );
+                }
+                draw_win11_crop_handles(buf, self.vw, self.vh, r, s, win_col);
+            }
         } else if let Some(r) = spotlight_rect {
             if is_adjusting {
                 self.draw_themed_selection_frame_and_handles(r);
@@ -4778,6 +5154,10 @@ unsafe extern "system" fn overlay_wnd_proc(
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             sess.on_key_down(wparam.0 as u32);
+            LRESULT(0)
+        }
+        WM_KEYUP | WM_SYSKEYUP => {
+            sess.on_key_up(wparam.0 as u32);
             LRESULT(0)
         }
         WM_DESTROY => {

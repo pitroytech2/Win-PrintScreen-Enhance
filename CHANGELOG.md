@@ -2,6 +2,29 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v0.10.0] - 2026-12-06
+
+### Multi-Window Smart Select (`Ctrl + Click`) & Portable Autostart Self-Healing
+- **Multi-Window Capture (`Ctrl + Click`):** In **Smart Select** and **Window** screenshot modes, hold **`Ctrl` + Left-click** to select multiple windows (`#1`, `#2`...; `Ctrl + Click` again on any selected window to deselect it).
+  - Releasing `Ctrl` keeps all selected windows highlighted at 100% brightness for review while dimming non-selected background clutter; press **`Enter`** (or use the post-capture toolbar) to finalize.
+  - Preserves the exact on-screen overlap between selected windows while turning **all areas outside the selected windows 100% transparent** (`4×4 MSAA SDF` rounded-corner matting + optional unified DWM drop shadow).
+  - Added a dedicated toggle **Hold Ctrl + Click to select multiple windows** right inside the **Shortcuts** (`Phím tắt`) tab so the feature is easy to discover and toggle on/off.
+- **Portable `.exe` Relocation Self-Healing (`Start with Windows`):**
+  - Moving `WinPrintScreenEnhance.exe` from folder A to folder B and launching it (even while an older tray instance from folder A is still running) now automatically hands over to the new instance and updates `HKCU\...\Run\WinPrintScreenEnhance` + the `smartsnip:` toast protocol to path B.
+  - If the `.exe` registered in `Run` is deleted/moved without launching the new copy — or disabled in Windows Task Manager (`StartupApproved\Run`) — **Start with Windows** automatically cleans up / reflects the disabled state accurately.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v0.10.0</b></summary>
+
+<br />
+
+- **Chụp nhiều cửa sổ bằng `Ctrl + Click` (Nền ngoài tự động trong suốt 100%):** Ở chế độ **Chụp thông minh** và **Chụp cửa sổ**, giữ **`Ctrl` + Nhấp chuột trái** để chọn lần lượt nhiều cửa sổ (`#1`, `#2`...; `Ctrl + Click` lại vào cửa sổ đã chọn để bỏ chọn). Buông `Ctrl` vẫn giữ sáng các cửa sổ đã chọn để xem lại rồi nhấn **`Enter`** (hoặc bấm thanh hậu kỳ) để chốt ảnh PNG tách sạch toàn bộ phần nền thừa bên ngoài thành **trong suốt 100%** (kèm công tắc bật/tắt ngay trong Tab **Phím tắt**).
+- **Tự chữa lành / tự hủy `Khởi động cùng Windows` khi dời tệp `.exe` Portable:** Khi di chuyển tệp `.exe` từ thư mục A sang thư mục B rồi mở lại (kể cả lúc bản ở A còn chạy ngầm dưới khay hệ thống), phần mềm tự động chuyển giao sang bản ở B và cập nhật khóa `Run` + giao thức Toast sang đường dẫn B mới; nếu xóa tệp ở A mà không mở lại hoặc tắt từ Task Manager (`StartupApproved\Run`), công tắc khởi động cùng Windows tự động hủy / phản ánh đúng trạng thái tắt.
+
+</details>
+
+---
+
 ## [v0.9.9] - 2026-12-06
 
 ### Built-in Screen Recording with Smart Select

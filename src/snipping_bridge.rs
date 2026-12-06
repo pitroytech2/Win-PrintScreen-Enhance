@@ -7,7 +7,7 @@ use std::ptr::copy_nonoverlapping;
 use windows::core::{Interface, HSTRING, PCWSTR};
 use windows::Storage::{IStorageFile, StorageFile};
 use windows::System::{Launcher, LauncherOptions};
-use windows::Win32::Foundation::{HANDLE, HWND, POINT};
+use windows::Win32::Foundation::{HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{BITMAPINFOHEADER, BI_RGB};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -268,6 +268,283 @@ pub fn process_snapped_window_bgra(
     }
 
     let _ = (&mut final_w, &mut final_h);
+    (final_w, final_h, canvas)
+}
+
+/// Thông số hình học của từng cửa sổ được chọn trong chế độ Đa cửa sổ (`Ctrl + Click`),
+/// quy chiếu theo góc trên-trái của khung bao chung (`union_rect`).
+#[derive(Debug, Clone, Copy)]
+pub struct MultiWindowSliceSpec {
+    pub rel_rect: RECT,
+    pub corner_radius_px: f32,
+}
+
+/// Cắt ghép tổ hợp nhiều cửa sổ (`Ctrl + Click`):
+/// - Giữ nguyên 100% lớp chồng thực tế trên màn hình bên trong hợp (`union`) các cửa sổ bo góc (`4×4 MSAA SDF`).
+/// - Biến toàn bộ phần nền bên ngoài các cửa sổ được chọn thành **Trong suốt tuyệt đối (`alpha = 0`)** (hoặc nền trắng nếu yêu cầu),
+///   kèm tùy chọn tái tạo bóng đổ DWM hợp nhất bao quanh đường viền ngoài cùng mà không đổ bóng đè giả lên cửa sổ được chọn!
+pub fn process_multi_window_bgra(
+    crop_w: u32,
+    crop_h: u32,
+    mut crop_bgra: Vec<u8>,
+    windows: &[MultiWindowSliceSpec],
+    dpi_scale: f32,
+    corner_bg: WindowCornerBg,
+    with_shadow: bool,
+) -> (u32, u32, Vec<u8>) {
+    let w = crop_w as i32;
+    let h = crop_h as i32;
+    if w < 2 || h < 2 || crop_bgra.len() < (w as usize) * (h as usize) * 4 || windows.is_empty() {
+        return (crop_w, crop_h, crop_bgra);
+    }
+
+    #[derive(Clone, Copy)]
+    struct PreWin {
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        inner_x0: i32,
+        inner_y0: i32,
+        inner_x1: i32,
+        inner_y1: i32,
+        cx: f32,
+        cy: f32,
+        hw: f32,
+        hh: f32,
+        r: f32,
+        r_eff: f32,
+    }
+
+    let mut pre: Vec<PreWin> = Vec::with_capacity(windows.len());
+    for sp in windows {
+        let x0 = sp.rel_rect.left;
+        let y0 = sp.rel_rect.top;
+        let x1 = sp.rel_rect.right;
+        let y1 = sp.rel_rect.bottom;
+        let ww = x1 - x0;
+        let wh = y1 - y0;
+        if ww < 2 || wh < 2 {
+            continue;
+        }
+        let max_r = ((ww.min(wh) as f32) * 0.45).max(0.0);
+        let r = sp.corner_radius_px.clamp(0.0, max_r);
+        let inset = if r >= 1.0 { 0.40_f32 } else { 0.0_f32 };
+        let cx = (x0 as f32) + (ww as f32) * 0.5;
+        let cy = (y0 as f32) + (wh as f32) * 0.5;
+        let hw = ((ww as f32) * 0.5 - inset).max(1.0);
+        let hh = ((wh as f32) * 0.5 - inset).max(1.0);
+        let r_eff = if r >= 1.0 { (r - inset).max(0.5) } else { 0.0 };
+        let c_margin = if r >= 1.0 { (r.ceil() as i32) + 2 } else { 1 };
+        pre.push(PreWin {
+            x0,
+            y0,
+            x1,
+            y1,
+            inner_x0: x0 + c_margin,
+            inner_y0: y0 + c_margin,
+            inner_x1: x1 - c_margin,
+            inner_y1: y1 - c_margin,
+            cx,
+            cy,
+            hw,
+            hh,
+            r,
+            r_eff,
+        });
+    }
+
+    if pre.is_empty() {
+        return (crop_w, crop_h, crop_bgra);
+    }
+
+    let stride = (w as usize) * 4;
+    for y in 0..h {
+        let row_off = (y as usize) * stride;
+        for x in 0..w {
+            // Nhánh siêu tốc 1: nằm gọn trong lõi đặc của ít nhất 1 cửa sổ -> giữ nguyên alpha = 255!
+            if pre.iter().any(|pw| {
+                x >= pw.inner_x0 && x < pw.inner_x1 && y >= pw.inner_y0 && y < pw.inner_y1
+            }) {
+                let off = row_off + (x as usize) * 4;
+                crop_bgra[off + 3] = 255;
+                continue;
+            }
+
+            // Nhánh siêu tốc 2: nằm hẳn bên ngoài khung bao mở rộng 1px của TẤT CẢ cửa sổ -> trong suốt 100%!
+            if !pre
+                .iter()
+                .any(|pw| x >= pw.x0 - 1 && x <= pw.x1 && y >= pw.y0 - 1 && y <= pw.y1)
+            {
+                let off = row_off + (x as usize) * 4;
+                crop_bgra[off] = 0;
+                crop_bgra[off + 1] = 0;
+                crop_bgra[off + 2] = 0;
+                crop_bgra[off + 3] = 0;
+                continue;
+            }
+
+            // Nhánh biên cong & mép cửa sổ: lấy mẫu siêu mịn 4×4 MSAA trên hợp (`union`) các hộp bo tròn SDF
+            let mut inside_hits = 0u32;
+            for sy in 0..4 {
+                let py = (y as f32) + ((sy as f32) + 0.5) * 0.25;
+                for sx in 0..4 {
+                    let px = (x as f32) + ((sx as f32) + 0.5) * 0.25;
+                    let hit_any = pre.iter().any(|pw| {
+                        px >= (pw.x0 as f32) - 1.0
+                            && px <= (pw.x1 as f32) + 1.0
+                            && py >= (pw.y0 as f32) - 1.0
+                            && py <= (pw.y1 as f32) + 1.0
+                            && sdf_round_box(px, py, pw.cx, pw.cy, pw.hw, pw.hh, pw.r_eff) <= 0.0
+                    });
+                    if hit_any {
+                        inside_hits += 1;
+                    }
+                }
+            }
+
+            let off = row_off + (x as usize) * 4;
+            if inside_hits == 0 {
+                crop_bgra[off] = 0;
+                crop_bgra[off + 1] = 0;
+                crop_bgra[off + 2] = 0;
+                crop_bgra[off + 3] = 0;
+            } else if inside_hits < 16 {
+                let alpha = ((inside_hits * 255 + 8) / 16) as u8;
+                let border_mix = 16 - inside_hits;
+                crop_bgra[off] =
+                    ((crop_bgra[off] as u32 * inside_hits + 136 * border_mix + 8) / 16) as u8;
+                crop_bgra[off + 1] =
+                    ((crop_bgra[off + 1] as u32 * inside_hits + 138 * border_mix + 8) / 16) as u8;
+                crop_bgra[off + 2] =
+                    ((crop_bgra[off + 2] as u32 * inside_hits + 142 * border_mix + 8) / 16) as u8;
+                crop_bgra[off + 3] = alpha;
+            } else {
+                crop_bgra[off + 3] = 255;
+            }
+        }
+    }
+
+    let (final_w, final_h, mut canvas) = if with_shadow {
+        let s = dpi_scale.clamp(1.0, 3.0);
+        let pad_x = (24.0 * s).round() as i32;
+        let pad_top = (16.0 * s).round() as i32;
+        let pad_bot = (32.0 * s).round() as i32;
+
+        let out_w = w + pad_x * 2;
+        let out_h = h + pad_top + pad_bot;
+        let mut out = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
+
+        let spread_key = 22.0 * s;
+        let off_y_key = 7.5 * s;
+        let spread_amb = 5.5 * s;
+        let off_y_amb = 1.5 * s;
+        let max_reach = (spread_key + off_y_key + 4.0).ceil() as i32;
+
+        let out_stride = (out_w as usize) * 4;
+        for y in 0..out_h {
+            let rel_y = y - pad_top;
+            let py = (rel_y as f32) + 0.5;
+            let row_off = (y as usize) * out_stride;
+            for x in 0..out_w {
+                let rel_x = x - pad_x;
+                // Nếu điểm này nằm trọn trong vùng đặc alpha=255 của cửa sổ thì khỏi tính bóng đổ bên dưới!
+                if rel_x >= 0 && rel_x < w && rel_y >= 0 && rel_y < h {
+                    let s_off = (rel_y as usize) * stride + (rel_x as usize) * 4;
+                    if crop_bgra[s_off + 3] == 255 {
+                        continue;
+                    }
+                }
+                if !pre.iter().any(|pw| {
+                    rel_x >= pw.x0 - max_reach
+                        && rel_x <= pw.x1 + max_reach
+                        && rel_y >= pw.y0 - max_reach
+                        && rel_y <= pw.y1 + max_reach
+                }) {
+                    continue;
+                }
+
+                let px = (rel_x as f32) + 0.5;
+                let mut d_key = f32::MAX;
+                let mut d_amb = f32::MAX;
+                for pw in &pre {
+                    let whw = (pw.x1 - pw.x0) as f32 * 0.5;
+                    let whh = (pw.y1 - pw.y0) as f32 * 0.5;
+                    d_key = d_key.min(sdf_round_box(
+                        px,
+                        py,
+                        pw.cx,
+                        pw.cy + off_y_key,
+                        whw,
+                        whh,
+                        pw.r,
+                    ));
+                    d_amb = d_amb.min(sdf_round_box(
+                        px,
+                        py,
+                        pw.cx,
+                        pw.cy + off_y_amb,
+                        whw,
+                        whh,
+                        pw.r,
+                    ));
+                }
+
+                let a_key = if d_key < spread_key {
+                    let t = (1.0 - (d_key.max(0.0) / spread_key)).clamp(0.0, 1.0);
+                    t * t * t * (58.0 / 255.0)
+                } else {
+                    0.0
+                };
+                let a_amb = if d_amb < spread_amb {
+                    let t = (1.0 - (d_amb.max(0.0) / spread_amb)).clamp(0.0, 1.0);
+                    t * t * (34.0 / 255.0)
+                } else {
+                    0.0
+                };
+                let a_sh = (a_key + a_amb * (1.0 - a_key)).clamp(0.0, 1.0);
+                if a_sh > 0.002 {
+                    let off = row_off + (x as usize) * 4;
+                    out[off + 3] = (a_sh * 255.0).round() as u8;
+                }
+            }
+        }
+
+        for wy in 0..h {
+            let src_row = (wy as usize) * stride;
+            let dst_row = ((pad_top + wy) as usize) * out_stride;
+            for wx in 0..w {
+                let s_off = src_row + (wx as usize) * 4;
+                let d_off = dst_row + ((pad_x + wx) as usize) * 4;
+                let sa = crop_bgra[s_off + 3] as u32;
+                if sa == 255 {
+                    out[d_off..d_off + 4].copy_from_slice(&crop_bgra[s_off..s_off + 4]);
+                } else if sa > 0 {
+                    let da = out[d_off + 3] as u32;
+                    let inv_sa = 255 - sa;
+                    let out_a_255 = sa * 255 + da * inv_sa;
+                    if out_a_255 > 0 {
+                        for c in 0..3 {
+                            let sc_v = crop_bgra[s_off + c] as u32;
+                            let dc_v = out[d_off + c] as u32;
+                            let num = sc_v * sa * 255 + dc_v * da * inv_sa;
+                            out[d_off + c] = ((num + out_a_255 / 2) / out_a_255).min(255) as u8;
+                        }
+                        out[d_off + 3] = ((out_a_255 + 127) / 255).min(255) as u8;
+                    }
+                }
+            }
+        }
+
+        (out_w as u32, out_h as u32, out)
+    } else {
+        (crop_w, crop_h, crop_bgra)
+    };
+
+    if corner_bg == WindowCornerBg::White {
+        composite_bgra_over_white(&mut canvas);
+    }
+
     (final_w, final_h, canvas)
 }
 
@@ -920,6 +1197,65 @@ mod tests {
         assert!(w2 > 200 && h2 > 140);
         // Rìa ngoài cùng (0,0) khi chọn nền Trắng phải là #FFFFFF trắng tinh và alpha = 255
         assert_eq!(&white_with_sh[0..4], &[255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn multi_window_sdf_union_keeps_selected_windows_and_makes_outside_transparent() {
+        // Giả lập khung bao 300×200 chứa Cửa sổ A (góc trên-trái: 0..160, 0..120) và Cửa sổ B chồng góc dưới-phải (120..300, 80..200)
+        let w = 300u32;
+        let h = 200u32;
+        let mut raw = vec![0u8; (w * h * 4) as usize];
+        for px in raw.chunks_exact_mut(4) {
+            px[0] = 210;
+            px[1] = 150;
+            px[2] = 90;
+            px[3] = 255;
+        }
+        let specs = [
+            MultiWindowSliceSpec {
+                rel_rect: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 160,
+                    bottom: 120,
+                },
+                corner_radius_px: 10.0,
+            },
+            MultiWindowSliceSpec {
+                rel_rect: RECT {
+                    left: 120,
+                    top: 80,
+                    right: 300,
+                    bottom: 200,
+                },
+                corner_radius_px: 10.0,
+            },
+        ];
+
+        let (ow, oh, out) = process_multi_window_bgra(
+            w,
+            h,
+            raw,
+            &specs,
+            1.25,
+            WindowCornerBg::Transparent,
+            false,
+        );
+        assert_eq!((ow, oh), (300, 200));
+
+        // 1. Góc dưới-trái (20, 170) và góc trên-phải (260, 20) nằm ngoài cả 2 cửa sổ -> phải trong suốt 100% (alpha = 0)!
+        let off_bl = ((170 * 300 + 20) * 4) as usize;
+        let off_tr = ((20 * 300 + 260) * 4) as usize;
+        assert_eq!(out[off_bl + 3], 0);
+        assert_eq!(out[off_tr + 3], 0);
+
+        // 2. Tâm Cửa sổ A (60, 50), tâm Cửa sổ B (220, 150) và vùng giao nhau (140, 100) -> phải đặc 100% (alpha = 255)!
+        let off_a = ((50 * 300 + 60) * 4) as usize;
+        let off_b = ((150 * 300 + 220) * 4) as usize;
+        let off_overlap = ((100 * 300 + 140) * 4) as usize;
+        assert_eq!(out[off_a + 3], 255);
+        assert_eq!(out[off_b + 3], 255);
+        assert_eq!(out[off_overlap + 3], 255);
     }
 
     #[test]

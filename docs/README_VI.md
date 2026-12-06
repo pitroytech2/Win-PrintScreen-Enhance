@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.9-107C10?style=flat-square&logo=github" alt="Release v0.9.9" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.10.0-107C10?style=flat-square&logo=github" alt="Release v0.10.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
@@ -60,6 +60,7 @@ Sau khi chụp hoặc quay xong, mọi thứ kết nối liền mạch về đú
 **Smart Select** hoạt động xuyên suốt cho cả **Chụp ảnh** `[📷]` lẫn **Quay màn hình** `[🎥]` (có thể gạt chuyển qua lại tức thì trên thanh công cụ mà vẫn giữ nguyên vùng đã chọn):
 
 - Đưa chuột tới đâu, khung viền tự bắt đúng cửa sổ đang nằm trên cùng tại vị trí đó. Nhấp chuột trái một lần để chụp gọn cửa sổ đó ngay hoặc chọn làm khung quay video.
+- **Giữ `Ctrl` + Nhấp chuột trái** (ở chế độ Chụp thông minh hoặc Chụp cửa sổ) để **chọn cùng lúc nhiều cửa sổ** (`#1`, `#2`...); buông `Ctrl` để xem lại rồi nhấn `Enter` — toàn bộ phần nền thừa bên ngoài các cửa sổ tự động biến thành trong suốt 100%.
 - Lăn con lăn chuột để thu khung chọn vào phần nội dung bên trong hoặc từng vùng con của cửa sổ; lăn ngược lại để mở rộng ra cửa sổ cha.
 - Nhấn giữ và kéo chuột trái tại bất kỳ đâu nếu bạn muốn tự quét vùng chữ nhật thay vì chọn cả cửa sổ.
 - Khi chụp cửa sổ bo tròn 4 góc trên Windows 11, phần mềm tự xử lý sạch phần nền đen thừa ở 4 góc sang nền trong suốt (hoặc nền trắng) và cho phép chọn giữ hay bỏ bóng đổ của cửa sổ.

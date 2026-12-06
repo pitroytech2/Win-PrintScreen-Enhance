@@ -101,7 +101,7 @@ extern "system" {
 
 pub const HUB_WINDOW_CLASS: &str = "PitroySmartSnipHubWnd";
 const WM_APP_TRAY_ICON: u32 = 0x8020;
-const WM_APP_QUIT_NOW: u32 = 0x8021;
+pub const WM_APP_QUIT_NOW: u32 = 0x8021;
 const TRAY_ICON_UID: u32 = 1001;
 
 const CMD_TRAY_CAPTURE: usize = 4001;
@@ -139,6 +139,7 @@ enum HubControlId {
     // Tab 1: Phím tắt / Shortcuts
     TglInterceptPrtScn,
     TglInterceptWinShiftS,
+    TglCtrlClickMultiWin,
     BtnRecordSlot(CaptureHotkeySlot),
     // Tab 2: Khi chụp / quay
     ComboDefaultSnipMode,
@@ -406,7 +407,11 @@ impl HubAppController {
             let _ = RegisterClassExW(&wc);
 
             let mut saved_cfg = load_config();
-            saved_cfg.start_with_windows = is_autostart_enabled_in_registry();
+            let live_autostart = is_autostart_enabled_in_registry();
+            if saved_cfg.start_with_windows != live_autostart {
+                saved_cfg.start_with_windows = live_autostart;
+                let _ = save_config(&saved_cfg);
+            }
             let init_lang = saved_cfg.ui_lang();
             let init_status = if just_updated {
                 Tr(init_lang).status_post_updated(current_version_str())
@@ -856,6 +861,46 @@ impl HubAppController {
                     top: sheet_top,
                     right: pane_right,
                     bottom: ry,
+                };
+
+                // Thẻ 2 trên Tab Phím tắt: Hiển thị rõ tổ hợp `Ctrl + Click` chọn nhiều cửa sổ để người dùng dễ khám phá & bật/tắt
+                let sec2_top = ry + self.sc(if compact { 10 } else { 14 });
+                let sec2_bot = sec2_top + self.sc(20);
+                self.sheet2_title = t.sec_hk_modifier_actions().to_string();
+                self.sheet2_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec2_top,
+                    right: pane_right,
+                    bottom: sec2_bot,
+                };
+                let s2_top = sec2_bot + self.sc(4);
+                let multi_row_h = self.sc(if compact { 50 } else { 56 });
+                let r_multi = RECT {
+                    left: pane_left,
+                    top: s2_top,
+                    right: pane_right,
+                    bottom: s2_top + multi_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_multi,
+                    icon: "\u{E762}",
+                    title: t.row_ctrl_click_multi_win().to_string(),
+                    value_subtext: t.sub_ctrl_click_multi_win().to_string(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglCtrlClickMultiWin,
+                    r_multi,
+                    g.tgl_ctrl_click_multi_win,
+                    cfg.ctrl_click_multi_window,
+                );
+                self.sheet2_rect = RECT {
+                    left: pane_left,
+                    top: s2_top,
+                    right: pane_right,
+                    bottom: s2_top + multi_row_h,
                 };
             }
 
@@ -2732,6 +2777,12 @@ impl HubAppController {
                 self.runtime.draft_config.intercept_win_shift_s =
                     !self.runtime.draft_config.intercept_win_shift_s;
                 self.apply_live_hotkeys_from_draft();
+                self.commit_live_config_change();
+            }
+            HubControlId::TglCtrlClickMultiWin => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.ctrl_click_multi_window =
+                    !self.runtime.draft_config.ctrl_click_multi_window;
                 self.commit_live_config_change();
             }
             HubControlId::BtnRecordSlot(slot) => {

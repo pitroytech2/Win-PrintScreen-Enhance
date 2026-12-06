@@ -29,8 +29,9 @@ use windows::Win32::System::Diagnostics::Debug::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    CreateMutexW, CreateProcessW, GetCurrentThreadId, OpenProcess, WaitForSingleObject,
-    CREATE_NO_WINDOW, DETACHED_PROCESS, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE,
+    CreateMutexW, CreateProcessW, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
+    WaitForSingleObject, CREATE_NO_WINDOW, DETACHED_PROCESS, INFINITE, PROCESS_INFORMATION,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     STARTF_FORCEOFFFEEDBACK, STARTUPINFOW,
 };
 use windows::Win32::UI::HiDpi::{
@@ -49,10 +50,10 @@ use crate::config::load_config;
 use crate::hotkey_hook::{
     restore_win11_printscreen_registry_and_notify, WM_APP_SHOW_HUB, WM_APP_TRIGGER_CAPTURE,
 };
-use crate::hub_window::{HubAppController, HUB_WINDOW_CLASS};
+use crate::hub_window::{HubAppController, HUB_WINDOW_CLASS, WM_APP_QUIT_NOW};
 use crate::win_integration::{
     ensure_aumid_and_protocol_registered, handle_toast_protocol_uri, prewarm_toast_mta_engine,
-    sync_autostart_registry,
+    reconcile_autostart_on_launch,
 };
 
 const SINGLE_INSTANCE_MUTEX_PREFIX: &str = "Local\\PitroySmartSnipSingleInstance_";
@@ -184,9 +185,9 @@ fn main() {
             crate::updater::cleanup_old_replaced_binary(post_update_old_pid);
         }
 
-        // 2. Single-Instance Mutex (cô lập theo từng Win32 Desktop + tự phục hồi nếu cửa sổ cũ không tồn tại)
+        // 2. Single-Instance Mutex (cô lập theo từng Win32 Desktop + tự chuyển giao nếu người dùng dời tệp `.exe` sang đường dẫn mới!)
         let mutex_wide = current_desktop_mutex_wide();
-        let mutex_handle = CreateMutexW(None, true, PCWSTR(mutex_wide.as_ptr())).ok();
+        let mut mutex_handle = CreateMutexW(None, true, PCWSTR(mutex_wide.as_ptr())).ok();
         if GetLastError() == ERROR_ALREADY_EXISTS {
             // Xóa ngay cờ xoay vòng chuột của Explorer (< 0.3ms) để mở lần 2 không bao giờ quay con trỏ!
             dismiss_explorer_appstarting_cursor();
@@ -206,30 +207,58 @@ fn main() {
             }
 
             if let Some(existing_hwnd) = found_hwnd {
-                if !arg_startup_bg {
-                    let mut existing_pid: u32 = 0;
-                    let _ = GetWindowThreadProcessId(existing_hwnd, Some(&mut existing_pid));
-                    if existing_pid != 0 {
-                        let _ = AllowSetForegroundWindow(existing_pid);
+                let mut existing_pid: u32 = 0;
+                let _ = GetWindowThreadProcessId(existing_hwnd, Some(&mut existing_pid));
+
+                // Kiểm tra xem người dùng có vừa di chuyển/chạy tệp `.exe` từ đường dẫn mới B khác với tiến trình cũ A đang chạy ngầm hay không:
+                let relocated_to_new_exe = is_running_from_different_exe_path(existing_pid);
+
+                if relocated_to_new_exe {
+                    if let Some(h) = mutex_handle.take() {
+                        let _ = CloseHandle(h);
                     }
-                    let msg = if arg_capture_now {
-                        WM_APP_TRIGGER_CAPTURE
+                    let h_old = if existing_pid != 0 {
+                        OpenProcess(PROCESS_SYNCHRONIZE, false, existing_pid).ok()
                     } else {
-                        WM_APP_SHOW_HUB
+                        None
                     };
-                    let _ = PostMessageW(existing_hwnd, msg, WPARAM(0), LPARAM(0));
+                    let _ = PostMessageW(existing_hwnd, WM_APP_QUIT_NOW, WPARAM(0), LPARAM(0));
+                    if let Some(hp) = h_old {
+                        let _ = WaitForSingleObject(hp, 1200);
+                        let _ = CloseHandle(hp);
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                    }
+                    mutex_handle = CreateMutexW(None, true, PCWSTR(mutex_wide.as_ptr())).ok();
+                } else {
+                    if !arg_startup_bg {
+                        if existing_pid != 0 {
+                            let _ = AllowSetForegroundWindow(existing_pid);
+                        }
+                        let msg = if arg_capture_now {
+                            WM_APP_TRIGGER_CAPTURE
+                        } else {
+                            WM_APP_SHOW_HUB
+                        };
+                        let _ = PostMessageW(existing_hwnd, msg, WPARAM(0), LPARAM(0));
+                    }
+                    if let Some(h) = mutex_handle {
+                        let _ = CloseHandle(h);
+                    }
+                    return;
                 }
-                if let Some(h) = mutex_handle {
-                    let _ = CloseHandle(h);
-                }
-                return;
             }
-            // Nếu Mutex tồn tại nhưng không có bất kỳ cửa sổ `HUB_WINDOW_CLASS` nào trên Desktop này:
-            // tự động tiếp tục khởi chạy bình thường thay vì thoát câm!
+            // Nếu Mutex tồn tại nhưng không có cửa sổ cũ (hoặc vừa chuyển giao sang đường dẫn `.exe` mới):
+            // tiếp tục khởi chạy bình thường và tự cập nhật lại khóa `Run` / `Protocol` sang đường dẫn mới!
         }
 
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         spawn_out_of_process_restore_guard_no_feedback();
+
+        // Đối chiếu & tự chữa lành khóa `HKCU\...\Run\WinPrintScreenEnhance` ngay trước khi nạp cửa sổ Cài đặt:
+        // - Nếu từng bật ở đường dẫn A rồi dời sang B -> tự động cập nhật `Run` sang B!
+        // - Nếu bị tắt từ Task Manager -> trả về `false` chuẩn xác!
+        let _ = reconcile_autostart_on_launch();
 
         let saved_cfg = load_config();
         let start_hidden = !just_updated
@@ -245,15 +274,13 @@ fn main() {
 
         match HubAppController::create_and_show(start_hidden, just_updated) {
             Ok(hub_hwnd) => {
-                // Đẩy toàn bộ tác vụ khởi tạo phụ (AUMID, Autostart Registry, làm nóng kênh Toast, dọn `.old`) sang luồng nền
+                // Đẩy toàn bộ tác vụ khởi tạo phụ (AUMID, làm nóng kênh Toast, dọn `.old`) sang luồng nền
                 // sau khi biểu tượng Tray đã lên sóng để thời gian khởi động đạt < 3ms!
-                let auto_start_flag = saved_cfg.start_with_windows;
                 let _ = thread::Builder::new()
                     .name("wpe-bg-init".to_string())
                     .spawn(move || {
                         crate::updater::cleanup_old_replaced_binary(None);
                         ensure_aumid_and_protocol_registered();
-                        let _ = sync_autostart_registry(auto_start_flag);
                         prewarm_toast_mta_engine();
                     });
 
@@ -365,6 +392,39 @@ unsafe fn spawn_out_of_process_restore_guard_no_feedback() {
         let _ = CloseHandle(pi.hThread);
         let _ = CloseHandle(pi.hProcess);
     }
+}
+
+/// Kiểm tra xem tiến trình `existing_pid` đang chạy ngầm có nằm ở đường dẫn `.exe` khác với tệp hiện tại không.
+unsafe fn is_running_from_different_exe_path(existing_pid: u32) -> bool {
+    if existing_pid == 0 || existing_pid == std::process::id() {
+        return false;
+    }
+    let Ok(cur_exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Ok(hp) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, existing_pid) else {
+        return false;
+    };
+    let mut buf = [0u16; 520];
+    let mut cch = buf.len() as u32;
+    let query_ok =
+        QueryFullProcessImageNameW(hp, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut cch)
+            .is_ok();
+    let _ = CloseHandle(hp);
+    if !query_ok || cch == 0 {
+        return false;
+    }
+    let other_raw = String::from_utf16_lossy(&buf[..cch as usize]);
+    let norm = |s: &str| {
+        s.replace('/', "\\")
+            .trim()
+            .trim_start_matches(r"\\?\")
+            .to_lowercase()
+    };
+    let cur_s = cur_exe.to_string_lossy();
+    let other_k = norm(&other_raw);
+    let cur_k = norm(&cur_s);
+    !other_k.is_empty() && !cur_k.is_empty() && other_k != cur_k
 }
 
 unsafe fn run_out_of_process_restore_guard(main_pid: u32) {

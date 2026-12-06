@@ -176,6 +176,31 @@ impl Tr {
         }
     }
 
+    pub fn sec_hk_modifier_actions(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Thao tác kết hợp khi chụp ảnh",
+            UiLang::En => "In-capture modifier shortcuts",
+        }
+    }
+
+    pub fn row_ctrl_click_multi_win(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Giữ Ctrl + Click để chọn nhiều cửa sổ",
+            UiLang::En => "Hold Ctrl + Click to select multiple windows",
+        }
+    }
+
+    pub fn sub_ctrl_click_multi_win(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => {
+                "Chỉ ở Chụp thông minh & Chụp cửa sổ · Phần ngoài các cửa sổ tự động trong suốt"
+            }
+            UiLang::En => {
+                "Smart Select & Window snip only · Areas outside selected windows stay transparent"
+            }
+        }
+    }
+
     pub fn hk_slot_smart(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Chụp thông minh",
@@ -1500,6 +1525,9 @@ mod tests {
                 t.btn_reset_defaults(),
                 t.row_use_printscreen(),
                 t.row_use_win_shift_s(),
+                t.sec_hk_modifier_actions(),
+                t.row_ctrl_click_multi_win(),
+                t.sub_ctrl_click_multi_win(),
                 t.hk_slot_smart(),
                 t.hk_slot_rectangle(),
                 t.hk_slot_window(),

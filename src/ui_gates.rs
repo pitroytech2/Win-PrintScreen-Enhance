@@ -136,6 +136,7 @@ pub struct HubUiGates {
     // Tab 1: Phím tắt / Shortcuts
     pub tgl_intercept_prtscn: ControlGate,
     pub tgl_intercept_win_shift_s: ControlGate,
+    pub tgl_ctrl_click_multi_win: ControlGate,
     pub btn_hk_slots: [ControlGate; 6],
 
     // Tab 2: Khi chụp / quay
@@ -349,6 +350,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         btn_quit_app,
         tgl_intercept_prtscn: hk_toggle_gate(),
         tgl_intercept_win_shift_s: hk_toggle_gate(),
+        tgl_ctrl_click_multi_win: hk_toggle_gate(),
         btn_hk_slots,
         combo_default_mode: gate_open_or_busy(),
         tgl_flow_copy_only: gate_open_or_busy(),
@@ -535,7 +537,9 @@ mod tests {
         assert!(!g_clean.is_dirty_vs_saved);
         assert!(!g_clean.btn_reset_defaults.enabled);
         assert_eq!(st.draft_config.smart_border_glow_size, 40);
+        assert!(st.draft_config.ctrl_click_multi_window);
         assert!(st.draft_config.record_show_cursor);
+        assert!(g_clean.tgl_ctrl_click_multi_win.enabled);
         assert!(st.draft_config.auto_open_video_trim);
         assert!(!st.draft_config.auto_open_snipping_tool);
         assert_ne!(st.draft_config.save_directory, st.draft_config.video_save_directory);
@@ -607,6 +611,7 @@ mod tests {
         let g = compute_hub_ui_gates(&st);
         assert!(!g.tgl_intercept_prtscn.enabled);
         assert!(!g.tgl_intercept_win_shift_s.enabled);
+        assert!(!g.tgl_ctrl_click_multi_win.enabled);
         assert!(!g.btn_hk_slots[0].enabled);
         assert!(!g.tgl_intercept_prtscn.tooltip.is_empty());
         assert!(g.btn_quit_app.enabled);

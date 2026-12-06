@@ -16,7 +16,8 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_ENUMERATE_SUB_KEYS, KEY_READ, KEY_SET_VALUE,
-    KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
+    KEY_WRITE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_BINARY,
+    RRF_RT_REG_SZ,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, SendMessageTimeoutW,
@@ -36,8 +37,133 @@ const TOAST_TAG_VID: &str = "wpe_vid";
 const TOAST_GROUP: &str = "wpe_group";
 pub const COPYDATA_TOAST_OPEN_FILE: usize = 0x5750_4501;
 const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const STARTUP_APPROVED_SUBKEY: &str =
+    "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 const RUN_VALUE_NAME: &str = "WinPrintScreenEnhance";
 const LEGACY_RUN_VALUE_NAME: &str = "SmartSnip";
+
+/// Trích xuất đường dẫn tệp `.exe` từ chuỗi lệnh lưu trong `HKCU\...\Run` (ví dụ `"\"C:\\Tools\\App.exe\" --startup"`).
+pub fn extract_exe_from_run_cmd(raw_cmd: &str) -> Option<PathBuf> {
+    let trimmed = raw_cmd.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        let end_q = rest.find('"')?;
+        let p = rest[..end_q].trim();
+        if p.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(p))
+        }
+    } else {
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(idx) = lower.find(".exe") {
+            let p = trimmed[..idx + 4].trim();
+            if p.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(p))
+            }
+        } else {
+            let p = trimmed.split_whitespace().next()?;
+            Some(PathBuf::from(p))
+        }
+    }
+}
+
+fn norm_win_path_key(p: &Path) -> String {
+    let raw = p.to_string_lossy().replace('/', "\\");
+    raw.trim()
+        .trim_start_matches(r"\\?\")
+        .to_lowercase()
+}
+
+fn read_run_registry_raw_cmd() -> Option<String> {
+    unsafe {
+        let subkey: Vec<u16> = format!("{}\0", RUN_SUBKEY).encode_utf16().collect();
+        let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
+        let mut buf = [0u16; 520];
+        let mut cb = (buf.len() * 2) as u32;
+        if RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            PCWSTR(val_name.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut cb),
+        )
+        .is_ok()
+        {
+            let len = ((cb as usize) / 2).saturating_sub(1);
+            let s = String::from_utf16_lossy(&buf[..len]);
+            if !s.trim().is_empty() {
+                return Some(s);
+            }
+        }
+        None
+    }
+}
+
+/// Kiểm tra xem người dùng có tắt ứng dụng trong `Task Manager -> Startup apps` (`StartupApproved\Run`, byte đầu lẻ như `0x03`) hay không.
+fn is_startup_approved_disabled_by_os() -> bool {
+    unsafe {
+        let subkey: Vec<u16> = format!("{}\0", STARTUP_APPROVED_SUBKEY)
+            .encode_utf16()
+            .collect();
+        let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
+        let mut buf = [0u8; 24];
+        let mut cb = buf.len() as u32;
+        if RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            PCWSTR(val_name.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut cb),
+        )
+        .is_ok()
+            && cb >= 1
+        {
+            // Trên Windows 10/11: 0x02 / 0x06 = Enabled, 0x03 / 0x01 / số lẻ = Disabled
+            (buf[0] & 1) == 1
+        } else {
+            false
+        }
+    }
+}
+
+/// Khi người dùng chủ động bật lại `Khởi động cùng Windows` trong ứng dụng, mở khóa luôn cờ `StartupApproved\Run` nếu trước đó từng tắt trong Task Manager.
+unsafe fn ensure_startup_approved_enabled() {
+    let subkey: Vec<u16> = format!("{}\0", STARTUP_APPROVED_SUBKEY)
+        .encode_utf16()
+        .collect();
+    let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
+    let mut hkey = HKEY::default();
+    if RegOpenKeyExW(
+        HKEY_CURRENT_USER,
+        PCWSTR(subkey.as_ptr()),
+        0,
+        KEY_SET_VALUE,
+        &mut hkey,
+    )
+    .is_ok()
+    {
+        if is_startup_approved_disabled_by_os() {
+            let enabled_bytes: [u8; 12] = [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let _ = RegSetValueExW(
+                hkey,
+                PCWSTR(val_name.as_ptr()),
+                0,
+                REG_BINARY,
+                Some(&enabled_bytes),
+            );
+        }
+        let _ = RegCloseKey(hkey);
+    }
+}
 
 /// Đồng bộ khóa `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance` (không cần quyền Admin).
 pub fn sync_autostart_registry(enable: bool) -> Result<(), String> {
@@ -61,8 +187,15 @@ pub fn sync_autostart_registry(enable: bool) -> Result<(), String> {
         let res = if enable {
             let exe = std::env::current_exe()
                 .map_err(|e| format!("Không đọc được đường dẫn thực thi: {}", e))?;
+            if !exe.exists() {
+                let _ = RegDeleteValueW(hkey, PCWSTR(val_name.as_ptr()));
+                let _ = RegCloseKey(hkey);
+                return Err("Tệp thực thi hiện tại đã bị dời hoặc xóa.".to_string());
+            }
             let cmd = format!("\"{}\" --startup", exe.to_string_lossy());
-            write_reg_sz(hkey, Some(&val_name), &cmd)
+            let r = write_reg_sz(hkey, Some(&val_name), &cmd);
+            ensure_startup_approved_enabled();
+            r
         } else {
             let _ = RegDeleteValueW(hkey, PCWSTR(val_name.as_ptr()));
             Ok(())
@@ -73,30 +206,57 @@ pub fn sync_autostart_registry(enable: bool) -> Result<(), String> {
     }
 }
 
-/// Kiểm tra trực tiếp trạng thái thực tế của khóa khởi động cùng Windows trong Registry (`HKCU\...\Run\WinPrintScreenEnhance`).
+/// Tự động đối chiếu và chữa lành khóa `Run` ngay lúc khởi chạy ứng dụng Portable:
+/// - Nếu người dùng từng bật `Khởi động cùng Windows` ở đường dẫn A, sau đó **di chuyển tệp `.exe` sang đường dẫn B** và mở lại:
+///   tự động cập nhật `HKCU\...\Run\WinPrintScreenEnhance` sang đường dẫn B mới!
+/// - Nếu bị vô hiệu hóa trong Task Manager (`StartupApproved\Run`), trả về `false` để công tắc Cài đặt & Tray tắt đúng thực tế.
+/// - Nếu tệp `.exe` hiện tại không còn tồn tại trên đĩa, tự động gỡ bỏ khóa `Run` mồ côi và trả về `false`.
+pub fn reconcile_autostart_on_launch() -> bool {
+    let Some(raw_cmd) = read_run_registry_raw_cmd() else {
+        return false;
+    };
+    if is_startup_approved_disabled_by_os() {
+        return false;
+    }
+    let Ok(cur_exe) = std::env::current_exe() else {
+        return false;
+    };
+    if !cur_exe.exists() {
+        let _ = sync_autostart_registry(false);
+        return false;
+    }
+    if let Some(reg_exe) = extract_exe_from_run_cmd(&raw_cmd) {
+        if norm_win_path_key(&reg_exe) != norm_win_path_key(&cur_exe) {
+            let _ = sync_autostart_registry(true);
+        }
+        true
+    } else {
+        let _ = sync_autostart_registry(false);
+        false
+    }
+}
+
+/// Kiểm tra trực tiếp trạng thái thực tế của khóa khởi động cùng Windows trong Registry (`HKCU\...\Run\WinPrintScreenEnhance`):
+/// Nếu tệp `.exe` đích trong khóa `Run` đã bị xóa/di chuyển đi nơi khác (trong khi chưa mở lại bản mới),
+/// tự động xóa khóa `Run` mồ côi và trả về `false` (tự động disable)!
 pub fn is_autostart_enabled_in_registry() -> bool {
-    unsafe {
-        let subkey: Vec<u16> = format!("{}\0", RUN_SUBKEY).encode_utf16().collect();
-        let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
-        let mut buf = [0u16; 520];
-        let mut cb = (buf.len() * 2) as u32;
-        if RegGetValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(subkey.as_ptr()),
-            PCWSTR(val_name.as_ptr()),
-            RRF_RT_REG_SZ,
-            None,
-            Some(buf.as_mut_ptr() as *mut c_void),
-            Some(&mut cb),
-        )
-        .is_ok()
-        {
-            let len = ((cb as usize) / 2).saturating_sub(1);
-            let s = String::from_utf16_lossy(&buf[..len]);
-            !s.trim().is_empty()
+    let Some(raw_cmd) = read_run_registry_raw_cmd() else {
+        return false;
+    };
+    if is_startup_approved_disabled_by_os() {
+        return false;
+    }
+    if let Some(reg_exe) = extract_exe_from_run_cmd(&raw_cmd) {
+        if reg_exe.exists() {
+            true
         } else {
+            // Tệp `.exe` ở đường dẫn cũ đã bị xóa/di chuyển mà chưa mở bản mới -> tự động hủy khóa Run mồ côi!
+            let _ = sync_autostart_registry(false);
             false
         }
+    } else {
+        let _ = sync_autostart_registry(false);
+        false
     }
 }
 
@@ -1017,4 +1177,25 @@ fn handle_fast_video_job(
 /// Gửi thông báo văn bản ngắn (ví dụ Ống hút màu `#RRGGBB`) qua luồng MTA làm nóng sẵn.
 pub fn spawn_background_text_toast(title: String, subtitle: String) {
     let _ = get_or_init_mta_sender().send(FastMtaTask::TextToast { title, subtitle });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_exe_from_run_cmd_parses_quoted_and_unquoted_paths() {
+        let p1 = extract_exe_from_run_cmd("\"C:\\Program Files\\Tools\\WinPrintScreenEnhance.exe\" --startup")
+            .unwrap();
+        assert_eq!(
+            norm_win_path_key(&p1),
+            "c:\\program files\\tools\\winprintscreenenhance.exe"
+        );
+
+        let p2 = extract_exe_from_run_cmd("D:\\Apps\\WinPrintScreenEnhance.exe --startup").unwrap();
+        assert_eq!(norm_win_path_key(&p2), "d:\\apps\\winprintscreenenhance.exe");
+
+        assert!(extract_exe_from_run_cmd("   ").is_none());
+        assert!(extract_exe_from_run_cmd("\"\"").is_none());
+    }
 }

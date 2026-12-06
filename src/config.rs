@@ -550,9 +550,10 @@ impl SaveNameFormat {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
-    // 1. Phím tắt (Phím hệ thống + Phím tắt riêng cho từng loại chụp)
+    // 1. Phím tắt (Phím hệ thống + Phím tắt riêng cho từng loại chụp + Tổ hợp Ctrl+Click đa cửa sổ)
     pub intercept_print_screen: bool,
     pub intercept_win_shift_s: bool,
+    pub ctrl_click_multi_window: bool,
     pub hk_smart: HotkeyBinding,
     pub hk_rectangle: HotkeyBinding,
     pub hk_window: HotkeyBinding,
@@ -619,6 +620,7 @@ impl AppConfig {
         Self {
             intercept_print_screen: true,
             intercept_win_shift_s: true,
+            ctrl_click_multi_window: true,
             hk_smart: HotkeyBinding::none(),
             hk_rectangle: HotkeyBinding::none(),
             hk_window: HotkeyBinding::none(),
@@ -843,7 +845,7 @@ pub fn load_config() -> AppConfig {
             reg_cfg.video_save_directory =
                 default_video_recordings_dir().to_string_lossy().into_owned();
         }
-        if schema_ver < 16 || !config_file_path().exists() {
+        if schema_ver < 17 || !config_file_path().exists() {
             let _ = save_config(&reg_cfg);
         }
         return reg_cfg;
@@ -920,9 +922,14 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         .ok()
         .map_err(|e| format!("Registry open error: {}", e))?;
 
-        write_reg_dword(hk, "SchemaVersion", 16);
+        write_reg_dword(hk, "SchemaVersion", 17);
         write_reg_dword(hk, "InterceptPrintScreen", u32::from(cfg.intercept_print_screen));
         write_reg_dword(hk, "InterceptWinShiftS", u32::from(cfg.intercept_win_shift_s));
+        write_reg_dword(
+            hk,
+            "CtrlClickMultiWindow",
+            u32::from(cfg.ctrl_click_multi_window),
+        );
 
         write_reg_sz_val(hk, "HotkeySmart", &cfg.hk_smart.encode_reg());
         write_reg_sz_val(hk, "HotkeyRectangle", &cfg.hk_rectangle.encode_reg());
@@ -1034,6 +1041,13 @@ fn load_config_from_registry() -> Option<(AppConfig, u32)> {
             intercept_win_shift_s: read_reg_dword(&subkey, "InterceptWinShiftS")
                 .map(|v| v != 0)
                 .unwrap_or(def.intercept_win_shift_s),
+            ctrl_click_multi_window: if schema_ver >= 17 {
+                read_reg_dword(&subkey, "CtrlClickMultiWindow")
+                    .map(|v| v != 0)
+                    .unwrap_or(def.ctrl_click_multi_window)
+            } else {
+                def.ctrl_click_multi_window
+            },
             hk_smart,
             hk_rectangle: read_reg_sz_val(&subkey, "HotkeyRectangle")
                 .map(|s| HotkeyBinding::decode_reg(&s))

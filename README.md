@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.9-107C10?style=flat-square&logo=github" alt="Release v0.9.9" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.10.0-107C10?style=flat-square&logo=github" alt="Release v0.10.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
@@ -68,6 +68,7 @@ Once you finish capturing or recording, everything flows straight into the nativ
 **Smart Select** works across both **Screenshot** and **Screen Recording** modes, and you can switch between `[📷]` and `[🎥]` instantaneously while keeping your selected region:
 
 - Move the cursor anywhere and the highlight frame snaps to the topmost visible window at that spot. Left-click once to capture that window (or select it for video recording).
+- **Hold `Ctrl` + Left-click** in Smart Select or Window screenshot mode to pick **multiple windows at once** (`#1`, `#2`...); release `Ctrl` to review and press `Enter` — every pixel outside the selected windows becomes 100% transparent.
 - Scroll the mouse wheel to narrow the frame to inner content areas or child panels inside the window; scroll back to expand to the parent window.
 - Press and drag the left mouse button anywhere to select a custom rectangular region instead of a full window.
 - When capturing a rounded Windows 11 window, the 4 dark background corners are automatically cleaned into a transparent background (or white background), with an option to remove or keep the window drop shadow.
