@@ -33,11 +33,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::config::{
-    persist_bar_positions_only, AppConfig, CaptureHotkeySlot, NormBarAnchor, PostCaptureTheme,
-    SmartBorderStyle, SnipMode,
+    persist_audio_toggles_only, persist_bar_positions_only, AppConfig, CaptureHotkeySlot,
+    NormBarAnchor, PostCaptureTheme, SmartBorderStyle, SnipMode,
 };
 use crate::fluent_gfx::{
-    blur_rect_bgra, draw_colored_outer_glow, draw_dashed_rect, draw_dashed_rect_thick,
+    blur_rect_bgra, draw_colored_outer_glow, draw_dashed_rect_thick,
     draw_drag_grip_dots, draw_huawei_l_corners, draw_soft_shadow, draw_v_divider,
     draw_win11_crop_handles, fill_round_rect_aa, make_fluent_icon_font, make_fluent_text_font,
     FluentTheme, Rgba,
@@ -52,8 +52,7 @@ use crate::ui_gates::{
     TopBarGateInput,
 };
 use crate::win_integration::{
-    spawn_background_mta_handoff, spawn_background_text_toast, spawn_native_win11_video_recorder,
-    MtaHandoffJob,
+    spawn_background_mta_handoff, spawn_background_text_toast, MtaHandoffJob,
 };
 use crate::window_snap::{
     candidates_at_point, enumerate_snap_candidates, intersect_rect, SnapCandidate, SnapLayerKind,
@@ -128,12 +127,15 @@ enum PostBarBtnId {
     Reselect,
     Cancel,
     StartVideoRecord,
+    ToggleSysAudio,
+    ToggleMicAudio,
     SwitchToPhoto,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PostBtnVisual {
     Win11IconBtn,
+    Win11AudioToggle { active: bool },
     Win11AccentPill,
     Win11RecordStartPill,
     MacGhostText,
@@ -183,6 +185,8 @@ pub struct OverlayFinishReport {
     pub top_bar_anchor: Option<NormBarAnchor>,
     pub post_bar_anchor: Option<NormBarAnchor>,
     pub updated_theme: PostCaptureTheme,
+    pub updated_audio_prefs: (bool, bool),
+    pub start_video_rect_screen: Option<RECT>,
     pub outcome: Option<CaptureOutcome>,
 }
 
@@ -315,6 +319,7 @@ pub struct OverlaySession {
 
     closing: bool,
     auto_saved_path: Option<PathBuf>,
+    pending_video_start_screen_rect: Option<RECT>,
     pub last_outcome: Option<CaptureOutcome>,
 }
 
@@ -492,6 +497,7 @@ impl OverlaySession {
                 tooltip_alpha: 0.0,
                 closing: false,
                 auto_saved_path: None,
+                pending_video_start_screen_rect: None,
                 last_outcome: None,
             });
 
@@ -853,7 +859,7 @@ impl OverlaySession {
             handoff_busy: false,
         });
 
-        // Chế độ Quay màn hình (`video_mode`): Thanh điều khiển trước khi quay chuẩn Windows 11 Snipping Tool!
+        // Chế độ Quay màn hình (`video_mode`): Thanh chuẩn bị quay chuẩn Windows 11 kèm bật/tắt Tiếng máy & Mic!
         if self.video_mode {
             let pad_x = sc(6);
             let pad_y = sc(5);
@@ -864,13 +870,15 @@ impl OverlaySession {
             let div_gap = sc(6);
             let start_lbl = t.ov_btn_start();
 
-            let dim_str = format!("{} × {}", sel.right - sel.left, sel.bottom - sel.top);
+            let even_w = ((sel.right - sel.left) & !1).max(64);
+            let even_h = ((sel.bottom - sel.top) & !1).max(64);
+            let dim_str = format!("{} × {}", even_w, even_h);
             let (start_pill_w, dim_w) = unsafe {
                 let hdc = GetDC(self.hwnd);
                 let f_txt = make_fluent_text_font(sc(13), FW_NORMAL.0 as i32);
                 let old = SelectObject(hdc, f_txt);
                 let sw = measure_text_px(hdc, start_lbl) + sc(38);
-                let dw = measure_text_px(hdc, &dim_str) + sc(16);
+                let dw = measure_text_px(hdc, &dim_str) + sc(14);
                 SelectObject(hdc, old);
                 let _ = DeleteObject(f_txt);
                 let _ = ReleaseDC(self.hwnd, hdc);
@@ -886,8 +894,8 @@ impl OverlaySession {
                 + dim_w
                 + div_gap * 2
                 + 1
-                + icon_w * 2
-                + gap
+                + icon_w * 4
+                + gap * 3
                 + div_gap
                 + icon_w
                 + pad_x;
@@ -895,11 +903,18 @@ impl OverlaySession {
             let is_fullscreen_sel = (sel.right - sel.left) >= (sel_mon.right - sel_mon.left - sc(8))
                 && (sel.bottom - sel.top) >= (sel_mon.bottom - sel_mon.top - sc(8));
 
-            let (bar_left, bar_top) = if is_fullscreen_sel && self.config.post_bar_anchor.is_none() {
+            let (bar_left, bar_top) = if is_fullscreen_sel && self.config.post_bar_anchor.is_none()
+            {
                 let mcx = (sel_mon.left + sel_mon.right) / 2;
                 (
-                    (mcx - total_w / 2).clamp(sel_mon.left + sc(8), (sel_mon.right - total_w - sc(8)).max(sel_mon.left + sc(8))),
-                    (self.top_bar_rect.bottom + sc(10)).clamp(sel_mon.top + sc(8), (sel_mon.bottom - bar_h - sc(8)).max(sel_mon.top + sc(8))),
+                    (mcx - total_w / 2).clamp(
+                        sel_mon.left + sc(8),
+                        (sel_mon.right - total_w - sc(8)).max(sel_mon.left + sc(8)),
+                    ),
+                    (self.top_bar_rect.bottom + sc(10)).clamp(
+                        sel_mon.top + sc(8),
+                        (sel_mon.bottom - bar_h - sc(8)).max(sel_mon.top + sc(8)),
+                    ),
                 )
             } else {
                 self.place_post_bar_near_selection(&sel, &sel_mon, total_w, bar_h, sc(10))
@@ -930,11 +945,7 @@ impl OverlaySession {
                     right: x + start_pill_w,
                     bottom: y1 - sc(1),
                 },
-                gate: if self.snipping_tool_available {
-                    ControlGate::open_highlighted(t.tip_start_video_enter())
-                } else {
-                    ControlGate::locked(t.gate_snipping_tool_missing())
-                },
+                gate: ControlGate::open_highlighted(t.tip_start_video_enter()),
                 visual: PostBtnVisual::Win11RecordStartPill,
                 glyph: "",
                 text: start_lbl,
@@ -952,6 +963,38 @@ impl OverlaySession {
             x += dim_w + div_gap;
             self.post_divider2_x = x;
             x += 1 + div_gap;
+
+            let sys_on = self.config.record_system_audio;
+            self.post_buttons.push(PostBarBtnBox {
+                id: PostBarBtnId::ToggleSysAudio,
+                rect: RECT {
+                    left: x,
+                    top: y0,
+                    right: x + icon_w,
+                    bottom: y1,
+                },
+                gate: ControlGate::open(t.tip_sys_audio_state(sys_on)),
+                visual: PostBtnVisual::Win11AudioToggle { active: sys_on },
+                glyph: if sys_on { "\u{E767}" } else { "\u{E74F}" },
+                text: "",
+            });
+            x += icon_w + gap;
+
+            let mic_on = self.config.record_mic_audio;
+            self.post_buttons.push(PostBarBtnBox {
+                id: PostBarBtnId::ToggleMicAudio,
+                rect: RECT {
+                    left: x,
+                    top: y0,
+                    right: x + icon_w,
+                    bottom: y1,
+                },
+                gate: ControlGate::open(t.tip_mic_audio_state(mic_on)),
+                visual: PostBtnVisual::Win11AudioToggle { active: mic_on },
+                glyph: if mic_on { "\u{E720}" } else { "\u{F781}" },
+                text: "",
+            });
+            x += icon_w + gap;
 
             self.post_buttons.push(PostBarBtnBox {
                 id: PostBarBtnId::SwitchToPhoto,
@@ -996,6 +1039,7 @@ impl OverlaySession {
                 glyph: "\u{E711}",
                 text: "",
             });
+            self.update_hover_states();
             return;
         }
 
@@ -1858,7 +1902,7 @@ impl OverlaySession {
             return;
         }
 
-        if self.phase == OverlayPhase::Hovering && self.color_picker_active {
+        if self.phase == OverlayPhase::Hovering && !self.video_mode && self.color_picker_active {
             let t = Tr(self.lang);
             let (r, g, b) = self.sample_rgb_at(pt);
             let hex = format!("#{:02X}{:02X}{:02X}", r, g, b);
@@ -1948,7 +1992,11 @@ impl OverlaySession {
                 self.instant_ocr_mode = false;
                 self.rebuild_top_bar_layout();
                 self.rebuild_post_bar_layout();
-                self.refresh_hover_at_cursor();
+                if self.phase == OverlayPhase::AdjustingSelection {
+                    self.sync_adjust_clipboard_and_autosave();
+                } else {
+                    self.refresh_hover_at_cursor();
+                }
                 self.update_hover_states();
                 unsafe {
                     let _ = SetTimer(self.hwnd, TIMER_RECORD_SWITCH, 16, None);
@@ -1956,8 +2004,7 @@ impl OverlaySession {
                 self.invalidate_full();
             }
             TopBarBtnId::SegRecord => {
-                // Giữ nguyên trong lớp phủ nhanh: trượt mượt sang chế độ Quay màn hình giống hệt Windows 11!
-                // Chỉ gọi trình quay gốc của Windows khi người dùng thực sự nhấn `Bắt đầu` (hoặc `Enter`).
+                self.discard_unconfirmed_autosave();
                 self.video_mode = true;
                 self.seg_anim_target = 1.0;
                 self.mode_menu_open = false;
@@ -1975,6 +2022,7 @@ impl OverlaySession {
             }
             TopBarBtnId::VideoFullScreen => {
                 self.selection_local = Some(self.active_mon_local);
+                self.selected_window_snap = None;
                 self.freeform_pts.clear();
                 self.finish_selection_or_adjust();
                 self.update_hover_states();
@@ -2478,11 +2526,30 @@ impl OverlaySession {
             PostBarBtnId::Cancel => {
                 self.close_overlay();
             }
+            PostBarBtnId::ToggleSysAudio => {
+                self.config.record_system_audio = !self.config.record_system_audio;
+                persist_audio_toggles_only(
+                    self.config.record_system_audio,
+                    self.config.record_mic_audio,
+                );
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+            }
+            PostBarBtnId::ToggleMicAudio => {
+                self.config.record_mic_audio = !self.config.record_mic_audio;
+                persist_audio_toggles_only(
+                    self.config.record_system_audio,
+                    self.config.record_mic_audio,
+                );
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+            }
             PostBarBtnId::SwitchToPhoto => {
                 self.video_mode = false;
                 self.seg_anim_target = 0.0;
                 self.rebuild_top_bar_layout();
                 self.rebuild_post_bar_layout();
+                self.sync_adjust_clipboard_and_autosave();
                 self.update_hover_states();
                 unsafe {
                     let _ = SetTimer(self.hwnd, TIMER_RECORD_SWITCH, 16, None);
@@ -2495,22 +2562,11 @@ impl OverlaySession {
                     _ => return,
                 };
                 self.stop_glow_timer();
+                self.discard_unconfirmed_autosave();
                 self.phase = OverlayPhase::HandingOff;
                 unsafe {
                     let _ = ShowWindow(self.hwnd, SW_HIDE);
                 }
-
-                let center_screen = POINT {
-                    x: self.vx + (sel.left + sel.right) / 2,
-                    y: self.vy + (sel.top + sel.bottom) / 2,
-                };
-                let (sel_mon_local, _) = query_monitor_local_and_scale(
-                    center_screen,
-                    self.vx,
-                    self.vy,
-                    self.vw,
-                    self.vh,
-                );
 
                 let sel_screen = RECT {
                     left: self.vx + sel.left,
@@ -2518,17 +2574,11 @@ impl OverlaySession {
                     right: self.vx + sel.right,
                     bottom: self.vy + sel.bottom,
                 };
-                let mon_screen = RECT {
-                    left: self.vx + sel_mon_local.left,
-                    top: self.vy + sel_mon_local.top,
-                    right: self.vx + sel_mon_local.right,
-                    bottom: self.vy + sel_mon_local.bottom,
-                };
-
-                spawn_native_win11_video_recorder(Some(sel_screen), mon_screen);
+                self.pending_video_start_screen_rect = Some(sel_screen);
+                let even_w = ((sel.right - sel.left) & !1).max(64);
+                let even_h = ((sel.bottom - sel.top) & !1).max(64);
                 self.last_outcome = Some(CaptureOutcome {
-                    status_line: Tr(self.lang)
-                        .status_sent_video(sel.right - sel.left, sel.bottom - sel.top),
+                    status_line: Tr(self.lang).status_recording_started(even_w, even_h),
                 });
                 self.close_overlay();
             }
@@ -2772,7 +2822,7 @@ impl OverlaySession {
     fn on_mouse_wheel(&mut self, delta: i16) {
         if self.phase == OverlayPhase::Hovering
             && !self.mode_menu_open
-            && matches!(self.active_mode, SnipMode::Smart | SnipMode::Window)
+            && (self.video_mode || matches!(self.active_mode, SnipMode::Smart | SnipMode::Window))
             && delta != 0
         {
             if delta > 0 {
@@ -2806,6 +2856,7 @@ impl OverlaySession {
                         match self.phase {
                             OverlayPhase::Hovering => {
                                 if self.active_mode == SnipMode::Window
+                                    && !self.video_mode
                                     && self.hover_rect_local.is_some()
                                     && !self.color_picker_active
                                 {
@@ -2996,15 +3047,7 @@ impl OverlaySession {
             if let Some(hr) = self.hover_rect_local {
                 let s = self.top_bar_scale;
                 let sc = |px: i32| ((px as f32) * s).round() as i32;
-                let cfg_rgb = self.config.smart_border_rgb & 0x00FF_FFFF;
-                let cr = ((cfg_rgb >> 16) & 0xFF) as u8;
-                let cg = ((cfg_rgb >> 8) & 0xFF) as u8;
-                let cb = (cfg_rgb & 0xFF) as u8;
-                let (sr, sg, sb) = if self.video_mode {
-                    (209, 52, 56)
-                } else {
-                    (cr, cg, cb)
-                };
+                let (sr, sg, sb) = self.active_border_rgb_tuple();
                 let snap_col = Rgba::rgb(sr, sg, sb);
                 let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
                 let show_glow = self.config.smart_border_glow && glow_k > 0.005;
@@ -3123,12 +3166,9 @@ impl OverlaySession {
             }
         }
 
-        // Vẽ khung vùng chọn & tay nắm + Viền Glow nhấp nháy nhịp thở khi vùng chụp đang đóng băng!
+        // Vẽ khung vùng chọn & tay nắm + Viền Glow nhấp nháy nhịp thở khi vùng chụp/quay đang đóng băng!
         if !self.freeform_pts.is_empty() {
-            let cfg_rgb = self.config.smart_border_rgb & 0x00FF_FFFF;
-            let cr = ((cfg_rgb >> 16) & 0xFF) as u8;
-            let cg = ((cfg_rgb >> 8) & 0xFF) as u8;
-            let cb = (cfg_rgb & 0xFF) as u8;
+            let (cr, cg, cb) = self.active_border_rgb_tuple();
             let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
             if is_adjusting && self.config.smart_border_glow && glow_k > 0.005 {
                 if let Some(r) = spotlight_rect {
@@ -3145,14 +3185,19 @@ impl OverlaySession {
                     );
                 }
             }
-            let pen_col = if is_adjusting {
-                COLORREF(((cb as u32) << 16) | ((cg as u32) << 8) | (cr as u32))
+            let pen_col = COLORREF(((cb as u32) << 16) | ((cg as u32) << 8) | (cr as u32));
+            let pen_style = if self.config.smart_border_style == SmartBorderStyle::Dashed {
+                windows::Win32::Graphics::Gdi::PS_DOT
             } else {
-                COLORREF(0x00FFFFFF)
+                PS_SOLID
             };
             let pen_w = CreatePen(
-                PS_SOLID,
-                (1.8 * self.post_bar_scale).round() as i32,
+                pen_style,
+                if pen_style == PS_SOLID {
+                    (1.8 * self.post_bar_scale).round() as i32
+                } else {
+                    1
+                },
                 pen_col,
             );
             let op = SelectObject(hdc_back, pen_w);
@@ -3170,32 +3215,49 @@ impl OverlaySession {
             if is_adjusting {
                 self.draw_themed_selection_frame_and_handles(r);
             } else if self.selection_local.is_some() {
-                // Đang kéo chuột vẽ vùng chụp: khung trắng mảnh chuẩn Windows 11 gốc
+                // Đang kéo chuột quét vùng chụp / quay: áp dụng đồng nhất màu viền Chụp/Quay + Nét liền/Nét đứt + Glow!
+                let s = self.top_bar_scale;
+                let sc = |px: i32| ((px as f32) * s).round() as i32;
+                let (cr, cg, cb) = self.active_border_rgb_tuple();
+                let sweep_col = Rgba::rgb(cr, cg, cb);
+                let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
+                let show_glow = self.config.smart_border_glow && glow_k > 0.005;
+                let use_dashed = self.config.smart_border_style == SmartBorderStyle::Dashed;
                 let buf = self.back_dib.as_mut_slice();
-                let outer = RECT {
-                    left: r.left - 1,
-                    top: r.top - 1,
-                    right: r.right + 1,
-                    bottom: r.bottom + 1,
-                };
-                fill_round_rect_aa(
-                    buf,
-                    self.vw,
-                    self.vh,
-                    outer,
-                    0.0,
-                    Rgba(0, 0, 0, 0),
-                    Some((1.0, Rgba::rgba(0, 0, 0, 95))),
-                );
-                fill_round_rect_aa(
-                    buf,
-                    self.vw,
-                    self.vh,
-                    r,
-                    0.0,
-                    Rgba(0, 0, 0, 0),
-                    Some(((1.5 * self.top_bar_scale).max(1.0), Rgba::rgb(255, 255, 255))),
-                );
+                if show_glow {
+                    draw_colored_outer_glow(
+                        buf,
+                        self.vw,
+                        self.vh,
+                        r,
+                        18.0 * s * glow_k,
+                        (cr, cg, cb),
+                        (142.0 * glow_k.sqrt()).round().clamp(0.0, 255.0) as u8,
+                    );
+                }
+                if use_dashed {
+                    draw_dashed_rect_thick(
+                        buf,
+                        self.vw,
+                        self.vh,
+                        r,
+                        ((2.0 * s).round() as i32).max(2),
+                        sc(8).max(6),
+                        sc(5).max(4),
+                        sweep_col,
+                        Rgba::rgba(0, 0, 0, 72),
+                    );
+                } else {
+                    fill_round_rect_aa(
+                        buf,
+                        self.vw,
+                        self.vh,
+                        r,
+                        0.0,
+                        Rgba(0, 0, 0, 0),
+                        Some(((1.8 * s).max(1.2), sweep_col)),
+                    );
+                }
             }
         }
 
@@ -3237,7 +3299,20 @@ impl OverlaySession {
         let _ = DeleteDC(hdc_back);
     }
 
-    /// Khung chọn tinh tế chuẩn Microsoft Fluent & 3 nền tảng (kèm vầng sáng tỏa rộng & tùy chọn Nét liền / Nét đứt).
+    fn active_border_rgb_tuple(&self) -> (u8, u8, u8) {
+        let raw = if self.video_mode {
+            self.config.video_border_rgb
+        } else {
+            self.config.smart_border_rgb
+        } & 0x00FF_FFFF;
+        (
+            ((raw >> 16) & 0xFF) as u8,
+            ((raw >> 8) & 0xFF) as u8,
+            (raw & 0xFF) as u8,
+        )
+    }
+
+    /// Khung chọn tinh tế chuẩn Microsoft Fluent & 3 nền tảng (Chụp & Quay dùng chung Nét liền/Nét đứt & Glow, chỉ khác màu viền).
     fn draw_themed_selection_frame_and_handles(&mut self, sel: RECT) {
         let s = self.post_bar_scale;
         let sc = |v: f32| (v * s).round() as i32;
@@ -3247,33 +3322,11 @@ impl OverlaySession {
         let glow_k = (self.config.smart_border_glow_size.min(100) as f32) / 100.0;
         let tight_spread = (17.0 + 9.0 * pulse) * glow_k * s;
         let subtle_alpha = ((112.0 + 66.0 * pulse) * glow_k.sqrt()).round() as u8;
+        let (cr, cg, cb) = self.active_border_rgb_tuple();
         let buf = self.back_dib.as_mut_slice();
 
         let show_glow = self.config.smart_border_glow && glow_k > 0.005;
         let use_dashed = self.config.smart_border_style == SmartBorderStyle::Dashed;
-        let cfg_rgb = self.config.smart_border_rgb & 0x00FF_FFFF;
-        let cr = ((cfg_rgb >> 16) & 0xFF) as u8;
-        let cg = ((cfg_rgb >> 8) & 0xFF) as u8;
-        let cb = (cfg_rgb & 0xFF) as u8;
-
-        if self.video_mode {
-            // Khung vùng quay chuẩn Windows 11 Snipping Tool: viền nét đứt trắng-đỏ tinh tế + 8 tay nắm viên thuốc trắng!
-            if show_glow {
-                draw_colored_outer_glow(buf, vw, vh, sel, tight_spread, (209, 52, 56), subtle_alpha);
-            }
-            draw_dashed_rect(
-                buf,
-                vw,
-                vh,
-                sel,
-                sc(6.0).max(5),
-                sc(4.0).max(3),
-                Rgba::rgba(255, 255, 255, 245),
-                Rgba::rgba(209, 52, 56, 215),
-            );
-            draw_win11_crop_handles(buf, vw, vh, sel, s, Rgba::rgb(209, 52, 56));
-            return;
-        }
 
         let draw_sel_stroke = |buf: &mut [u8], col: Rgba| {
             if use_dashed {
@@ -3300,6 +3353,16 @@ impl OverlaySession {
                 );
             }
         };
+
+        if self.video_mode {
+            if show_glow {
+                draw_colored_outer_glow(buf, vw, vh, sel, tight_spread, (cr, cg, cb), subtle_alpha);
+            }
+            let vid_col = Rgba::rgb(cr, cg, cb);
+            draw_sel_stroke(buf, vid_col);
+            draw_win11_crop_handles(buf, vw, vh, sel, s, vid_col);
+            return;
+        }
 
         match self.post_theme {
             PostCaptureTheme::Win11Fluent => {
@@ -3430,6 +3493,38 @@ impl OverlaySession {
                                 fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
                             }
                         }
+                        PostBtnVisual::Win11AudioToggle { active } => {
+                            if active {
+                                fill_round_rect_aa(
+                                    buf,
+                                    vw,
+                                    vh,
+                                    b.rect,
+                                    r5,
+                                    th.card_bg,
+                                    Some((1.0, th.card_stroke)),
+                                );
+                                let iw = sc(12);
+                                let ih = sc(3).max(2);
+                                let bcx = (b.rect.left + b.rect.right) / 2;
+                                fill_round_rect_aa(
+                                    buf,
+                                    vw,
+                                    vh,
+                                    RECT {
+                                        left: bcx - iw / 2,
+                                        top: b.rect.bottom - ih - 1,
+                                        right: bcx + iw / 2,
+                                        bottom: b.rect.bottom - 1,
+                                    },
+                                    1.5 * s,
+                                    th.accent_indicator,
+                                    None,
+                                );
+                            } else if is_hov && b.gate.enabled {
+                                fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
+                            }
+                        }
                         PostBtnVisual::Win11RecordStartPill => {
                             let fill = if !b.gate.enabled {
                                 th.disabled_bg
@@ -3452,7 +3547,6 @@ impl OverlaySession {
                                 Some((1.0, th.card_stroke)),
                             );
 
-                            // Chấm đỏ quay phim đặc trưng của nút `Start` trong Windows 11 Snipping Tool!
                             let dot_r = sc(5).max(4);
                             let dcx = b.rect.left + sc(16);
                             let dcy = (b.rect.top + b.rect.bottom) / 2;
@@ -3495,7 +3589,9 @@ impl OverlaySession {
             let old_f = SelectObject(hdc, f_icon);
 
             if let Some(sel) = self.selection_local {
-                let dim_str = format!("{} × {}", sel.right - sel.left, sel.bottom - sel.top);
+                let even_w = ((sel.right - sel.left) & !1).max(64);
+                let even_h = ((sel.bottom - sel.top) & !1).max(64);
+                let dim_str = format!("{} × {}", even_w, even_h);
                 SelectObject(hdc, f_dim);
                 SetTextColor(hdc, th.text_secondary.to_colorref());
                 let mut drc = self.post_dim_rect;
@@ -3510,14 +3606,14 @@ impl OverlaySession {
             }
 
             for b in &self.post_buttons {
-                let fg = if !b.gate.enabled {
-                    th.text_disabled
-                } else {
-                    th.text_primary
+                let fg = match b.visual {
+                    _ if !b.gate.enabled => th.text_disabled,
+                    PostBtnVisual::Win11AudioToggle { active: false } => th.text_secondary,
+                    _ => th.text_primary,
                 };
                 SetTextColor(hdc, fg.to_colorref());
                 match b.visual {
-                    PostBtnVisual::Win11IconBtn => {
+                    PostBtnVisual::Win11IconBtn | PostBtnVisual::Win11AudioToggle { .. } => {
                         SelectObject(hdc, f_icon);
                         draw_centered_glyph(hdc, b.glyph, b.rect);
                     }
@@ -4696,6 +4792,11 @@ unsafe extern "system" fn overlay_wnd_proc(
                 top_bar_anchor: boxed.config.top_bar_anchor,
                 post_bar_anchor: boxed.config.post_bar_anchor,
                 updated_theme: boxed.post_theme,
+                updated_audio_prefs: (
+                    boxed.config.record_system_audio,
+                    boxed.config.record_mic_audio,
+                ),
+                start_video_rect_screen: boxed.pending_video_start_screen_rect,
                 outcome: boxed.last_outcome,
             };
             let report_ptr = Box::into_raw(Box::new(report)) as isize;

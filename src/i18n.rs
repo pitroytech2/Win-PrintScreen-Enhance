@@ -93,15 +93,15 @@ impl Tr {
 
     pub fn tab_when_capturing(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Khi chụp",
-            UiLang::En => "Capture",
+            UiLang::Vi => "Khi chụp / quay",
+            UiLang::En => "Capture / Record",
         }
     }
 
     pub fn tab_after_capture(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Sau khi chụp",
-            UiLang::En => "After capture",
+            UiLang::Vi => "Sau khi chụp / quay",
+            UiLang::En => "After capture / rec",
         }
     }
 
@@ -289,18 +289,18 @@ impl Tr {
         }
     }
 
-    // ── Tab 2: Khi chụp / Capture ──
+    // ── Tab 2: Khi chụp / quay ──
     pub fn row_default_capture_mode(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Chế độ chụp mặc định",
-            UiLang::En => "Default capture mode",
+            UiLang::Vi => "Chế độ chụp ảnh mặc định",
+            UiLang::En => "Default screenshot mode",
         }
     }
 
     pub fn sec_after_selecting_area(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Sau khi chọn vùng chụp",
-            UiLang::En => "After selecting area",
+            UiLang::Vi => "Sau khi chọn vùng chụp ảnh",
+            UiLang::En => "After selecting screenshot area",
         }
     }
 
@@ -320,8 +320,36 @@ impl Tr {
 
     pub fn sec_window_capture(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Khi chụp cửa sổ",
-            UiLang::En => "Window capture",
+            UiLang::Vi => "Khi chụp cửa sổ (Ảnh PNG)",
+            UiLang::En => "Window screenshot (PNG)",
+        }
+    }
+
+    pub fn sec_when_recording_video(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khi quay màn hình (MP4)",
+            UiLang::En => "Screen recording (MP4)",
+        }
+    }
+
+    pub fn row_record_sys_audio(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Thu âm thanh hệ thống (Loa máy)",
+            UiLang::En => "Record system audio",
+        }
+    }
+
+    pub fn row_record_mic_audio(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Thu âm Microphone",
+            UiLang::En => "Record microphone",
+        }
+    }
+
+    pub fn row_record_show_cursor(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Hiển thị con trỏ chuột khi quay",
+            UiLang::En => "Show mouse cursor when recording",
         }
     }
 
@@ -367,32 +395,60 @@ impl Tr {
         }
     }
 
-    // ── Tab 3: Sau khi chụp / After capture ──
+    // ── Tab 3: Sau khi chụp / quay ──
     pub fn row_send_notification(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Hiện thông báo sau khi chụp",
-            UiLang::En => "Show notification after capture",
+            UiLang::Vi => "Hiện thông báo sau khi chụp & quay",
+            UiLang::En => "Show notification after capture & recording",
+        }
+    }
+
+    pub fn sec_after_screenshot(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Sau khi chụp ảnh (.png)",
+            UiLang::En => "After screenshot (.png)",
         }
     }
 
     pub fn row_auto_open_snipping_tool(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Mở ngay trong Snipping Tool",
-            UiLang::En => "Open immediately in Snipping Tool",
+            UiLang::Vi => "Mở ảnh ngay trong Snipping Tool",
+            UiLang::En => "Open screenshot immediately in Snipping Tool",
         }
     }
 
     pub fn row_auto_save_png(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Tự động lưu tệp PNG",
-            UiLang::En => "Auto-save screenshots as PNG",
+            UiLang::Vi => "Tự động lưu tệp ảnh (.png)",
+            UiLang::En => "Auto-save screenshots (.png)",
+        }
+    }
+
+    pub fn sec_after_recording(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Sau khi quay phim (.mp4)",
+            UiLang::En => "After recording (.mp4)",
+        }
+    }
+
+    pub fn row_auto_open_video_trim(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Mở trình cắt Video (Trim) ngay sau khi quay",
+            UiLang::En => "Open Video Trim editor immediately after recording",
+        }
+    }
+
+    pub fn row_auto_save_video(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Tự động lưu tệp video (.mp4)",
+            UiLang::En => "Auto-save screen recordings (.mp4)",
         }
     }
 
     pub fn row_save_name_format(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Định dạng tên tệp",
-            UiLang::En => "File name format",
+            UiLang::Vi => "Định dạng tên tệp (.png / .mp4)",
+            UiLang::En => "File name format (.png / .mp4)",
         }
     }
 
@@ -426,36 +482,43 @@ impl Tr {
 
     pub fn fmt_preview_date_seq(self, ymd: &str) -> String {
         match self.0 {
-            UiLang::Vi => format!("Ví dụ: {}.png (trùng tên tự thêm (2), (3)...)", ymd),
-            UiLang::En => format!("Example: {}.png (adds (2), (3) if duplicate)", ymd),
+            UiLang::Vi => format!("Ví dụ: {}.png · {}.mp4 (trùng thêm (2), (3)...)", ymd, ymd),
+            UiLang::En => format!("Example: {}.png · {}.mp4 (adds (2), (3)...)", ymd, ymd),
         }
     }
 
     pub fn fmt_preview_datetime_full(self, ymd_hms: &str) -> String {
         match self.0 {
-            UiLang::Vi => format!("Ví dụ: {}.png", ymd_hms),
-            UiLang::En => format!("Example: {}.png", ymd_hms),
+            UiLang::Vi => format!("Ví dụ: {}.png · {}.mp4", ymd_hms, ymd_hms),
+            UiLang::En => format!("Example: {}.png · {}.mp4", ymd_hms, ymd_hms),
         }
     }
 
     pub fn fmt_preview_prefix_datetime(self, ymd_hms: &str) -> String {
         match self.0 {
-            UiLang::Vi => format!("Ví dụ: Screenshot_{}.png", ymd_hms),
-            UiLang::En => format!("Example: Screenshot_{}.png", ymd_hms),
+            UiLang::Vi => format!("Ví dụ: Screenshot_{}.png · Recording_{}.mp4", ymd_hms, ymd_hms),
+            UiLang::En => format!("Example: Screenshot_{}.png · Recording_{}.mp4", ymd_hms, ymd_hms),
         }
     }
 
     pub fn fmt_preview_win_seq(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Ví dụ: Screenshot (1).png, Screenshot (2).png...",
-            UiLang::En => "Example: Screenshot (1).png, Screenshot (2).png...",
+            UiLang::Vi => "Ví dụ: Screenshot (1).png · Recording (1).mp4...",
+            UiLang::En => "Example: Screenshot (1).png · Recording (1).mp4...",
         }
     }
 
     pub fn row_save_folder(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Thư mục lưu",
-            UiLang::En => "Save folder",
+            UiLang::Vi => "Thư mục lưu ảnh (.png)",
+            UiLang::En => "Screenshot folder (.png)",
+        }
+    }
+
+    pub fn row_video_save_folder(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Thư mục lưu video (.mp4)",
+            UiLang::En => "Recording folder (.mp4)",
         }
     }
 
@@ -553,8 +616,8 @@ impl Tr {
 
     pub fn sec_app_during_capture(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Khi chọn vùng chụp",
-            UiLang::En => "During capture",
+            UiLang::Vi => "Khi chọn vùng chụp & quay",
+            UiLang::En => "During capture & recording",
         }
     }
 
@@ -567,8 +630,15 @@ impl Tr {
 
     pub fn row_smart_border_color(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Màu viền khung bắt",
-            UiLang::En => "Border color",
+            UiLang::Vi => "Màu viền chụp ảnh",
+            UiLang::En => "Screenshot border color",
+        }
+    }
+
+    pub fn row_video_border_color(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Màu viền quay phim",
+            UiLang::En => "Video border color",
         }
     }
 
@@ -856,10 +926,17 @@ impl Tr {
         }
     }
 
-    pub fn tray_enable_hotkeys(self) -> &'static str {
+    pub fn tray_start_with_windows(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Bật PrintScreen & Win+Shift+S",
-            UiLang::En => "Enable PrintScreen & Win+Shift+S",
+            UiLang::Vi => "Khởi động cùng Windows",
+            UiLang::En => "Start with Windows",
+        }
+    }
+
+    pub fn tray_pause_app(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Tạm dừng Win PrintScreen Enhance",
+            UiLang::En => "Pause Win PrintScreen Enhance",
         }
     }
 
@@ -867,6 +944,34 @@ impl Tr {
         match self.0 {
             UiLang::Vi => "Thoát",
             UiLang::En => "Quit",
+        }
+    }
+
+    pub fn status_paused_restored_win(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đã tạm dừng · Đã trả lại phím chụp gốc cho Windows.",
+            UiLang::En => "Paused · Restored screenshot shortcuts to Windows.",
+        }
+    }
+
+    pub fn status_resumed_active(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đã tiếp tục bắt phím chụp màn hình.",
+            UiLang::En => "Resumed screenshot shortcuts.",
+        }
+    }
+
+    pub fn status_autostart_on(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đã bật Khởi động cùng Windows.",
+            UiLang::En => "Enabled Start with Windows.",
+        }
+    }
+
+    pub fn status_autostart_off(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đã tắt Khởi động cùng Windows.",
+            UiLang::En => "Disabled Start with Windows.",
         }
     }
 
@@ -922,8 +1027,15 @@ impl Tr {
 
     pub fn gate_save_dir_missing(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Thư mục lưu chưa tồn tại.",
-            UiLang::En => "Save folder does not exist yet.",
+            UiLang::Vi => "Đường dẫn thư mục lưu ảnh không hợp lệ.",
+            UiLang::En => "Screenshot save folder path is invalid.",
+        }
+    }
+
+    pub fn gate_video_save_dir_missing(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đường dẫn thư mục lưu video không hợp lệ.",
+            UiLang::En => "Video save folder path is invalid.",
         }
     }
 
@@ -948,6 +1060,62 @@ impl Tr {
         }
     }
 
+    pub fn gate_app_paused(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đang tạm dừng — Bỏ chọn 'Tạm dừng' ở menu khay hệ thống để chỉnh phím tắt.",
+            UiLang::En => "Paused — Uncheck 'Pause' in the tray menu to edit shortcuts.",
+        }
+    }
+
+    pub fn gate_update_busy(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đang kiểm tra hoặc tải bản cập nhật — vui lòng chờ hoàn tất.",
+            UiLang::En => "Update in progress — please wait.",
+        }
+    }
+
+    pub fn gate_video_recording_active(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đang quay màn hình — Hãy nhấn Dừng quay trước.",
+            UiLang::En => "Screen recording in progress — Stop recording first.",
+        }
+    }
+
+    pub fn gate_finalizing_video(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đang đóng gói video MP4...",
+            UiLang::En => "Finalizing MP4 video...",
+        }
+    }
+
+    pub fn tray_stop_recording(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "⏹ Dừng quay màn hình",
+            UiLang::En => "⏹ Stop screen recording",
+        }
+    }
+
+    pub fn tip_quit_app(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Thoát hẳn ứng dụng và trả lại phím chụp gốc cho Windows",
+            UiLang::En => "Quit app and restore default Windows shortcuts",
+        }
+    }
+
+    pub fn tip_reset_defaults(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khôi phục toàn bộ cài đặt về mặc định xuất xưởng",
+            UiLang::En => "Reset all settings to factory defaults",
+        }
+    }
+
+    pub fn tip_check_update(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Kiểm tra và tự cập nhật bản mới từ GitHub",
+            UiLang::En => "Check for updates on GitHub",
+        }
+    }
+
     // ── Nhãn nút & Tooltip trên Lớp phủ Chụp / Quay (Overlay) ──
     pub fn tip_drag_bar(self) -> &'static str {
         match self.0 {
@@ -965,8 +1133,56 @@ impl Tr {
 
     pub fn tip_record_screen(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Quay màn hình",
-            UiLang::En => "Record screen",
+            UiLang::Vi => "Quay màn hình (Smart Select)",
+            UiLang::En => "Record screen (Smart Select)",
+        }
+    }
+
+    pub fn tip_sys_audio_state(self, enabled: bool) -> &'static str {
+        match (self.0, enabled) {
+            (UiLang::Vi, true) => "Thu âm thanh hệ thống: Đang bật (Nhấp để tắt)",
+            (UiLang::Vi, false) => "Thu âm thanh hệ thống: Đang tắt (Nhấp để bật)",
+            (UiLang::En, true) => "System audio: On (Click to mute)",
+            (UiLang::En, false) => "System audio: Muted (Click to unmute)",
+        }
+    }
+
+    pub fn tip_mic_audio_state(self, enabled: bool) -> &'static str {
+        match (self.0, enabled) {
+            (UiLang::Vi, true) => "Thu âm Microphone: Đang bật (Nhấp để tắt)",
+            (UiLang::Vi, false) => "Thu âm Microphone: Đang tắt (Nhấp để bật)",
+            (UiLang::En, true) => "Microphone: On (Click to mute)",
+            (UiLang::En, false) => "Microphone: Muted (Click to unmute)",
+        }
+    }
+
+    pub fn tip_hud_pause_resume(self, paused: bool) -> &'static str {
+        match (self.0, paused) {
+            (UiLang::Vi, false) => "Tạm dừng quay",
+            (UiLang::Vi, true) => "Tiếp tục quay",
+            (UiLang::En, false) => "Pause recording",
+            (UiLang::En, true) => "Resume recording",
+        }
+    }
+
+    pub fn tip_hud_stop_finish(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Dừng và lưu video MP4",
+            UiLang::En => "Stop and save MP4 video",
+        }
+    }
+
+    pub fn tip_hud_discard(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Hủy bỏ và xóa bản quay này",
+            UiLang::En => "Discard recording",
+        }
+    }
+
+    pub fn hud_btn_stop(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Dừng",
+            UiLang::En => "Stop",
         }
     }
 
@@ -1035,8 +1251,8 @@ impl Tr {
 
     pub fn tip_start_video_enter(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Bắt đầu quay trong Windows 11 (Enter)",
-            UiLang::En => "Start recording in Windows 11 (Enter)",
+            UiLang::Vi => "Bắt đầu quay video MP4 (Enter)",
+            UiLang::En => "Start MP4 recording (Enter)",
         }
     }
 
@@ -1131,10 +1347,52 @@ impl Tr {
         }
     }
 
-    pub fn status_sent_video(self, w: i32, h: i32) -> String {
+    pub fn status_recording_started(self, w: i32, h: i32) -> String {
         match self.0 {
-            UiLang::Vi => format!("Đã chuyển vùng {}×{} px sang Quay màn hình", w, h),
-            UiLang::En => format!("Sent {}×{} px area to Screen Recorder", w, h),
+            UiLang::Vi => format!("Đang quay màn hình {}×{} px...", w, h),
+            UiLang::En => format!("Recording {}×{} px area...", w, h),
+        }
+    }
+
+    pub fn status_video_saved_named(self, fname: &str, dur_str: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đã lưu video {} ({})", fname, dur_str),
+            UiLang::En => format!("Saved video {} ({})", fname, dur_str),
+        }
+    }
+
+    pub fn status_video_copied_clipboard(self, w: u32, h: u32, dur_str: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đã chép video {}×{} px ({}) vào Clipboard", w, h, dur_str),
+            UiLang::En => format!("Copied {}×{} px video ({}) to clipboard", w, h, dur_str),
+        }
+    }
+
+    pub fn status_video_opened_snip(self, w: u32, h: u32, dur_str: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đã mở hậu kỳ video {}×{} px ({})", w, h, dur_str),
+            UiLang::En => format!("Opened {}×{} px video ({}) in editor", w, h, dur_str),
+        }
+    }
+
+    pub fn status_video_discarded(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đã hủy bản quay màn hình",
+            UiLang::En => "Screen recording discarded",
+        }
+    }
+
+    pub fn toast_video_saved_title(self, dur_str: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đã quay xong video màn hình ({})", dur_str),
+            UiLang::En => format!("Screen recording saved ({})", dur_str),
+        }
+    }
+
+    pub fn toast_video_copied_title(self, dur_str: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Đã chép video vào Clipboard ({})", dur_str),
+            UiLang::En => format!("Video copied to clipboard ({})", dur_str),
         }
     }
 
@@ -1215,6 +1473,13 @@ impl Tr {
             UiLang::En => "Open in Snipping Tool",
         }
     }
+
+    pub fn toast_btn_edit_video(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Cắt & Sửa Video",
+            UiLang::En => "Trim & Edit Video",
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1246,11 +1511,22 @@ mod tests {
                 t.row_copy_only(),
                 t.row_copy_and_adjust(),
                 t.row_send_notification(),
+                t.sec_after_screenshot(),
                 t.row_auto_open_snipping_tool(),
                 t.row_auto_save_png(),
+                t.sec_after_recording(),
+                t.row_auto_open_video_trim(),
+                t.row_auto_save_video(),
+                t.sec_when_recording_video(),
+                t.row_record_sys_audio(),
+                t.row_record_mic_audio(),
+                t.row_record_show_cursor(),
                 t.row_save_folder(),
+                t.row_video_save_folder(),
                 t.row_app_theme(),
                 t.row_top_bar_style(),
+                t.row_smart_border_color(),
+                t.row_video_border_color(),
                 t.row_post_capture_toolbar(),
                 t.row_bar_position_memory(),
                 t.row_language(),
@@ -1261,6 +1537,7 @@ mod tests {
                 t.toast_copied_title(),
                 t.toast_autosave_off_sub(),
                 t.toast_btn_open_snipping_tool(),
+                t.toast_btn_edit_video(),
             ];
             for s in samples {
                 assert!(!s.trim().is_empty());

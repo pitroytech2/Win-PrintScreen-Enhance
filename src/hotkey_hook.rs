@@ -9,8 +9,8 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-    KEY_SET_VALUE, REG_DWORD, RRF_RT_REG_DWORD,
+    RegCloseKey, RegFlushKey, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_SET_VALUE, REG_DWORD, RRF_RT_REG_DWORD,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, HOT_KEY_MODIFIERS, INPUT,
@@ -20,11 +20,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows,
     FindWindowExW, FindWindowW, GetMessageW, GetWindowThreadProcessId, IsWindow, KillTimer,
-    PostMessageW, RegisterClassExW, SendMessageTimeoutW, SendNotifyMessageW, SetTimer,
-    SetWindowLongPtrW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GWLP_USERDATA,
-    HHOOK, HWND_BROADCAST, HWND_MESSAGE, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, SMTO_ABORTIFHUNG,
-    WH_KEYBOARD_LL, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_TIMER,
-    WNDCLASSEXW,
+    PostMessageW, RegisterClassExW, SendMessageTimeoutW, SetTimer, SetWindowLongPtrW,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GWLP_USERDATA, HHOOK, HWND_MESSAGE,
+    KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WM_DESTROY, WM_HOTKEY,
+    WM_KEYDOWN, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW,
 };
 
 use crate::config::{
@@ -60,6 +59,8 @@ static WORKER_MSG_HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static ACTIVE_OVERLAY_HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static INTERCEPT_PRTSCN_ENABLED: AtomicBool = AtomicBool::new(true);
 static INTERCEPT_WIN_SHIFT_S_ENABLED: AtomicBool = AtomicBool::new(true);
+static APP_PAUSED_ACTIVE: AtomicBool = AtomicBool::new(false);
+static EVER_CLAIMED_PRTSCN: AtomicBool = AtomicBool::new(false);
 static RECORDING_HOTKEY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static DESIRED_SLOT_BINDINGS: Mutex<[HotkeyBinding; 6]> = Mutex::new([
     HotkeyBinding::new(HK_MOD_ALT, 0x53),
@@ -148,6 +149,31 @@ impl HotkeyManager {
         RECORDING_HOTKEY_ACTIVE.store(recording, Ordering::SeqCst);
     }
 
+    /// Tạm dừng / Tiếp tục toàn bộ bắt phím của ứng dụng (`idempotent` — chỉ gửi tín hiệu khi đổi trạng thái):
+    /// Khi `paused == true`, gỡ sạch `WH_KEYBOARD_LL` + `UnregisterHotKey` và xung `0 -> 1` trả ngay phím chụp gốc về cho Windows.
+    pub fn set_paused(paused: bool) {
+        let prev = APP_PAUSED_ACTIVE.swap(paused, Ordering::SeqCst);
+        if prev == paused {
+            return;
+        }
+        let raw = WORKER_MSG_HWND_RAW.load(Ordering::SeqCst);
+        if raw != 0 {
+            unsafe {
+                let _ = PostMessageW(
+                    HWND(raw as *mut c_void),
+                    WM_WORKER_RECONFIGURE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn is_paused() -> bool {
+        APP_PAUSED_ACTIVE.load(Ordering::SeqCst)
+    }
+
     pub fn check_debounce_ok() -> bool {
         let now = now_millis();
         let prev = LAST_TRIGGER_MS.load(Ordering::SeqCst);
@@ -167,12 +193,14 @@ impl Drop for HotkeyManager {
                 let _ = PostMessageW(self.worker_hwnd, WM_WORKER_SHUTDOWN, WPARAM(0), LPARAM(0));
             }
         }
-        // Chờ luồng Worker gỡ sạch `WH_KEYBOARD_LL` & `UnregisterHotKey(VK_SNAPSHOT)` TRƯỚC,
-        // rồi mới trả cờ Registry = 1 và báo `explorer.exe` nhận lại phím PrintScreen!
+        // Chờ luồng Worker gỡ sạch `WH_KEYBOARD_LL`, `UnregisterHotKey(VK_SNAPSHOT)` và `DestroyWindow(worker_hwnd)` TRƯỚC,
+        // rồi mới xung `0 -> 1` trả `PrintScreenKeyForSnippingEnabled` để `explorer.exe` (`twinui.pcshell.dll`) nhận lại phím gốc 100%!
         if let Some(jh) = self.join_handle.take() {
             let _ = jh.join();
         }
-        if INTERCEPT_PRTSCN_ENABLED.load(Ordering::SeqCst) {
+        if EVER_CLAIMED_PRTSCN.swap(false, Ordering::SeqCst)
+            || INTERCEPT_PRTSCN_ENABLED.load(Ordering::SeqCst)
+        {
             restore_win11_printscreen_registry_and_notify();
         }
     }
@@ -203,9 +231,28 @@ impl WorkerState {
             }
         }
 
+        if APP_PAUSED_ACTIVE.load(Ordering::SeqCst) {
+            if let Some(hk) = self.ll_hook.take() {
+                let _ = UnhookWindowsHookEx(hk);
+            }
+            if self.we_disabled_win11_reg || EVER_CLAIMED_PRTSCN.swap(false, Ordering::SeqCst) {
+                restore_win11_printscreen_registry_and_notify();
+                self.we_disabled_win11_reg = false;
+            }
+            self.publish_health_bits(hwnd);
+            return;
+        }
+
+        if self.ll_hook.is_none() {
+            self.ll_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_kbd_proc), None, 0).ok();
+        } else {
+            self.refresh_ll_hook_zero_gap();
+        }
+
         if INTERCEPT_PRTSCN_ENABLED.load(Ordering::SeqCst) {
             ensure_win11_printscreen_registry_disabled();
             self.we_disabled_win11_reg = true;
+            EVER_CLAIMED_PRTSCN.store(true, Ordering::SeqCst);
             if RegisterHotKey(hwnd, HOTKEY_ID_PRTSCN, MOD_NOREPEAT, VK_SNAPSHOT_CODE).is_ok() {
                 self.prtscn_registered = true;
             } else {
@@ -224,7 +271,7 @@ impl WorkerState {
             {
                 self.alt_prtscn_registered = true;
             }
-        } else if self.we_disabled_win11_reg {
+        } else if self.we_disabled_win11_reg || EVER_CLAIMED_PRTSCN.swap(false, Ordering::SeqCst) {
             restore_win11_printscreen_registry_and_notify();
             self.we_disabled_win11_reg = false;
         }
@@ -294,11 +341,15 @@ impl WorkerState {
     /// Watchdog tự phục hồi: nếu `SnippingTool.exe` vừa mở/đóng làm bật lại cờ Registry hoặc tranh chấp `VK_SNAPSHOT`,
     /// tự động chiếm lại ngay và giữ `WH_KEYBOARD_LL` trên đỉnh chuỗi LIFO!
     unsafe fn watchdog_tick(&mut self, hwnd: HWND) {
+        if APP_PAUSED_ACTIVE.load(Ordering::Relaxed) {
+            return;
+        }
         if INTERCEPT_PRTSCN_ENABLED.load(Ordering::Relaxed) {
             ensure_win11_printscreen_registry_disabled();
             if !self.prtscn_registered {
                 if RegisterHotKey(hwnd, HOTKEY_ID_PRTSCN, MOD_NOREPEAT, VK_SNAPSHOT_CODE).is_ok() {
                     self.prtscn_registered = true;
+                    EVER_CLAIMED_PRTSCN.store(true, Ordering::Relaxed);
                 }
             }
         }
@@ -376,11 +427,12 @@ unsafe fn run_dedicated_hotkey_loop(ready_tx: mpsc::Sender<isize>) {
         match msg.message {
             WM_WORKER_RECONFIGURE => {
                 state.sync_hotkeys(hwnd);
-                state.refresh_ll_hook_zero_gap();
                 continue;
             }
             WM_WORKER_REFRESH_HOOK => {
-                state.refresh_ll_hook_zero_gap();
+                if !APP_PAUSED_ACTIVE.load(Ordering::Relaxed) {
+                    state.refresh_ll_hook_zero_gap();
+                }
                 state.publish_health_bits(hwnd);
                 continue;
             }
@@ -408,7 +460,8 @@ unsafe fn run_dedicated_hotkey_loop(ready_tx: mpsc::Sender<isize>) {
                 };
 
                 if let Some(wp) = maybe_wparam {
-                    if !is_overlay_really_alive()
+                    if !APP_PAUSED_ACTIVE.load(Ordering::Relaxed)
+                        && !is_overlay_really_alive()
                         && !RECORDING_HOTKEY_ACTIVE.load(Ordering::Relaxed)
                         && HotkeyManager::check_debounce_ok()
                     {
@@ -500,7 +553,7 @@ unsafe extern "system" fn notify_explorer_wnd_enum_proc(
 }
 
 /// Gửi `WM_SETTINGCHANGE ("Keyboard")` đồng bộ ĐÚNG TỚI các cửa sổ thuộc `explorer.exe` (< 2ms tổng cộng!):
-/// Vừa tránh hoàn toàn các cửa sổ UWP ngủ đông, vừa đảm bảo `explorer.exe` nhả / nhận lại `VK_SNAPSHOT` ngay trước khi hàm trả về!
+/// Tránh hoàn toàn việc phát con trỏ cục bộ bất đồng bộ ra `HWND_BROADCAST` trước khi tiến trình thoát.
 unsafe fn notify_explorer_keyboard_setting_changed() {
     let tray_cls: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
     if let Ok(tray_hwnd) = FindWindowW(PCWSTR(tray_cls.as_ptr()), None) {
@@ -512,7 +565,6 @@ unsafe fn notify_explorer_keyboard_setting_changed() {
                     Some(notify_explorer_wnd_enum_proc),
                     LPARAM(explorer_pid as isize),
                 );
-                // Duyệt thêm các cửa sổ `HWND_MESSAGE` của `explorer.exe` (nơi `twinui.pcshell.dll` lắng nghe phím tắt!)
                 let mut child = HWND::default();
                 for _ in 0..256 {
                     let Ok(next) = FindWindowExW(HWND_MESSAGE, child, PCWSTR::null(), PCWSTR::null())
@@ -541,12 +593,6 @@ unsafe fn notify_explorer_keyboard_setting_changed() {
             }
         }
     }
-    let _ = SendNotifyMessageW(
-        HWND_BROADCAST,
-        WM_SETTINGCHANGE,
-        WPARAM(0),
-        LPARAM(KEYBOARD_SETTING_AREA.as_ptr() as isize),
-    );
 }
 
 /// Chỉ ghi Registry `0` khi giá trị hiện tại khác `0` và báo `explorer.exe` nhả `VK_SNAPSHOT` ngay lập tức.
@@ -585,22 +631,23 @@ fn ensure_win11_printscreen_registry_disabled() {
             let bytes =
                 std::slice::from_raw_parts(&zero as *const u32 as *const u8, size_of::<u32>());
             let _ = RegSetValueExW(hkey, PCWSTR(val_name.as_ptr()), 0, REG_DWORD, Some(bytes));
+            let _ = RegFlushKey(hkey);
             let _ = RegCloseKey(hkey);
-            let _ = SendNotifyMessageW(
-                HWND_BROADCAST,
-                WM_SETTINGCHANGE,
-                WPARAM(0),
-                LPARAM(KEYBOARD_SETTING_AREA.as_ptr() as isize),
-            );
+            notify_explorer_keyboard_setting_changed();
         }
     }
 }
 
-/// Trả lại cờ `PrintScreenKeyForSnippingEnabled = 1` và kích hoạt `explorer.exe` đăng ký lại phím `PrintScreen` gốc ngay tức thì!
+/// Khôi phục 100% phím `PrintScreen` gốc cho Windows 11 (`twinui.pcshell.dll` `MakePrintScreenKeyYieldable`):
+/// Do `RegisterHotKey(VK_SNAPSHOT)` của ứng dụng đã gỡ bỏ mục đăng ký Yieldable của `explorer.exe` trong nhân `win32k`,
+/// việc ghi thẳng `1` đè lên `1` sẽ không kích hoạt lại hàm đăng ký `0x28e08c` nếu khóa sẵn mang giá trị `1`.
+/// Tạo xung chuyển trạng thái thật `0 -> (28ms) -> 1` sau khi đã nhả hết `VK_SNAPSHOT` để ép `RegNotifyChangeKeyValue`
+/// của `explorer.exe` dọn sạch trạng thái cũ và đăng ký mới lại `PrintScreen` cho Snipping Tool!
 pub fn restore_win11_printscreen_registry_and_notify() {
     unsafe {
         let subkey: Vec<u16> = "Control Panel\\Keyboard\0".encode_utf16().collect();
         let val_name: Vec<u16> = "PrintScreenKeyForSnippingEnabled\0".encode_utf16().collect();
+
         let mut hkey = HKEY::default();
         if RegOpenKeyExW(
             HKEY_CURRENT_USER,
@@ -611,11 +658,32 @@ pub fn restore_win11_printscreen_registry_and_notify() {
         )
         .is_ok()
         {
-            let one: u32 = 1;
-            let bytes =
-                std::slice::from_raw_parts(&one as *const u32 as *const u8, size_of::<u32>());
-            let _ = RegSetValueExW(hkey, PCWSTR(val_name.as_ptr()), 0, REG_DWORD, Some(bytes));
+            let zero: u32 = 0;
+            let z_bytes =
+                std::slice::from_raw_parts(&zero as *const u32 as *const u8, size_of::<u32>());
+            let _ = RegSetValueExW(hkey, PCWSTR(val_name.as_ptr()), 0, REG_DWORD, Some(z_bytes));
+            let _ = RegFlushKey(hkey);
             let _ = RegCloseKey(hkey);
+        }
+
+        thread::sleep(std::time::Duration::from_millis(28));
+
+        let mut hkey2 = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey2,
+        )
+        .is_ok()
+        {
+            let one: u32 = 1;
+            let o_bytes =
+                std::slice::from_raw_parts(&one as *const u32 as *const u8, size_of::<u32>());
+            let _ = RegSetValueExW(hkey2, PCWSTR(val_name.as_ptr()), 0, REG_DWORD, Some(o_bytes));
+            let _ = RegFlushKey(hkey2);
+            let _ = RegCloseKey(hkey2);
             notify_explorer_keyboard_setting_changed();
         }
     }
@@ -659,6 +727,7 @@ unsafe extern "system" fn low_level_kbd_proc(code: i32, wparam: WPARAM, lparam: 
             let is_injected = (kb.flags.0 & LLKHF_INJECTED.0) != 0;
 
             if !is_injected
+                && !APP_PAUSED_ACTIVE.load(Ordering::Relaxed)
                 && !is_overlay_really_alive()
                 && !RECORDING_HOTKEY_ACTIVE.load(Ordering::Relaxed)
             {
@@ -711,4 +780,21 @@ fn now_millis() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_toggle_is_atomic_and_idempotent() {
+        HotkeyManager::set_paused(false);
+        assert!(!HotkeyManager::is_paused());
+        HotkeyManager::set_paused(true);
+        assert!(HotkeyManager::is_paused());
+        HotkeyManager::set_paused(true);
+        assert!(HotkeyManager::is_paused());
+        HotkeyManager::set_paused(false);
+        assert!(!HotkeyManager::is_paused());
+    }
 }

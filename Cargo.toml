@@ -1,14 +1,14 @@
 [package]
 name = "win-printscreen-enhance"
-version = "0.9.3"
+version = "0.9.9"
 edition = "2021"
 rust-version = "1.75"
 authors = ["PitroyTech"]
-description = "Fast, lightweight Windows 11 screen capture utility with Smart Select, rounded-corner matting, per-mode hotkeys, and direct Snipping Tool OCR handoff."
+description = "Native Rust upgrade for Windows 11 Screenshot & Screen Recording: faster and smarter with Smart Select, hardware MP4 recording, and seamless native post-capture flow."
 license = "MIT"
 repository = "https://github.com/pitroytech2/Win-PrintScreen-Enhance"
 readme = "README.md"
-keywords = ["windows", "screenshot", "snipping-tool", "printscreen", "win32"]
+keywords = ["windows", "screenshot", "screen-recorder", "snipping-tool", "printscreen"]
 categories = ["gui", "os::windows-apis"]
 
 [[bin]]
@@ -31,6 +31,8 @@ features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_DataExchange",

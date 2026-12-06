@@ -6,6 +6,7 @@ mod fluent_gfx;
 mod hotkey_hook;
 mod hub_window;
 mod i18n;
+mod screen_recorder;
 mod snipping_bridge;
 mod ui_gates;
 mod updater;
@@ -149,8 +150,9 @@ fn main() {
 
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-        // 1. Nhánh kích hoạt từ Thông báo Windows 11 (`smartsnip:ocr?file=...`): dùng MTA cho WinRT `.get()`
+        // 1. Nhánh kích hoạt từ Thông báo Windows 11 (`smartsnip:ocr?file=...`): tắt xoay chuột ngay & dùng MTA cho WinRT `.get()`
         if let Some(pos) = args.iter().position(|a| a == "--toast-open") {
+            dismiss_explorer_appstarting_cursor();
             if let Some(uri) = args.get(pos + 1) {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 handle_toast_protocol_uri(uri);
@@ -159,6 +161,7 @@ fn main() {
             return;
         }
         if let Some(uri) = args.iter().find(|a| a.starts_with("smartsnip:")) {
+            dismiss_explorer_appstarting_cursor();
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             handle_toast_protocol_uri(uri);
             CoUninitialize();
@@ -373,7 +376,7 @@ unsafe fn run_out_of_process_restore_guard(main_pid: u32) {
         let _ = WaitForSingleObject(h_proc, INFINITE);
         let _ = CloseHandle(h_proc);
     }
-    std::thread::sleep(std::time::Duration::from_millis(35));
+    std::thread::sleep(std::time::Duration::from_millis(45));
 
     let mutex_wide = current_desktop_mutex_wide();
     let probe = CreateMutexW(None, false, PCWSTR(mutex_wide.as_ptr())).ok();
@@ -381,7 +384,9 @@ unsafe fn run_out_of_process_restore_guard(main_pid: u32) {
     if let Some(h) = probe {
         let _ = CloseHandle(h);
     }
-    if !another_instance_alive && load_config().intercept_print_screen {
+    // Bất kể tiến trình chính thoát thường hay bị End Task cưỡng bức trong Task Manager,
+    // nếu không còn phiên bản nào đang sống thì luôn đảm bảo xung `0 -> 1` trả phím gốc cho Windows!
+    if !another_instance_alive {
         restore_win11_printscreen_registry_and_notify();
     }
 }

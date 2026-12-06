@@ -684,6 +684,7 @@ pub fn blur_rect_bgra(
 }
 
 /// Khung nét đứt mảnh tinh tế chuẩn macOS (`Cmd + Shift + 5`).
+#[allow(dead_code)]
 pub fn draw_dashed_rect(
     buf: &mut [u8],
     bw: i32,

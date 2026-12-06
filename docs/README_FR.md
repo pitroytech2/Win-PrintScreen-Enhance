@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Amélioration native ultra-légère en Rust pour PrintScreen sous Windows 11 : ajoute la Sélection Intelligente (clic pour une fenêtre, glisser pour une zone) et des fonctions pratiques qui bonifient l'outil intégré.</b></p>
+  <p><b>Améliore la capture d'écran et l'enregistrement vidéo intégrés de Windows 11 pour les rendre plus rapides et intelligents, tout en conservant le flux simple, efficace et l'interface native familière.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.3-107C10?style=flat-square&logo=github" alt="Release v0.9.3" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.9-107C10?style=flat-square&logo=github" alt="Release v0.9.9" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.1%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.1 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>

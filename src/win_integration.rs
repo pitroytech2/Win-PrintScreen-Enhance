@@ -10,11 +10,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::{HSTRING, PCWSTR};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_ENUMERATE_SUB_KEYS, KEY_READ, KEY_SET_VALUE,
     KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, SendMessageTimeoutW,
+    SMTO_ABORTIFHUNG, WM_COPYDATA,
 };
 
 use crate::config::{app_data_root, SaveNameFormat};
@@ -25,8 +31,10 @@ use crate::snipping_bridge::{
 };
 
 const AUMID_ID: &str = "PitroyTech.WinPrintScreenEnhance";
-const TOAST_TAG: &str = "wpe_live";
+const TOAST_TAG_SHOT: &str = "wpe_shot";
+const TOAST_TAG_VID: &str = "wpe_vid";
 const TOAST_GROUP: &str = "wpe_group";
+pub const COPYDATA_TOAST_OPEN_FILE: usize = 0x5750_4501;
 const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_VALUE_NAME: &str = "WinPrintScreenEnhance";
 const LEGACY_RUN_VALUE_NAME: &str = "SmartSnip";
@@ -62,6 +70,33 @@ pub fn sync_autostart_registry(enable: bool) -> Result<(), String> {
 
         let _ = RegCloseKey(hkey);
         res
+    }
+}
+
+/// Kiểm tra trực tiếp trạng thái thực tế của khóa khởi động cùng Windows trong Registry (`HKCU\...\Run\WinPrintScreenEnhance`).
+pub fn is_autostart_enabled_in_registry() -> bool {
+    unsafe {
+        let subkey: Vec<u16> = format!("{}\0", RUN_SUBKEY).encode_utf16().collect();
+        let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
+        let mut buf = [0u16; 520];
+        let mut cb = (buf.len() * 2) as u32;
+        if RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            PCWSTR(val_name.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut cb),
+        )
+        .is_ok()
+        {
+            let len = ((cb as usize) / 2).saturating_sub(1);
+            let s = String::from_utf16_lossy(&buf[..len]);
+            !s.trim().is_empty()
+        } else {
+            false
+        }
     }
 }
 
@@ -105,22 +140,63 @@ pub fn ensure_aumid_and_protocol_registered() {
     }
 }
 
-/// Xử lý khi người dùng nhấp vào thẻ Thông báo Windows 11 hoặc nút "Mở trong Snipping Tool".
+/// Xử lý khi người dùng nhấp vào thẻ Thông báo Windows 11 hoặc nút hành động:
+/// Ưu tiên ủy quyền `WM_COPYDATA` sang tiến trình Daemon thường trực (kèm cấp quyền `AllowSetForegroundWindow`)
+/// để `IStorageFile` COM không bao giờ bị hủy sớm trước khi `Photos.exe` / `SnippingTool.exe` nạp xong!
 pub fn handle_toast_protocol_uri(raw_uri: &str) {
+    unsafe {
+        let _ = AllowSetForegroundWindow(u32::MAX);
+    }
     let trimmed = raw_uri.trim().trim_matches('"');
     if let Some(idx) = trimmed.find("file=") {
         let encoded = &trimmed[idx + 5..];
         let path_str = percent_decode_utf8(encoded);
         let p = Path::new(&path_str);
-        // Chờ tối đa 400ms nếu ảnh 4K độ phân giải gốc đang hoàn tất đổi tên nguyên tử `.tmp -> .png`
-        for _ in 0..20 {
+        for _ in 0..25 {
             if p.exists() {
                 break;
             }
             thread::sleep(Duration::from_millis(20));
         }
         if p.exists() {
+            unsafe {
+                let cls_wide: Vec<u16> = crate::hub_window::HUB_WINDOW_CLASS
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                if let Ok(hub_hwnd) = FindWindowW(PCWSTR(cls_wide.as_ptr()), None) {
+                    if !hub_hwnd.0.is_null() {
+                        let mut hub_pid: u32 = 0;
+                        let _ = GetWindowThreadProcessId(hub_hwnd, Some(&mut hub_pid));
+                        if hub_pid != 0 {
+                            let _ = AllowSetForegroundWindow(hub_pid);
+                        }
+                        let utf8 = path_str.as_bytes();
+                        let cds = COPYDATASTRUCT {
+                            dwData: COPYDATA_TOAST_OPEN_FILE,
+                            cbData: utf8.len() as u32,
+                            lpData: utf8.as_ptr() as *mut c_void,
+                        };
+                        let mut ack: usize = 0;
+                        if SendMessageTimeoutW(
+                            hub_hwnd,
+                            WM_COPYDATA,
+                            WPARAM(0),
+                            LPARAM(&cds as *const COPYDATASTRUCT as isize),
+                            SMTO_ABORTIFHUNG,
+                            1500,
+                            Some(&mut ack),
+                        )
+                        .0 != 0
+                            && ack == 1
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
             let _ = launch_in_snipping_tool(p);
+            thread::sleep(Duration::from_millis(550));
         }
     }
 }
@@ -128,27 +204,44 @@ pub fn handle_toast_protocol_uri(raw_uri: &str) {
 /// Dọn bớt tệp đệm cũ sau khi thông báo đã hiển thị xong (ngoài đường găng độ trễ!).
 fn prune_toast_cache_dir(cache_dir: &Path) {
     if let Ok(entries) = fs::read_dir(cache_dir) {
-        let mut files: Vec<(u64, PathBuf)> = entries
-            .flatten()
-            .filter_map(|e| {
-                let p = e.path();
-                if p.extension().and_then(|s| s.to_str()) == Some("png") {
-                    let mtime = e
-                        .metadata()
-                        .ok()
-                        .and_then(|m| m.modified().ok())
-                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0);
-                    Some((mtime, p))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        if files.len() > 24 {
-            files.sort_by_key(|k| k.0);
-            for (_, old_p) in files.iter().take(files.len() - 24) {
+        let mut pngs: Vec<(u64, PathBuf)> = Vec::new();
+        let mut mp4s: Vec<(u64, PathBuf)> = Vec::new();
+        for e in entries.flatten() {
+            let p = e.path();
+            let ext = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let fname = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            if fname.starts_with("recording_active_") {
+                continue;
+            }
+            let mtime = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if ext == "png" {
+                pngs.push((mtime, p));
+            } else if ext == "mp4" {
+                mp4s.push((mtime, p));
+            }
+        }
+        if pngs.len() > 24 {
+            pngs.sort_by_key(|k| k.0);
+            for (_, old_p) in pngs.iter().take(pngs.len() - 24) {
+                let _ = fs::remove_file(old_p);
+            }
+        }
+        if mp4s.len() > 10 {
+            mp4s.sort_by_key(|k| k.0);
+            for (_, old_p) in mp4s.iter().take(mp4s.len() - 10) {
                 let _ = fs::remove_file(old_p);
             }
         }
@@ -202,8 +295,17 @@ pub fn send_native_win11_hero_toast_fast(
         act = actions_xml,
     );
 
+    let is_video_toast = launch_target_file
+        .and_then(|p| p.extension())
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("mp4"))
+        .unwrap_or(false);
     let aumid_hs = HSTRING::from(AUMID_ID);
-    let tag_hs = HSTRING::from(TOAST_TAG);
+    let tag_hs = HSTRING::from(if is_video_toast {
+        TOAST_TAG_VID
+    } else {
+        TOAST_TAG_SHOT
+    });
     let grp_hs = HSTRING::from(TOAST_GROUP);
 
     let doc = XmlDocument::new().map_err(|e| format!("XmlDocument::new lỗi: {}", e))?;
@@ -645,8 +747,22 @@ pub struct MtaHandoffJob {
     pub snipping_tool_available: bool,
 }
 
+pub struct MtaVideoHandoffJob {
+    pub lang: UiLang,
+    pub vid_w: u32,
+    pub vid_h: u32,
+    pub duration_str: String,
+    pub preview_bgra_top_down: Option<Vec<u8>>,
+    pub final_mp4_path: PathBuf,
+    pub saved_permanently: bool,
+    pub copied_to_clipboard: bool,
+    pub open_in_snipping_tool: bool,
+    pub send_win_notification: bool,
+}
+
 enum FastMtaTask {
     Capture(MtaHandoffJob),
+    VideoFinished(MtaVideoHandoffJob),
     TextToast { title: String, subtitle: String },
 }
 
@@ -690,6 +806,9 @@ fn get_or_init_mta_sender() -> &'static mpsc::Sender<FastMtaTask> {
                             }
                             FastMtaTask::Capture(job) => {
                                 handle_fast_capture_job(&cache_dir, cached_notifier.as_ref(), job);
+                            }
+                            FastMtaTask::VideoFinished(vjob) => {
+                                handle_fast_video_job(&cache_dir, cached_notifier.as_ref(), vjob);
                             }
                         }
                     }));
@@ -817,148 +936,85 @@ pub fn spawn_background_mta_handoff(job: MtaHandoffJob) {
     let _ = get_or_init_mta_sender().send(FastMtaTask::Capture(job));
 }
 
+/// Đẩy công việc hậu kỳ Video `.mp4` (Hero Toast + mở trình cắt Trim/GIF của Snipping Tool) sang luồng MTA làm nóng sẵn.
+pub fn spawn_background_mta_video_handoff(job: MtaVideoHandoffJob) {
+    let _ = get_or_init_mta_sender().send(FastMtaTask::VideoFinished(job));
+}
+
+fn handle_fast_video_job(
+    cache_dir: &Path,
+    cached_notifier: Option<&ToastNotifier>,
+    job: MtaVideoHandoffJob,
+) {
+    let _ = fs::create_dir_all(cache_dir);
+    let t = Tr(job.lang);
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    if job.send_win_notification {
+        let hero_path = job.preview_bgra_top_down.as_ref().and_then(|bgra| {
+            let hp = cache_dir.join(format!("hero_vid_{}.png", ts));
+            if write_fast_hero_thumbnail_png(&hp, job.vid_w, job.vid_h, bgra.as_slice()).is_ok() {
+                Some(hp)
+            } else {
+                None
+            }
+        });
+
+        let toast_title = if job.saved_permanently {
+            t.toast_video_saved_title(&job.duration_str)
+        } else if job.copied_to_clipboard {
+            t.toast_video_copied_title(&job.duration_str)
+        } else {
+            t.toast_video_saved_title(&job.duration_str)
+        };
+
+        let toast_sub = if job.saved_permanently {
+            let fname = job
+                .final_mp4_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "MP4".to_string());
+            t.toast_saved_file_sub(&fname)
+        } else {
+            t.toast_autosave_off_sub().to_string()
+        };
+
+        let btn_lbl = if !job.open_in_snipping_tool {
+            Some(t.toast_btn_edit_video())
+        } else {
+            None
+        };
+
+        let _ = send_native_win11_hero_toast_fast(
+            cached_notifier,
+            &toast_title,
+            &toast_sub,
+            hero_path.as_deref(),
+            Some(job.final_mp4_path.as_path()),
+            btn_lbl,
+        );
+    }
+
+    if job.open_in_snipping_tool && job.final_mp4_path.exists() {
+        let launch_p = job.final_mp4_path.clone();
+        let _ = thread::Builder::new()
+            .name("wpe-snip-vid-launch".to_string())
+            .spawn(move || unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                let _ = launch_in_snipping_tool(&launch_p);
+                thread::sleep(Duration::from_millis(320));
+                crate::hotkey_hook::HotkeyManager::request_hook_refresh();
+                CoUninitialize();
+            });
+    }
+
+    prune_toast_cache_dir(cache_dir);
+}
+
 /// Gửi thông báo văn bản ngắn (ví dụ Ống hút màu `#RRGGBB`) qua luồng MTA làm nóng sẵn.
 pub fn spawn_background_text_toast(title: String, subtitle: String) {
     let _ = get_or_init_mta_sender().send(FastMtaTask::TextToast { title, subtitle });
-}
-
-/// Kích hoạt trình Quay màn hình gốc của Windows 11 (`ms-screenclip:?type=recording&source=ScreenRecorderHotKey`)
-/// chỉ khi người dùng thực sự nhấn bắt đầu quay, đồng thời tự động truyền khung vùng quay `sel_screen` đã chọn
-/// sang lớp phủ gốc của Windows 11 để người dùng không phải kẻ lại vùng chọn lần thứ hai!
-pub fn spawn_native_win11_video_recorder(
-    sel_screen: Option<windows::Win32::Foundation::RECT>,
-    mon_screen: windows::Win32::Foundation::RECT,
-) {
-    let _ = thread::Builder::new()
-        .name("wpe-video-handoff".to_string())
-        .spawn(move || unsafe {
-            use windows::Win32::Foundation::RECT;
-            use windows::Win32::UI::Input::KeyboardAndMouse::{
-                SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
-                MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT,
-                MOUSE_EVENT_FLAGS,
-            };
-            use windows::Win32::UI::Shell::ShellExecuteW;
-            use windows::Win32::UI::WindowsAndMessaging::{
-                GetClassNameW, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
-                IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-                SM_YVIRTUALSCREEN, SW_SHOWNORMAL,
-            };
-
-            let prev_fg = GetForegroundWindow();
-
-            let op: Vec<u16> = "open\0".encode_utf16().collect();
-            let uri: Vec<u16> =
-                "ms-screenclip:?type=recording&source=ScreenRecorderHotKey\0"
-                    .encode_utf16()
-                    .collect();
-            let _ = ShellExecuteW(
-                None,
-                PCWSTR(op.as_ptr()),
-                PCWSTR(uri.as_ptr()),
-                None,
-                None,
-                SW_SHOWNORMAL,
-            );
-
-            if let Some(sel) = sel_screen {
-                let mon_w = (mon_screen.right - mon_screen.left).max(200);
-                let mon_h = (mon_screen.bottom - mon_screen.top).max(200);
-
-                // Chờ tối đa 2.8s cho tới khi cửa sổ XamlWindow của SnippingTool lên tiền cảnh
-                let start_wait = Instant::now();
-                let mut recorder_ready = false;
-                while start_wait.elapsed() < Duration::from_millis(2800) {
-                    thread::sleep(Duration::from_millis(20));
-                    let fg = GetForegroundWindow();
-                    if !fg.0.is_null() && fg != prev_fg && IsWindowVisible(fg).as_bool() {
-                        let mut wrc = RECT::default();
-                        if GetWindowRect(fg, &mut wrc).is_ok() {
-                            let ww = wrc.right - wrc.left;
-                            let wh = wrc.bottom - wrc.top;
-                            if ww >= (mon_w * 3) / 4 && wh >= (mon_h * 3) / 4 {
-                                let mut cls_buf = [0u16; 96];
-                                let n = GetClassNameW(fg, &mut cls_buf) as usize;
-                                let cls = String::from_utf16_lossy(&cls_buf[..n]);
-                                if cls.contains("Xaml")
-                                    || cls.contains("Clip")
-                                    || cls.contains("Snip")
-                                    || cls.contains("Windows.UI")
-                                {
-                                    recorder_ready = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if recorder_ready {
-                    // Đợi XAML RecordingOverlayViewHost gắn xong bộ nhận sự kiện chuột
-                    thread::sleep(Duration::from_millis(145));
-
-                    let x1 = sel.left.clamp(mon_screen.left + 2, mon_screen.right - 6);
-                    let y1 = sel.top.clamp(mon_screen.top + 2, mon_screen.bottom - 6);
-                    let x2 = (sel.right - 1).clamp(x1 + 4, mon_screen.right - 2);
-                    let y2 = (sel.bottom - 1).clamp(y1 + 4, mon_screen.bottom - 2);
-
-                    // Tránh vùng thanh công cụ đỉnh giữa màn hình của Windows 11 bằng cách ưu tiên kéo từ góc Dưới-Trái lên Trên-Phải!
-                    let mon_cx = (mon_screen.left + mon_screen.right) / 2;
-                    let in_top_bar_zone = |px: i32, py: i32| -> bool {
-                        (px - mon_cx).abs() <= 280 && py <= mon_screen.top + 145
-                    };
-
-                    let candidates = [
-                        ((x1, y2), (x2, y1)), // Dưới-Trái -> Trên-Phải
-                        ((x2, y2), (x1, y1)), // Dưới-Phải -> Trên-Trái
-                        ((x1, y1), (x2, y2)), // Trên-Trái -> Dưới-Phải
-                        ((x2, y1), (x1, y2)), // Trên-Phải -> Dưới-Trái
-                    ];
-                    let ((sx, sy), (ex, ey)) = candidates
-                        .into_iter()
-                        .find(|((px, py), _)| !in_top_bar_zone(*px, *py))
-                        .unwrap_or(((x1, y2), (x2, y1)));
-
-                    let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-                    let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-                    let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2);
-                    let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2);
-
-                    let send_mouse = |px: i32, py: i32, extra: MOUSE_EVENT_FLAGS| {
-                        let nx = (((px - vx) as i64 * 65535) / ((vw - 1) as i64)).clamp(0, 65535) as i32;
-                        let ny = (((py - vy) as i64 * 65535) / ((vh - 1) as i64)).clamp(0, 65535) as i32;
-                        let inp = INPUT {
-                            r#type: INPUT_MOUSE,
-                            Anonymous: INPUT_0 {
-                                mi: MOUSEINPUT {
-                                    dx: nx,
-                                    dy: ny,
-                                    mouseData: 0,
-                                    dwFlags: MOUSEEVENTF_MOVE
-                                        | MOUSEEVENTF_ABSOLUTE
-                                        | MOUSEEVENTF_VIRTUALDESK
-                                        | extra,
-                                    time: 0,
-                                    dwExtraInfo: 0,
-                                },
-                            },
-                        };
-                        let _ = SendInput(&[inp], size_of::<INPUT>() as i32);
-                    };
-
-                    send_mouse(sx, sy, MOUSE_EVENT_FLAGS(0));
-                    thread::sleep(Duration::from_millis(18));
-                    send_mouse(sx, sy, MOUSEEVENTF_LEFTDOWN);
-                    thread::sleep(Duration::from_millis(22));
-                    send_mouse((sx + ex) / 2, (sy + ey) / 2, MOUSE_EVENT_FLAGS(0));
-                    thread::sleep(Duration::from_millis(22));
-                    send_mouse(ex, ey, MOUSE_EVENT_FLAGS(0));
-                    thread::sleep(Duration::from_millis(22));
-                    send_mouse(ex, ey, MOUSEEVENTF_LEFTUP);
-                }
-            }
-
-            thread::sleep(Duration::from_millis(260));
-            crate::hotkey_hook::HotkeyManager::request_hook_refresh();
-        });
 }

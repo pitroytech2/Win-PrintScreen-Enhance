@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Lightweight native Rust upgrade for Windows 11 PrintScreen: adds Smart Select (click for window, drag for region) and practical capture features to make the built-in tool better.</b></p>
+  <p><b>Upgrades Windows 11's built-in screenshot and screen recording to be faster and smarter, while keeping the simple, efficient default workflow and familiar native interface.</b></p>
 
   <p>
     <b>English</b> ·
@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.3-107C10?style=flat-square&logo=github" alt="Release v0.9.3" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.9-107C10?style=flat-square&logo=github" alt="Release v0.9.9" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.2%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.2 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -54,36 +54,33 @@
 
 ## Introduction
 
-After years of taking tens of thousands of screenshots for work and using almost every popular free and paid capture tool out there, I got tired of the built-in Windows capture flow and built **Win PrintScreen Enhance** in Rust, keeping only the features that actually matter day to day.
+After years of taking tens of thousands of screenshots and screen recordings for work and trying almost every free and paid capture tool out there, I built **Win PrintScreen Enhance** in Rust to upgrade Windows 11's built-in capture experience without losing its simplicity.
 
-The app is tiny and feels completely native to Windows 11, while adding the one thing stock Windows still misses: **Smart Select**. Press capture once and the app automatically tells whether you want a window or a region. **Left-click once** to grab a window, or **press and drag** to select a custom area, without switching modes beforehand.
+The goal is straightforward: make Windows screenshot and screen recording **faster and smarter**, while keeping the **exact familiar interface and simple, efficient workflow** of stock Windows 11. Press `PrintScreen` or `Win + Shift + S` and the overlay opens in under `5 ms` with **Smart Select** enabled for both photos and video — **left-click once** to grab a window, or **press and drag** to select any custom area without picking a mode beforehand.
 
-Why keep it so close to the built-in Windows app? Because stock Windows 11 is only clumsy *while* capturing. *After* the shot is taken, the built-in Snipping Tool is already great, with accurate text OCR and clean basic editing. Instead of replacing that with a heavy editor, **Win PrintScreen Enhance** keeps the native Windows post-capture experience intact and upgrades the capture step itself with Smart Select and practical quality-of-life features, just as the name says.
+Once you finish capturing or recording, everything flows straight into the native Windows tools you already know: screenshots copy to the Clipboard, save to `Pictures\Screenshots`, and open in **Snipping Tool** for accurate OCR text extraction and quick markup; screen recordings encode directly to `.mp4`, copy to the Clipboard, save to `Videos\Screen Recordings`, and open right in Windows 11's built-in **Video Trim** editor.
 
 > [!TIP]
-> Completely free, open-source (MIT), ad-free, and zero background network activity. The entire app is a single `~1.2 MB` portable `WinPrintScreenEnhance.exe` that runs immediately without installation.
+> Completely free, open-source (MIT), ad-free, and zero background network activity. The entire app is a single `~1.4 MB` portable `WinPrintScreenEnhance.exe` that runs immediately without installation.
 
-## Smart Select
+## Smart Select (Screenshots & Screen Recording)
 
-The strongest feature in this tool is **Smart Select**. When you press `PrintScreen` or `Win + Shift + S`, you act directly on screen without picking a capture mode beforehand:
+**Smart Select** works across both **Screenshot** and **Screen Recording** modes, and you can switch between `[📷]` and `[🎥]` instantaneously while keeping your selected region:
 
-- Move the cursor anywhere and the highlight frame snaps to the topmost visible window at that spot. Left-click once to capture that window right away.
-- Scroll the mouse wheel to narrow the frame to the inner content area or child panels inside the window; scroll back to expand to the parent window.
-- Press and drag the left mouse button anywhere if you want to select a custom rectangular region instead of a full window.
+- Move the cursor anywhere and the highlight frame snaps to the topmost visible window at that spot. Left-click once to capture that window (or select it for video recording).
+- Scroll the mouse wheel to narrow the frame to inner content areas or child panels inside the window; scroll back to expand to the parent window.
+- Press and drag the left mouse button anywhere to select a custom rectangular region instead of a full window.
 - When capturing a rounded Windows 11 window, the 4 dark background corners are automatically cleaned into a transparent background (or white background), with an option to remove or keep the window drop shadow.
 
-## Other Features
+## Key Upgrades
 
-- Opens the capture screen in under `5 ms`; shows a native Windows notification right after capture so one click opens the shot in Snipping Tool for OCR text extraction, markup, or cropping.
-- Includes a direct switch to the native Windows screen video recorder on the top capture bar while preserving your selected region when switching back and forth.
-- Supports separate custom shortcuts for each mode: Smart Select, Rectangle, Window, Full Screen, Freeform, and Screen Recording. Shortcuts work even when an Administrator window is focused.
-- Two workflows after selecting an area: copy straight to the Clipboard, or copy to the Clipboard and keep an 8-handle frame open to fine-tune the edges.
-- Four post-capture toolbar styles, customizable Smart Select border color (6 presets plus full RGB picker), solid or dashed border styles, optional border glow with an adjustable thickness slider (`0% - 100%`), and toolbar position memory.
-- Built-in `#HEX` color picker with a pixel magnifier.
-- Automatic PNG saving with 4 collision-safe filename formats: date with sequence on duplicate (`2026-12-02.png`, `2026-12-02 (2).png`), full date and time (`2026-12-02_14-30-05.png`), `Screenshot + Date & time`, or sequential numbering (`Screenshot (1).png`).
-- Manual 1-click update button on the Settings sidebar that checks GitHub Releases on demand, verifies SHA-256, and replaces the current `.exe` in place (never checks automatically in the background).
-- Automatically follows Windows Light / Dark theme and system display language (English / Vietnamese).
-- Stays quietly in the system tray (`~8 - 14 MB` RAM), starts instantly without spinning the mouse cursor, and restores all default keys to Windows as soon as you quit.
+- **Instant `< 5 ms` overlay & native notifications:** Shows a native Windows 11 hero notification right after capturing or recording so one click opens screenshots in Snipping Tool (OCR, markup, crop) or videos in the Video Trim editor.
+- **Hardware-accelerated MP4 screen recorder:** Records `30 FPS` H.264 video + `48 kHz` stereo AAC audio via Media Foundation & WASAPI, with live toggles for system audio and microphone, zero-drift pause/resume, optional mouse cursor capture, and a floating control bar excluded from the recording itself.
+- **Independent photo & video post-processing:** Separate settings and default Windows folders for screenshots (`Pictures\Screenshots`) and recordings (`Videos\Screen Recordings`). Video Trim can open automatically after every recording even when Snipping Tool auto-open is turned off for quick clipboard screenshots.
+- **Per-mode custom shortcuts:** Assign independent hotkeys for Smart Select, Rectangle, Window, Full Screen, Freeform, and Screen Recording — working reliably even when an Administrator window is focused.
+- **Flexible selection & border styling:** Copy straight to the Clipboard on release, or keep an 8-handle frame open to fine-tune edges. Separate border colors for Screenshot (`#0078D4`) and Screen Recording (`#F43F5E`), solid or dashed lines, optional border glow (`0% - 100%`, default `40%`), and 4 post-capture toolbar styles.
+- **Built-in `#HEX` color picker** with a live pixel magnifier, plus 4 collision-safe filename formats (`Date + sequence`, `Full date & time`, `Screenshot/Recording + Date & time`, or sequential numbering).
+- **Clean system integration:** Manual 1-click SHA-256 verified updater on the Settings sidebar, automatic Light / Dark theme and English / Vietnamese language sync, lightweight system tray mode (`~8 - 14 MB` RAM) with a quick `Pause` toggle, and guaranteed restoration of default Windows `PrintScreen` / `Win + Shift + S` shortcuts whenever paused or closed.
 
 ## Screenshots
 
@@ -121,13 +118,14 @@ The strongest feature in this tool is **Smart Select**. When you press `PrintScr
 | Aspect | Default Windows 11 Clipper | Win PrintScreen Enhance |
 | :--- | :--- | :--- |
 | **Overlay startup latency** | `300 - 900 ms` delay | Under `5 ms` from memory |
-| **Default capture action** | Forces mode selection first | **Smart Select**: click for window, scroll for sub-panel, drag for custom region |
+| **Selecting capture / record area** | Forces manual rectangle drag or mode switch first | **Smart Select** for both photo & video: click for window, scroll for sub-panel, drag for custom region |
+| **Screen recording (`MP4`)** | Manual region draw only | Smart Select window/region snap + hardware H.264/AAC + system/mic audio + cursor toggle + direct **Video Trim** handoff |
 | **Window rounded corners & shadow** | Often captures dark background pixels at the 4 corners | Cleans all 4 corners to transparent or white; optional clean drop shadow |
-| **Adjust selection after release** | Not supported | Optional 8-handle resize frame after capture |
-| **Per-mode shortcuts** | General trigger keys only | 6 independent shortcut slots for every capture and recording mode |
-| **Auto-save filename formats** | Single fixed naming pattern | 4 formats (`Date + sequence`, `Full date & time`, `Screenshot + Date & time`, `Screenshot (N)`) |
+| **Adjust selection & border styling** | Fixed border, no post-release resize | Separate photo/video border colors, solid/dashed line, `40%` glow, optional 8-handle resize |
+| **Per-mode shortcuts** | General trigger keys only | 6 independent shortcut slots + 1-click Pause/Restore to stock Windows |
+| **Save folders & naming** | Single fixed naming pattern | Separate `Pictures\Screenshots` & `Videos\Screen Recordings` folders + 4 naming formats |
 | **Color picker (`#HEX`)** | Not included | Built into the top capture bar with pixel zoom |
-| **Memory footprint** | `40 - 90 MB` background RAM | Single `~1.2 MB` `.exe`, `~8 - 14 MB` RAM, `0%` idle CPU |
+| **Memory footprint** | `40 - 90 MB` background RAM | Single `~1.4 MB` `.exe`, `~8 - 14 MB` RAM, `0%` idle CPU |
 
 ## Installation & Build
 

@@ -18,9 +18,22 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use crate::config::{SaveNameFormat, WindowCornerBg};
 
 const SNIPPING_TOOL_PFN: &str = "Microsoft.ScreenSketch_8wekyb3d8bbwe";
+const WIN_PHOTOS_VIDEO_EDITOR_PFN: &str = "Microsoft.Windows.Photos_8wekyb3d8bbwe";
+const WIN_MEDIA_PLAYER_PFN: &str = "Microsoft.ZuneVideo_8wekyb3d8bbwe";
+const CLIPCHAMP_PFN: &str = "Clipchamp.Clipchamp_yxz26nhyzhsrt";
 const CF_DIB_FORMAT: u32 = 8;
 const CF_UNICODETEXT_FORMAT: u32 = 13;
+const CF_HDROP_FORMAT: u32 = 15;
 const ASFW_ANY_PID: u32 = u32::MAX;
+
+#[repr(C)]
+struct Win32DropFiles {
+    p_files: u32,
+    pt_x: i32,
+    pt_y: i32,
+    f_nc: i32,
+    f_wide: i32,
+}
 
 pub fn detect_snipping_tool_installed() -> bool {
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
@@ -479,6 +492,89 @@ pub fn copy_bgra_to_clipboard(
     Ok(())
 }
 
+/// Đưa đường dẫn tệp (ví dụ `.mp4` vừa quay xong) lên Windows Clipboard dưới định dạng `CF_HDROP` (`DROPFILES`),
+/// cho phép người dùng nhấn `Ctrl + V` dán thẳng tệp video vào Telegram, Discord, Zalo, Slack hoặc File Explorer!
+pub fn copy_file_drop_to_clipboard(owner_hwnd: HWND, file_path: &Path) -> Result<(), String> {
+    let abs = fs::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
+    let raw = abs.to_string_lossy();
+    let clean = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let mut wide_list: Vec<u16> = clean.encode_utf16().collect();
+    wide_list.push(0);
+    wide_list.push(0);
+
+    let hdr_bytes = size_of::<Win32DropFiles>();
+    let str_bytes = wide_list.len() * 2;
+    let total_bytes = hdr_bytes + str_bytes;
+
+    unsafe {
+        let mut opened = false;
+        for _ in 0..8 {
+            if OpenClipboard(owner_hwnd).is_ok() {
+                opened = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        if !opened {
+            return Err("OpenClipboard busy for CF_HDROP.".to_string());
+        }
+        let _ = EmptyClipboard();
+
+        let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, total_bytes) else {
+            let _ = CloseClipboard();
+            return Err("GlobalAlloc failed for CF_HDROP.".to_string());
+        };
+        let ptr = GlobalLock(hmem) as *mut u8;
+        if ptr.is_null() {
+            let _ = CloseClipboard();
+            return Err("GlobalLock failed for CF_HDROP.".to_string());
+        }
+
+        let hdr = Win32DropFiles {
+            p_files: hdr_bytes as u32,
+            pt_x: 0,
+            pt_y: 0,
+            f_nc: 0,
+            f_wide: 1,
+        };
+        copy_nonoverlapping(&hdr as *const Win32DropFiles as *const u8, ptr, hdr_bytes);
+        copy_nonoverlapping(
+            wide_list.as_ptr() as *const u8,
+            ptr.add(hdr_bytes),
+            str_bytes,
+        );
+        let _ = GlobalUnlock(hmem);
+
+        let res = SetClipboardData(CF_HDROP_FORMAT, HANDLE(hmem.0));
+        let _ = CloseClipboard();
+        res.map_err(|e| format!("SetClipboardData CF_HDROP error: {}", e))?;
+    }
+    Ok(())
+}
+
+/// Cấp phát nguyên tử (`CREATE_NEW`) đường dẫn tệp video `.mp4` duy nhất theo `SaveNameFormat` đã chọn.
+pub fn next_permanent_mp4_path(save_dir: &str, fmt: SaveNameFormat) -> Result<PathBuf, String> {
+    let preferred = if save_dir.trim().is_empty() {
+        crate::config::default_captures_dir()
+    } else {
+        PathBuf::from(save_dir.trim())
+    };
+
+    let dir = if fs::create_dir_all(&preferred).is_ok() {
+        preferred
+    } else {
+        let fallback = crate::config::default_captures_dir();
+        fs::create_dir_all(&fallback).map_err(|e| format!("Create save dir error: {}", e))?;
+        fallback
+    };
+
+    let mut st = Win32SystemTime::default();
+    unsafe {
+        GetLocalTime(&mut st);
+    }
+    reserve_unique_media_in_dir(&dir, fmt, &st, "mp4", "Recording")
+}
+
 /// Cấp phát nguyên tử (`CREATE_NEW`) đường dẫn tệp PNG duy nhất theo `SaveNameFormat` đã chọn:
 /// - Không bao giờ ghi đè ảnh cũ kể cả khi chụp liên thanh nhiều tấm trong cùng 1 giây/ngày!
 /// - Nếu thư mục tùy chỉnh bị tháo ổ đĩa / mất quyền ghi, tự động dự phòng sang thư mục `Screenshots` chuẩn của Windows.
@@ -501,31 +597,44 @@ pub fn next_permanent_png_path(save_dir: &str, fmt: SaveNameFormat) -> Result<Pa
     unsafe {
         GetLocalTime(&mut st);
     }
-    reserve_unique_png_in_dir(&dir, fmt, &st)
+    reserve_unique_media_in_dir(&dir, fmt, &st, "png", "Screenshot")
 }
 
+#[cfg(test)]
 fn reserve_unique_png_in_dir(
     dir: &Path,
     fmt: SaveNameFormat,
     st: &Win32SystemTime,
+) -> Result<PathBuf, String> {
+    reserve_unique_media_in_dir(dir, fmt, st, "png", "Screenshot")
+}
+
+fn reserve_unique_media_in_dir(
+    dir: &Path,
+    fmt: SaveNameFormat,
+    st: &Win32SystemTime,
+    ext: &str,
+    prefix_word: &str,
 ) -> Result<PathBuf, String> {
     use std::fs::OpenOptions;
     use std::io::ErrorKind;
 
     match fmt {
         SaveNameFormat::WinSequential => {
-            let mut next_idx = scan_max_win_screenshot_index(dir).saturating_add(1).max(1);
+            let mut next_idx = scan_max_win_media_index(dir, prefix_word, ext)
+                .saturating_add(1)
+                .max(1);
             for _ in 0..10_000 {
-                let candidate = dir.join(format!("Screenshot ({}).png", next_idx));
+                let candidate = dir.join(format!("{} ({}).{}", prefix_word, next_idx, ext));
                 match OpenOptions::new().write(true).create_new(true).open(&candidate) {
                     Ok(_) => return Ok(candidate),
                     Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                         next_idx = next_idx.saturating_add(1);
                     }
-                    Err(e) => return Err(format!("Reserve PNG path error: {}", e)),
+                    Err(e) => return Err(format!("Reserve {} path error: {}", ext, e)),
                 }
             }
-            Err("Too many sequential screenshots in folder.".to_string())
+            Err(format!("Too many sequential {} files in folder.", ext))
         }
         SaveNameFormat::DateOnlySeq
         | SaveNameFormat::DateTimeFull
@@ -539,47 +648,48 @@ fn reserve_unique_png_in_dir(
                     st.year, st.month, st.day, st.hour, st.minute, st.second
                 ),
                 SaveNameFormat::PrefixDateTime => format!(
-                    "Screenshot_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
-                    st.year, st.month, st.day, st.hour, st.minute, st.second
+                    "{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+                    prefix_word, st.year, st.month, st.day, st.hour, st.minute, st.second
                 ),
                 SaveNameFormat::WinSequential => unreachable!(),
             };
 
-            let first = dir.join(format!("{}.png", stem));
+            let first = dir.join(format!("{}.{}", stem, ext));
             match OpenOptions::new().write(true).create_new(true).open(&first) {
                 Ok(_) => return Ok(first),
                 Err(e) if e.kind() != ErrorKind::AlreadyExists => {
-                    return Err(format!("Reserve PNG path error: {}", e));
+                    return Err(format!("Reserve {} path error: {}", ext, e));
                 }
                 Err(_) => {}
             }
 
             for seq in 2..=10_000u32 {
-                let candidate = dir.join(format!("{} ({}).png", stem, seq));
+                let candidate = dir.join(format!("{} ({}).{}", stem, seq, ext));
                 match OpenOptions::new().write(true).create_new(true).open(&candidate) {
                     Ok(_) => return Ok(candidate),
                     Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(format!("Reserve PNG path error: {}", e)),
+                    Err(e) => return Err(format!("Reserve {} path error: {}", ext, e)),
                 }
             }
-            Err("Too many duplicate screenshots with same date stem.".to_string())
+            Err(format!("Too many duplicate {} files with same date stem.", ext))
         }
     }
 }
 
-fn scan_max_win_screenshot_index(dir: &Path) -> u32 {
+fn scan_max_win_media_index(dir: &Path, prefix_word: &str, ext: &str) -> u32 {
     let mut max_idx = 0u32;
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
+    let head = format!("{} (", prefix_word);
+    let want_tail = format!(".{}", ext);
     for ent in entries.flatten() {
         let fname = ent.file_name();
         let s = fname.to_string_lossy();
-        // Khớp `Screenshot (N).png` (không phân biệt hoa thường phần đuôi `.png`)
-        if let Some(rest) = s.strip_prefix("Screenshot (") {
+        if let Some(rest) = s.strip_prefix(&head) {
             if let Some(end_paren) = rest.find(')') {
                 let tail = &rest[end_paren + 1..];
-                if tail.eq_ignore_ascii_case(".png") {
+                if tail.eq_ignore_ascii_case(&want_tail) {
                     if let Ok(n) = rest[..end_paren].trim().parse::<u32>() {
                         max_idx = max_idx.max(n);
                     }
@@ -640,8 +750,24 @@ pub fn write_bgra_png_atomic(
     Ok(())
 }
 
-pub fn launch_in_snipping_tool(png_path: &Path) -> Result<(), String> {
-    let abs = fs::canonicalize(png_path).unwrap_or_else(|_| png_path.to_path_buf());
+fn is_uwp_package_installed(pfn: &str) -> bool {
+    if pfn.trim().is_empty() {
+        return false;
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        return PathBuf::from(local).join("Packages").join(pfn).exists();
+    }
+    false
+}
+
+/// Mở tệp ảnh (`.png`) trong trình OCR/chỉnh sửa của Windows 11 Snipping Tool (`Microsoft.ScreenSketch`),
+/// hoặc mở tệp video (`.mp4`) thẳng vào trình hậu kỳ & cắt `Trim` Video gốc của Windows 11 (`Microsoft.Windows.Photos`
+/// `OneUpViewer_TrimMTC` / `Lightbox.VideoEditPage` kèm nút `Trim`, `Save frame`, `Edit in Clipchamp`,
+/// dự phòng sang Windows Media Player / trình phát `.mp4` mặc định mà không bật hộp thoại Store hay cảnh báo URI).
+/// Lưu ý kiến trúc Windows 11 (`Trap A46`): `SnippingTool.exe` chỉ đăng ký `FileTypeAssociation` & `ms-screensketch:edit`
+/// cho ảnh tĩnh (`OpenImageFromProtocolAsync`); truyền `.mp4` vào `ScreenSketch` sẽ kẹt vĩnh viễn ở màn xoay `"getting your image ready"`.
+pub fn launch_in_snipping_tool(media_path: &Path) -> Result<(), String> {
+    let abs = fs::canonicalize(media_path).unwrap_or_else(|_| media_path.to_path_buf());
     let clean_str = abs
         .to_string_lossy()
         .strip_prefix(r"\\?\")
@@ -652,19 +778,58 @@ pub fn launch_in_snipping_tool(png_path: &Path) -> Result<(), String> {
         let _ = AllowSetForegroundWindow(ASFW_ANY_PID);
     }
 
+    let is_mp4 = media_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("mp4"))
+        .unwrap_or(false);
+
     let h_path = HSTRING::from(clean_str);
     let file: StorageFile = StorageFile::GetFileFromPathAsync(&h_path)
         .map_err(|e| format!("GetFileFromPathAsync error: {}", e))?
         .get()
         .map_err(|e| format!("StorageFile get error: {}", e))?;
 
+    let istorage: IStorageFile = file
+        .cast()
+        .map_err(|e| format!("Cast IStorageFile error: {}", e))?;
+
+    if is_mp4 {
+        for candidate_pfn in [
+            WIN_PHOTOS_VIDEO_EDITOR_PFN,
+            WIN_MEDIA_PLAYER_PFN,
+            CLIPCHAMP_PFN,
+        ] {
+            if !is_uwp_package_installed(candidate_pfn) {
+                continue;
+            }
+            if let Ok(opts) = LauncherOptions::new() {
+                if opts
+                    .SetTargetApplicationPackageFamilyName(&HSTRING::from(candidate_pfn))
+                    .is_ok()
+                {
+                    if let Ok(op) = Launcher::LaunchFileWithOptionsAsync(&istorage, &opts) {
+                        if let Ok(true) = op.get() {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+        let launched_default = Launcher::LaunchFileAsync(&istorage)
+            .map_err(|e| format!("LaunchFileAsync fallback error: {}", e))?
+            .get()
+            .map_err(|e| format!("LaunchFileAsync wait error: {}", e))?;
+        if launched_default {
+            return Ok(());
+        }
+        return Err("Windows declined launching video post-editor.".to_string());
+    }
+
     let opts = LauncherOptions::new().map_err(|e| format!("LauncherOptions error: {}", e))?;
     opts.SetTargetApplicationPackageFamilyName(&HSTRING::from(SNIPPING_TOOL_PFN))
         .map_err(|e| format!("SetTargetApplicationPackageFamilyName error: {}", e))?;
 
-    let istorage: IStorageFile = file
-        .cast()
-        .map_err(|e| format!("Cast IStorageFile error: {}", e))?;
     let launched = Launcher::LaunchFileWithOptionsAsync(&istorage, &opts)
         .map_err(|e| format!("LaunchFileWithOptionsAsync error: {}", e))?
         .get()
@@ -814,5 +979,14 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn uwp_package_probe_rejects_empty_and_missing_packages_safely() {
+        assert!(!is_uwp_package_installed(""));
+        assert!(!is_uwp_package_installed("   "));
+        assert!(!is_uwp_package_installed(
+            "PitroyTech.NonExistentPackage_0000000000000"
+        ));
     }
 }

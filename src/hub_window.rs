@@ -20,7 +20,8 @@ use windows::Win32::Graphics::Gdi::{
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
     DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, FW_SEMIBOLD,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
@@ -29,23 +30,23 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_BACK, VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, Shell_NotifyIconW,
-    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
-    NIM_MODIFY, NOTIFYICONDATAW, SIGDN_FILESYSPATH,
+    FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, ShellExecuteW,
+    Shell_NotifyIconW, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, NIF_ICON, NIF_MESSAGE, NIF_TIP,
+    NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, DrawIconEx, GetClientRect, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
-    IsWindow, LoadCursorW, LoadImageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
-    SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TrackPopupMenu,
-    CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, DI_NORMAL, GWLP_USERDATA, HICON, ICONINFO, IDC_ARROW,
-    IDC_HAND, IDC_NO, IMAGE_ICON, LR_SHARED, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
-    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER,
-    SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_CLOSE,
-    WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX,
-    WS_OVERLAPPED, WS_SYSMENU,
+    IsWindow, LoadCursorW, LoadImageW, PostMessageW, PostQuitMessage, RegisterClassExW,
+    RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TrackPopupMenu, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, DI_NORMAL, GWLP_USERDATA,
+    HICON, ICONINFO, IDC_ARROW, IDC_HAND, IDC_NO, IMAGE_ICON, LR_SHARED, MF_CHECKED, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_CREATE, WM_DESTROY,
+    WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE,
+    WM_SYSKEYDOWN, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 use crate::capture_overlay::{
@@ -63,13 +64,19 @@ use crate::fluent_gfx::{
 };
 use crate::hotkey_hook::{HotkeyManager, WM_APP_SHOW_HUB, WM_APP_TRIGGER_CAPTURE};
 use crate::i18n::{AppLang, Tr, UiLang};
+use crate::screen_recorder::{
+    start_native_video_recording, ActiveRecorderHandle, RecorderFinishReport,
+    WM_APP_RECORDER_FINISHED,
+};
 use crate::snipping_bridge::detect_snipping_tool_installed;
 use crate::ui_gates::{compute_hub_ui_gates, ControlGate, HubRuntimeState, HubUiGates};
 use crate::updater::{
     apply_staged_update_and_spawn_new, current_version_str, start_manual_check_and_download,
     UpdateEventPayload, UpdateStatus, WM_APP_UPDATE_STATE,
 };
-use crate::win_integration::{promote_tray_icon_visibility, sync_autostart_registry};
+use crate::win_integration::{
+    is_autostart_enabled_in_registry, promote_tray_icon_visibility, sync_autostart_registry,
+};
 
 #[repr(C)]
 struct Win32ChooseColorW {
@@ -94,12 +101,15 @@ extern "system" {
 
 pub const HUB_WINDOW_CLASS: &str = "PitroySmartSnipHubWnd";
 const WM_APP_TRAY_ICON: u32 = 0x8020;
+const WM_APP_QUIT_NOW: u32 = 0x8021;
 const TRAY_ICON_UID: u32 = 1001;
 
 const CMD_TRAY_CAPTURE: usize = 4001;
 const CMD_TRAY_SHOW_HUB: usize = 4002;
-const CMD_TRAY_TOGGLE_PRTSCN: usize = 4003;
+const CMD_TRAY_TOGGLE_AUTOSTART: usize = 4003;
 const CMD_TRAY_EXIT: usize = 4004;
+const CMD_TRAY_TOGGLE_PAUSE: usize = 4005;
+const CMD_TRAY_STOP_RECORDING: usize = 4006;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HubDropdownKind {
@@ -130,7 +140,7 @@ enum HubControlId {
     TglInterceptPrtScn,
     TglInterceptWinShiftS,
     BtnRecordSlot(CaptureHotkeySlot),
-    // Tab 2: Khi chụp / Capture
+    // Tab 2: Khi chụp / quay
     ComboDefaultSnipMode,
     TglFlowCopyOnly,
     TglFlowCopyAndAdjust,
@@ -138,13 +148,20 @@ enum HubControlId {
     SegCornerWhite,
     SegShadowRemove,
     SegShadowKeep,
-    // Tab 3: Sau khi chụp / After capture
+    TglRecordSysAudio,
+    TglRecordMicAudio,
+    TglRecordShowCursor,
+    // Tab 3: Sau khi chụp / quay
     TglSendWinNotification,
     TglAutoOpenSnip,
     TglAutoSaveFile,
+    TglAutoOpenVideoTrim,
+    TglAutoSaveVideoFile,
     ComboSaveNameFormat,
     BtnPickSaveDir,
     BtnOpenSaveDir,
+    BtnPickVideoSaveDir,
+    BtnOpenVideoSaveDir,
     // Tab 4: Giao diện / Appearance
     ComboThemeMode,
     ComboTopBarStyle,
@@ -153,6 +170,8 @@ enum HubControlId {
     SegPosRememberLast,
     SwatchSmartColor(u32),
     BtnPickCustomSmartColor,
+    SwatchVideoColor(u32),
+    BtnPickCustomVideoColor,
     SegSmartBorderSolid,
     SegSmartBorderDashed,
     TglSmartBorderGlow,
@@ -170,6 +189,7 @@ enum HubControlId {
     BtnCheckUpdate,
     // Footer
     BtnResetDefaults,
+    BtnQuitApp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +205,7 @@ enum ControlVisualKind {
     InlineToggleSwitch,
     InlineOutlineBtn,
     FooterStandardBtn,
+    FooterQuitBtn,
 }
 
 #[derive(Debug, Clone)]
@@ -219,6 +240,7 @@ pub struct HubAppController {
     gates: HubUiGates,
     hotkey_mgr: Option<HotkeyManager>,
     active_overlay_hwnd: Option<HWND>,
+    active_recorder: Option<ActiveRecorderHandle>,
     status_line_vi: String,
     sidebar_width: i32,
     sheet_rect: RECT,
@@ -228,6 +250,9 @@ pub struct HubAppController {
     sheet3_title: String,
     sheet3_title_rect: RECT,
     sheet3_rect: RECT,
+    sheet4_title: String,
+    sheet4_title_rect: RECT,
+    sheet4_rect: RECT,
     seg_track_rect: RECT,
     seg_track2_rect: RECT,
     sheet_rows: Vec<SheetRowSpec>,
@@ -380,7 +405,8 @@ impl HubAppController {
             };
             let _ = RegisterClassExW(&wc);
 
-            let saved_cfg = load_config();
+            let mut saved_cfg = load_config();
+            saved_cfg.start_with_windows = is_autostart_enabled_in_registry();
             let init_lang = saved_cfg.ui_lang();
             let init_status = if just_updated {
                 Tr(init_lang).status_post_updated(current_version_str())
@@ -396,7 +422,9 @@ impl HubAppController {
             let runtime = HubRuntimeState {
                 saved_config: saved_cfg.clone(),
                 draft_config: saved_cfg,
+                app_paused: false,
                 overlay_active: false,
+                video_recording_active: false,
                 handoff_busy: false,
                 recording_slot: None,
                 folder_dialog_open: false,
@@ -420,6 +448,7 @@ impl HubAppController {
                 gates,
                 hotkey_mgr: None,
                 active_overlay_hwnd: None,
+                active_recorder: None,
                 status_line_vi: init_status,
                 sidebar_width: 210,
                 sheet_rect: RECT::default(),
@@ -429,6 +458,9 @@ impl HubAppController {
                 sheet3_title: String::new(),
                 sheet3_title_rect: RECT::default(),
                 sheet3_rect: RECT::default(),
+                sheet4_title: String::new(),
+                sheet4_title_rect: RECT::default(),
+                sheet4_rect: RECT::default(),
                 seg_track_rect: RECT::default(),
                 seg_track2_rect: RECT::default(),
                 sheet_rows: Vec::new(),
@@ -527,13 +559,13 @@ impl HubAppController {
         let logical_work_h = (mon_h as f32) / scale;
         let logical_work_w = (mon_w as f32) / scale;
 
-        self.compact_mode = logical_work_h < 684.0;
+        self.compact_mode = logical_work_h < 720.0;
         let want_logical_w = if logical_work_w < 870.0 {
             (logical_work_w - 28.0).max(660.0)
         } else {
             820.0
         };
-        let want_logical_h = if self.compact_mode { 588.0 } else { 646.0 };
+        let want_logical_h = if self.compact_mode { 620.0 } else { 688.0 };
 
         let client_w = (want_logical_w * scale).round() as i32;
         let client_h = (want_logical_h * scale).round() as i32;
@@ -557,6 +589,7 @@ impl HubAppController {
 
     pub fn sync_hub_action_availability(&mut self) {
         self.gates = compute_hub_ui_gates(&self.runtime);
+        HotkeyManager::set_paused(self.runtime.app_paused);
         HotkeyManager::set_active_overlay_hwnd(self.active_overlay_hwnd);
         HotkeyManager::set_recording_hotkey(self.runtime.recording_slot.is_some());
         self.rebuild_control_layout();
@@ -608,6 +641,9 @@ impl HubAppController {
         self.sheet3_title.clear();
         self.sheet3_title_rect = RECT::default();
         self.sheet3_rect = RECT::default();
+        self.sheet4_title.clear();
+        self.sheet4_title_rect = RECT::default();
+        self.sheet4_rect = RECT::default();
         self.seg_track_rect = RECT::default();
         self.seg_track2_rect = RECT::default();
         self.glow_slider_track_rect = RECT::default();
@@ -686,19 +722,36 @@ impl HubAppController {
         let footer_bot = ch - self.sc(16);
         let footer_top = footer_bot - footer_btn_h;
 
+        let quit_w = self.sc(132);
         let reset_w = self.sc(144);
+        let quit_left = pane_right - quit_w;
+        let reset_right = quit_left - self.sc(8);
+
         self.controls.push(HubHitControl {
             id: HubControlId::BtnResetDefaults,
             hit_rect: RECT {
-                left: pane_right - reset_w,
+                left: reset_right - reset_w,
                 top: footer_top,
-                right: pane_right,
+                right: reset_right,
                 bottom: footer_bot,
             },
             gate: g.btn_reset_defaults.clone(),
             visual: ControlVisualKind::FooterStandardBtn,
             selected_or_checked: false,
             label: t.btn_reset_defaults().to_string(),
+        });
+        self.controls.push(HubHitControl {
+            id: HubControlId::BtnQuitApp,
+            hit_rect: RECT {
+                left: quit_left,
+                top: footer_top,
+                right: pane_right,
+                bottom: footer_bot,
+            },
+            gate: g.btn_quit_app.clone(),
+            visual: ControlVisualKind::FooterQuitBtn,
+            selected_or_checked: false,
+            label: t.btn_quit_app().to_string(),
         });
 
         let single_row_h = self.sc(if compact { 44 } else { 50 });
@@ -807,12 +860,15 @@ impl HubAppController {
             }
 
             HubTab::WhenCapturing => {
-                // Nhóm 1 (Trước khi chụp): Kiểu chụp mặc định
+                let wc_row_h = self.sc(if compact { 36 } else { 42 });
+                let wc_sec_gap = self.sc(if compact { 8 } else { 11 });
+
+                // Nhóm 1 (Trước khi chụp): Chế độ chụp ảnh mặc định
                 let r1 = RECT {
                     left: pane_left,
                     top: ry,
                     right: pane_right,
-                    bottom: ry + single_row_h,
+                    bottom: ry + wc_row_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: r1,
@@ -824,7 +880,7 @@ impl HubAppController {
                     show_bottom_divider: false,
                 });
                 let dd_w = self.sc(202);
-                let dd_h = self.sc(32);
+                let dd_h = self.sc(30);
                 let dd_y = (r1.top + r1.bottom - dd_h) / 2;
                 let dd_rc = RECT {
                     left: r1.right - self.sc(16) - dd_w,
@@ -842,7 +898,7 @@ impl HubAppController {
                     selected_or_checked: self.open_dropdown == Some(HubDropdownKind::DefaultSnipMode),
                     label: cfg.default_snip_mode.label(lang).to_string(),
                 });
-                ry += single_row_h;
+                ry += wc_row_h;
 
                 self.sheet_rect = RECT {
                     left: pane_left,
@@ -851,9 +907,9 @@ impl HubAppController {
                     bottom: ry,
                 };
 
-                // Nhóm 2 (Trong khi bắt cửa sổ): Nền góc bo tròn & Đổ bóng cửa sổ
-                let sec2_label_top = ry + self.sc(if compact { 12 } else { 15 });
-                let sec2_label_bot = sec2_label_top + self.sc(22);
+                // Nhóm 2 (Khi chụp cửa sổ PNG): Nền góc bo tròn & Đổ bóng cửa sổ
+                let sec2_label_top = ry + wc_sec_gap;
+                let sec2_label_bot = sec2_label_top + self.sc(20);
                 self.sheet2_title = t.sec_window_capture().to_string();
                 self.sheet2_title_rect = RECT {
                     left: pane_left + self.sc(2),
@@ -862,17 +918,17 @@ impl HubAppController {
                     bottom: sec2_label_bot,
                 };
 
-                let s2_top = sec2_label_bot + self.sc(5);
+                let s2_top = sec2_label_bot + self.sc(4);
                 let mut r2y = s2_top;
                 let seg_w = self.sc(220);
-                let seg_h = self.sc(30);
+                let seg_h = self.sc(28);
                 let half_seg = (seg_w - self.sc(6)) / 2;
 
                 let row_c1 = RECT {
                     left: pane_left,
                     top: r2y,
                     right: pane_right,
-                    bottom: r2y + single_row_h,
+                    bottom: r2y + wc_row_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: row_c1,
@@ -917,13 +973,13 @@ impl HubAppController {
                     selected_or_checked: cfg.window_corner_bg == WindowCornerBg::White,
                     label: t.seg_corner_white().to_string(),
                 });
-                r2y += single_row_h;
+                r2y += wc_row_h;
 
                 let row_c2 = RECT {
                     left: pane_left,
                     top: r2y,
                     right: pane_right,
-                    bottom: r2y + single_row_h,
+                    bottom: r2y + wc_row_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: row_c2,
@@ -968,7 +1024,7 @@ impl HubAppController {
                     selected_or_checked: cfg.window_shadow,
                     label: t.seg_shadow_keep().to_string(),
                 });
-                r2y += single_row_h;
+                r2y += wc_row_h;
 
                 self.sheet2_rect = RECT {
                     left: pane_left,
@@ -977,9 +1033,9 @@ impl HubAppController {
                     bottom: r2y,
                 };
 
-                // Nhóm 3 (Sau khi chọn vùng chụp): Chỉ lưu Clipboard hoặc Hiện thanh tùy chỉnh
-                let sec3_label_top = r2y + self.sc(if compact { 12 } else { 15 });
-                let sec3_label_bot = sec3_label_top + self.sc(22);
+                // Nhóm 3 (Sau khi chọn vùng chụp ảnh): Chỉ chép Clipboard hoặc Hiện thanh chỉnh sửa
+                let sec3_label_top = r2y + wc_sec_gap;
+                let sec3_label_bot = sec3_label_top + self.sc(20);
                 self.sheet3_title = t.sec_after_selecting_area().to_string();
                 self.sheet3_title_rect = RECT {
                     left: pane_left + self.sc(2),
@@ -988,14 +1044,14 @@ impl HubAppController {
                     bottom: sec3_label_bot,
                 };
 
-                let s3_top = sec3_label_bot + self.sc(5);
+                let s3_top = sec3_label_bot + self.sc(4);
                 let mut r3y = s3_top;
 
                 let row_a = RECT {
                     left: pane_left,
                     top: r3y,
                     right: pane_right,
-                    bottom: r3y + single_row_h,
+                    bottom: r3y + wc_row_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: row_a,
@@ -1012,13 +1068,13 @@ impl HubAppController {
                     g.tgl_flow_copy_only,
                     !cfg.freeze_and_adjust,
                 );
-                r3y += single_row_h;
+                r3y += wc_row_h;
 
                 let row_b = RECT {
                     left: pane_left,
                     top: r3y,
                     right: pane_right,
-                    bottom: r3y + single_row_h,
+                    bottom: r3y + wc_row_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: row_b,
@@ -1035,7 +1091,7 @@ impl HubAppController {
                     g.tgl_flow_copy_and_adjust,
                     cfg.freeze_and_adjust,
                 );
-                r3y += single_row_h;
+                r3y += wc_row_h;
 
                 self.sheet3_rect = RECT {
                     left: pane_left,
@@ -1043,14 +1099,112 @@ impl HubAppController {
                     right: pane_right,
                     bottom: r3y,
                 };
+
+                // Nhóm 4 (Khi quay màn hình MP4): Thu âm thanh hệ thống & Thu âm Microphone
+                let sec4_label_top = r3y + wc_sec_gap;
+                let sec4_label_bot = sec4_label_top + self.sc(20);
+                self.sheet4_title = t.sec_when_recording_video().to_string();
+                self.sheet4_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec4_label_top,
+                    right: pane_right,
+                    bottom: sec4_label_bot,
+                };
+
+                let s4_top = sec4_label_bot + self.sc(4);
+                let mut r4y = s4_top;
+
+                let row_sys = RECT {
+                    left: pane_left,
+                    top: r4y,
+                    right: pane_right,
+                    bottom: r4y + wc_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_sys,
+                    icon: "\u{E767}",
+                    title: t.row_record_sys_audio().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglRecordSysAudio,
+                    row_sys,
+                    g.tgl_record_sys_audio,
+                    cfg.record_system_audio,
+                );
+                r4y += wc_row_h;
+
+                let row_mic = RECT {
+                    left: pane_left,
+                    top: r4y,
+                    right: pane_right,
+                    bottom: r4y + wc_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_mic,
+                    icon: "\u{E720}",
+                    title: t.row_record_mic_audio().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglRecordMicAudio,
+                    row_mic,
+                    g.tgl_record_mic_audio,
+                    cfg.record_mic_audio,
+                );
+                r4y += wc_row_h;
+
+                let row_cursor = RECT {
+                    left: pane_left,
+                    top: r4y,
+                    right: pane_right,
+                    bottom: r4y + wc_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_cursor,
+                    icon: "\u{E8B0}",
+                    title: t.row_record_show_cursor().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglRecordShowCursor,
+                    row_cursor,
+                    g.tgl_record_show_cursor,
+                    cfg.record_show_cursor,
+                );
+                r4y += wc_row_h;
+
+                self.sheet4_rect = RECT {
+                    left: pane_left,
+                    top: s4_top,
+                    right: pane_right,
+                    bottom: r4y,
+                };
             }
 
             HubTab::AfterCapture => {
+                let ac_row_h = self.sc(if compact { 36 } else { 42 });
+                let ac_path_h = self.sc(if compact { 44 } else { 50 });
+                let ac_sec_gap = self.sc(if compact { 8 } else { 11 });
+                let btn_h = self.sc(28);
+                let open_w = self.sc(66);
+                let pick_w = self.sc(82);
+
+                // Thẻ 1 (Chung cho cả Chụp & Quay): Thông báo + Định dạng tên tệp
                 let r1 = RECT {
                     left: pane_left,
                     top: ry,
                     right: pane_right,
-                    bottom: ry + single_row_h,
+                    bottom: ry + ac_row_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: r1,
@@ -1067,60 +1221,13 @@ impl HubAppController {
                     g.tgl_send_win_notification,
                     cfg.send_win_notification,
                 );
-                ry += single_row_h;
+                ry += ac_row_h;
 
-                let r2 = RECT {
-                    left: pane_left,
-                    top: ry,
-                    right: pane_right,
-                    bottom: ry + single_row_h,
-                };
-                self.sheet_rows.push(SheetRowSpec {
-                    row_rect: r2,
-                    icon: "\u{F406}",
-                    title: t.row_auto_open_snipping_tool().to_string(),
-                    value_subtext: String::new(),
-                    right_reserve_px: 76,
-                    is_section_header_only: false,
-                    show_bottom_divider: true,
-                });
-                self.push_inline_toggle(
-                    HubControlId::TglAutoOpenSnip,
-                    r2,
-                    g.tgl_auto_open_snip,
-                    cfg.auto_open_snipping_tool && snip_avail,
-                );
-                ry += single_row_h;
-
-                let r3 = RECT {
-                    left: pane_left,
-                    top: ry,
-                    right: pane_right,
-                    bottom: ry + single_row_h,
-                };
-                self.sheet_rows.push(SheetRowSpec {
-                    row_rect: r3,
-                    icon: "\u{E896}",
-                    title: t.row_auto_save_png().to_string(),
-                    value_subtext: String::new(),
-                    right_reserve_px: 76,
-                    is_section_header_only: false,
-                    show_bottom_divider: true,
-                });
-                self.push_inline_toggle(
-                    HubControlId::TglAutoSaveFile,
-                    r3,
-                    g.tgl_auto_save_file,
-                    cfg.auto_save_file,
-                );
-                ry += single_row_h;
-
-                // Định dạng tên tệp lưu (kèm xem trước trực quan ở dòng phụ)
                 let r_fmt = RECT {
                     left: pane_left,
                     top: ry,
                     right: pane_right,
-                    bottom: ry + path_row_h,
+                    bottom: ry + ac_path_h,
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: r_fmt,
@@ -1129,10 +1236,10 @@ impl HubAppController {
                     value_subtext: cfg.save_name_format.preview_text(lang),
                     right_reserve_px: 236,
                     is_section_header_only: false,
-                    show_bottom_divider: true,
+                    show_bottom_divider: false,
                 });
                 let dd_w = self.sc(214);
-                let dd_h = self.sc(32);
+                let dd_h = self.sc(30);
                 let dd_y = (r_fmt.top + r_fmt.bottom - dd_h) / 2;
                 self.controls.push(HubHitControl {
                     id: HubControlId::ComboSaveNameFormat,
@@ -1149,56 +1256,7 @@ impl HubAppController {
                     selected_or_checked: self.open_dropdown == Some(HubDropdownKind::SaveNameFormat),
                     label: cfg.save_name_format.label(lang).to_string(),
                 });
-                ry += path_row_h;
-
-                let r4 = RECT {
-                    left: pane_left,
-                    top: ry,
-                    right: pane_right,
-                    bottom: ry + path_row_h,
-                };
-                self.sheet_rows.push(SheetRowSpec {
-                    row_rect: r4,
-                    icon: "\u{E8B7}",
-                    title: t.row_save_folder().to_string(),
-                    value_subtext: cfg.save_directory.clone(),
-                    right_reserve_px: 176,
-                    is_section_header_only: false,
-                    show_bottom_divider: false,
-                });
-                let btn_h = self.sc(28);
-                let btn_y = (r4.top + r4.bottom - btn_h) / 2;
-                let open_w = self.sc(66);
-                let pick_w = self.sc(82);
-                let open_rc = RECT {
-                    left: r4.right - self.sc(16) - open_w,
-                    top: btn_y,
-                    right: r4.right - self.sc(16),
-                    bottom: btn_y + btn_h,
-                };
-                let pick_rc = RECT {
-                    left: open_rc.left - self.sc(6) - pick_w,
-                    top: btn_y,
-                    right: open_rc.left - self.sc(6),
-                    bottom: btn_y + btn_h,
-                };
-                self.controls.push(HubHitControl {
-                    id: HubControlId::BtnPickSaveDir,
-                    hit_rect: pick_rc,
-                    gate: g.btn_pick_save_dir,
-                    visual: ControlVisualKind::InlineOutlineBtn,
-                    selected_or_checked: false,
-                    label: t.btn_browse_folder().to_string(),
-                });
-                self.controls.push(HubHitControl {
-                    id: HubControlId::BtnOpenSaveDir,
-                    hit_rect: open_rc,
-                    gate: g.btn_open_save_dir,
-                    visual: ControlVisualKind::InlineOutlineBtn,
-                    selected_or_checked: false,
-                    label: t.btn_open().to_string(),
-                });
-                ry += path_row_h;
+                ry += ac_path_h;
 
                 self.sheet_rect = RECT {
                     left: pane_left,
@@ -1206,11 +1264,235 @@ impl HubAppController {
                     right: pane_right,
                     bottom: ry,
                 };
+
+                // Thẻ 2 — Sau khi chụp ảnh (.png) + Thư mục lưu ảnh mặc định `Pictures\Screenshots`
+                let sec2_top = ry + ac_sec_gap;
+                let sec2_bot = sec2_top + self.sc(20);
+                self.sheet2_title = t.sec_after_screenshot().to_string();
+                self.sheet2_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec2_top,
+                    right: pane_right,
+                    bottom: sec2_bot,
+                };
+                let s2_top = sec2_bot + self.sc(4);
+                let mut r2y = s2_top;
+
+                let r_snip = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + ac_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_snip,
+                    icon: "\u{F406}",
+                    title: t.row_auto_open_snipping_tool().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglAutoOpenSnip,
+                    r_snip,
+                    g.tgl_auto_open_snip,
+                    cfg.auto_open_snipping_tool && snip_avail,
+                );
+                r2y += ac_row_h;
+
+                let r_spng = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + ac_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_spng,
+                    icon: "\u{E896}",
+                    title: t.row_auto_save_png().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglAutoSaveFile,
+                    r_spng,
+                    g.tgl_auto_save_file,
+                    cfg.auto_save_file,
+                );
+                r2y += ac_row_h;
+
+                let r_pdir = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + ac_path_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_pdir,
+                    icon: "\u{E8B7}",
+                    title: t.row_save_folder().to_string(),
+                    value_subtext: cfg.save_directory.clone(),
+                    right_reserve_px: 176,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let p_btn_y = (r_pdir.top + r_pdir.bottom - btn_h) / 2;
+                let p_open_rc = RECT {
+                    left: r_pdir.right - self.sc(16) - open_w,
+                    top: p_btn_y,
+                    right: r_pdir.right - self.sc(16),
+                    bottom: p_btn_y + btn_h,
+                };
+                let p_pick_rc = RECT {
+                    left: p_open_rc.left - self.sc(6) - pick_w,
+                    top: p_btn_y,
+                    right: p_open_rc.left - self.sc(6),
+                    bottom: p_btn_y + btn_h,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnPickSaveDir,
+                    hit_rect: p_pick_rc,
+                    gate: g.btn_pick_save_dir,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: t.btn_browse_folder().to_string(),
+                });
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnOpenSaveDir,
+                    hit_rect: p_open_rc,
+                    gate: g.btn_open_save_dir,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: t.btn_open().to_string(),
+                });
+                r2y += ac_path_h;
+
+                self.sheet2_rect = RECT {
+                    left: pane_left,
+                    top: s2_top,
+                    right: pane_right,
+                    bottom: r2y,
+                };
+
+                // Thẻ 3 — Sau khi quay phim (.mp4) + Thư mục lưu video mặc định `Videos\Screen Recordings`
+                let sec3_top = r2y + ac_sec_gap;
+                let sec3_bot = sec3_top + self.sc(20);
+                self.sheet3_title = t.sec_after_recording().to_string();
+                self.sheet3_title_rect = RECT {
+                    left: pane_left + self.sc(2),
+                    top: sec3_top,
+                    right: pane_right,
+                    bottom: sec3_bot,
+                };
+                let s3_top = sec3_bot + self.sc(4);
+                let mut r3y = s3_top;
+
+                let r_vtrim = RECT {
+                    left: pane_left,
+                    top: r3y,
+                    right: pane_right,
+                    bottom: r3y + ac_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_vtrim,
+                    icon: "\u{E714}",
+                    title: t.row_auto_open_video_trim().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglAutoOpenVideoTrim,
+                    r_vtrim,
+                    g.tgl_auto_open_video_trim,
+                    cfg.auto_open_video_trim,
+                );
+                r3y += ac_row_h;
+
+                let r_smp4 = RECT {
+                    left: pane_left,
+                    top: r3y,
+                    right: pane_right,
+                    bottom: r3y + ac_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_smp4,
+                    icon: "\u{E896}",
+                    title: t.row_auto_save_video().to_string(),
+                    value_subtext: String::new(),
+                    right_reserve_px: 76,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+                self.push_inline_toggle(
+                    HubControlId::TglAutoSaveVideoFile,
+                    r_smp4,
+                    g.tgl_auto_save_video_file,
+                    cfg.auto_save_video_file,
+                );
+                r3y += ac_row_h;
+
+                let r_vdir = RECT {
+                    left: pane_left,
+                    top: r3y,
+                    right: pane_right,
+                    bottom: r3y + ac_path_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: r_vdir,
+                    icon: "\u{E8B7}",
+                    title: t.row_video_save_folder().to_string(),
+                    value_subtext: cfg.video_save_directory.clone(),
+                    right_reserve_px: 176,
+                    is_section_header_only: false,
+                    show_bottom_divider: false,
+                });
+                let v_btn_y = (r_vdir.top + r_vdir.bottom - btn_h) / 2;
+                let v_open_rc = RECT {
+                    left: r_vdir.right - self.sc(16) - open_w,
+                    top: v_btn_y,
+                    right: r_vdir.right - self.sc(16),
+                    bottom: v_btn_y + btn_h,
+                };
+                let v_pick_rc = RECT {
+                    left: v_open_rc.left - self.sc(6) - pick_w,
+                    top: v_btn_y,
+                    right: v_open_rc.left - self.sc(6),
+                    bottom: v_btn_y + btn_h,
+                };
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnPickVideoSaveDir,
+                    hit_rect: v_pick_rc,
+                    gate: g.btn_pick_video_save_dir,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: t.btn_browse_folder().to_string(),
+                });
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnOpenVideoSaveDir,
+                    hit_rect: v_open_rc,
+                    gate: g.btn_open_video_save_dir,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: false,
+                    label: t.btn_open().to_string(),
+                });
+                r3y += ac_path_h;
+
+                self.sheet3_rect = RECT {
+                    left: pane_left,
+                    top: s3_top,
+                    right: pane_right,
+                    bottom: r3y,
+                };
             }
 
             HubTab::Appearance => {
-                let app_row_h = self.sc(if compact { 40 } else { 44 });
-                let app_color_row_h = self.sc(if compact { 46 } else { 52 });
+                let app_row_h = self.sc(if compact { 38 } else { 44 });
+                let app_color_row_h = self.sc(if compact { 44 } else { 52 });
                 let dd_w = self.sc(196);
                 let dd_h = self.sc(30);
 
@@ -1309,7 +1591,7 @@ impl HubAppController {
                 };
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: row_col,
-                    icon: "\u{EF3C}",
+                    icon: "\u{E722}",
                     title: t.row_smart_border_color().to_string(),
                     value_subtext: format!("#{:06X}", cur_rgb),
                     right_reserve_px: 312,
@@ -1357,6 +1639,60 @@ impl HubAppController {
                         label: format!("#{:06X}", preset_rgb),
                     });
                     sw_x += sw_sz + sw_gap;
+                }
+                r2y += app_color_row_h;
+
+                let vid_rgb = cfg.video_border_rgb & 0x00FF_FFFF;
+                let row_vcol = RECT {
+                    left: pane_left,
+                    top: r2y,
+                    right: pane_right,
+                    bottom: r2y + app_color_row_h,
+                };
+                self.sheet_rows.push(SheetRowSpec {
+                    row_rect: row_vcol,
+                    icon: "\u{E714}",
+                    title: t.row_video_border_color().to_string(),
+                    value_subtext: format!("#{:06X}", vid_rgb),
+                    right_reserve_px: 312,
+                    is_section_header_only: false,
+                    show_bottom_divider: true,
+                });
+
+                let vcustom_y = (row_vcol.top + row_vcol.bottom - custom_h) / 2;
+                let vcustom_rc = RECT {
+                    left: row_vcol.right - self.sc(16) - custom_w,
+                    top: vcustom_y,
+                    right: row_vcol.right - self.sc(16),
+                    bottom: vcustom_y + custom_h,
+                };
+                let is_vcustom_active = !SMART_BORDER_PRESETS.contains(&vid_rgb);
+                self.controls.push(HubHitControl {
+                    id: HubControlId::BtnPickCustomVideoColor,
+                    hit_rect: vcustom_rc,
+                    gate: g.btn_video_custom_color,
+                    visual: ControlVisualKind::InlineOutlineBtn,
+                    selected_or_checked: is_vcustom_active,
+                    label: t.btn_custom_color().to_string(),
+                });
+
+                let mut vsw_x = vcustom_rc.left - self.sc(10) - total_sw_w;
+                let vsw_y = (row_vcol.top + row_vcol.bottom - sw_sz) / 2;
+                for (i, preset_rgb) in SMART_BORDER_PRESETS.iter().copied().enumerate() {
+                    self.controls.push(HubHitControl {
+                        id: HubControlId::SwatchVideoColor(preset_rgb),
+                        hit_rect: RECT {
+                            left: vsw_x,
+                            top: vsw_y,
+                            right: vsw_x + sw_sz,
+                            bottom: vsw_y + sw_sz,
+                        },
+                        gate: g.swatch_video_colors[i].clone(),
+                        visual: ControlVisualKind::ColorSwatchItem { rgb: preset_rgb },
+                        selected_or_checked: vid_rgb == preset_rgb,
+                        label: format!("#{:06X}", preset_rgb),
+                    });
+                    vsw_x += sw_sz + sw_gap;
                 }
                 r2y += app_color_row_h;
 
@@ -2137,6 +2473,17 @@ impl HubAppController {
     }
 
     fn trigger_capture(&mut self, override_slot: Option<CaptureHotkeySlot>) {
+        if let Some(ref rec) = self.active_recorder {
+            if rec.is_alive() {
+                if override_slot == Some(CaptureHotkeySlot::Video) {
+                    rec.stop_and_save();
+                }
+                return;
+            } else {
+                self.active_recorder = None;
+                self.runtime.video_recording_active = false;
+            }
+        }
         if let Some(ov) = self.active_overlay_hwnd {
             if !unsafe { IsWindow(ov).as_bool() } {
                 self.active_overlay_hwnd = None;
@@ -2144,7 +2491,11 @@ impl HubAppController {
                 HotkeyManager::set_active_overlay_hwnd(None);
             }
         }
-        if self.runtime.overlay_active || self.runtime.recording_slot.is_some() {
+        if self.runtime.app_paused
+            || self.runtime.overlay_active
+            || self.runtime.video_recording_active
+            || self.runtime.recording_slot.is_some()
+        {
             return;
         }
         self.open_dropdown = None;
@@ -2192,6 +2543,16 @@ impl HubAppController {
                 persist_bar_positions_only(rep.top_bar_anchor, rep.post_bar_anchor);
             }
 
+            let (sys_a, mic_a) = rep.updated_audio_prefs;
+            if self.runtime.draft_config.record_system_audio != sys_a
+                || self.runtime.draft_config.record_mic_audio != mic_a
+            {
+                self.runtime.draft_config.record_system_audio = sys_a;
+                self.runtime.draft_config.record_mic_audio = mic_a;
+                self.runtime.saved_config.record_system_audio = sys_a;
+                self.runtime.saved_config.record_mic_audio = mic_a;
+            }
+
             if rep.updated_theme != self.runtime.draft_config.post_capture_theme {
                 self.runtime.draft_config.post_capture_theme = rep.updated_theme;
                 self.runtime.saved_config.post_capture_theme = rep.updated_theme;
@@ -2201,8 +2562,48 @@ impl HubAppController {
             if let Some(outcome) = rep.outcome {
                 self.status_line_vi = outcome.status_line;
             }
+
+            if let Some(vid_rc) = rep.start_video_rect_screen {
+                match start_native_video_recording(
+                    self.hwnd,
+                    vid_rc,
+                    self.runtime.draft_config.clone(),
+                ) {
+                    Ok(handle) => {
+                        self.active_recorder = Some(handle);
+                        self.runtime.video_recording_active = true;
+                    }
+                    Err(e) => {
+                        self.active_recorder = None;
+                        self.runtime.video_recording_active = false;
+                        self.status_line_vi = format!("Recording error: {}", e);
+                    }
+                }
+            }
         }
 
+        self.ensure_tray_icon(false);
+        promote_tray_icon_visibility();
+        self.sync_hub_action_availability();
+    }
+
+    fn on_recorder_finished(&mut self, report: Option<RecorderFinishReport>) {
+        self.active_recorder = None;
+        self.runtime.video_recording_active = false;
+        if let Some(rep) = report {
+            let (sys_a, mic_a) = rep.updated_audio_prefs;
+            if self.runtime.draft_config.record_system_audio != sys_a
+                || self.runtime.draft_config.record_mic_audio != mic_a
+            {
+                self.runtime.draft_config.record_system_audio = sys_a;
+                self.runtime.draft_config.record_mic_audio = mic_a;
+                self.runtime.saved_config.record_system_audio = sys_a;
+                self.runtime.saved_config.record_mic_audio = mic_a;
+            }
+            if !rep.outcome_status.is_empty() {
+                self.status_line_vi = rep.outcome_status;
+            }
+        }
         self.ensure_tray_icon(false);
         promote_tray_icon_visibility();
         self.sync_hub_action_availability();
@@ -2401,6 +2802,24 @@ impl HubAppController {
                 self.runtime.draft_config.window_shadow = true;
                 self.commit_live_config_change();
             }
+            HubControlId::TglRecordSysAudio => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.record_system_audio =
+                    !self.runtime.draft_config.record_system_audio;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglRecordMicAudio => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.record_mic_audio =
+                    !self.runtime.draft_config.record_mic_audio;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglRecordShowCursor => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.record_show_cursor =
+                    !self.runtime.draft_config.record_show_cursor;
+                self.commit_live_config_change();
+            }
             HubControlId::TglSendWinNotification => {
                 self.runtime.draft_config.send_win_notification =
                     !self.runtime.draft_config.send_win_notification;
@@ -2417,6 +2836,18 @@ impl HubAppController {
                     !self.runtime.draft_config.auto_save_file;
                 self.commit_live_config_change();
             }
+            HubControlId::TglAutoOpenVideoTrim => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.auto_open_video_trim =
+                    !self.runtime.draft_config.auto_open_video_trim;
+                self.commit_live_config_change();
+            }
+            HubControlId::TglAutoSaveVideoFile => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.auto_save_video_file =
+                    !self.runtime.draft_config.auto_save_video_file;
+                self.commit_live_config_change();
+            }
             HubControlId::ComboSaveNameFormat => {
                 if self.open_dropdown == Some(HubDropdownKind::SaveNameFormat) {
                     self.open_dropdown = None;
@@ -2427,10 +2858,35 @@ impl HubAppController {
                 self.invalidate();
             }
             HubControlId::BtnPickSaveDir => {
-                self.pick_save_folder();
+                self.pick_save_folder(false);
             }
             HubControlId::BtnOpenSaveDir => {
                 let dir = self.runtime.draft_config.save_directory.trim().to_string();
+                let _ = std::fs::create_dir_all(&dir);
+                unsafe {
+                    let op: Vec<u16> = "open\0".encode_utf16().collect();
+                    let p: Vec<u16> = dir.encode_utf16().chain(std::iter::once(0)).collect();
+                    let _ = ShellExecuteW(
+                        self.hwnd,
+                        PCWSTR(op.as_ptr()),
+                        PCWSTR(p.as_ptr()),
+                        None,
+                        None,
+                        SW_SHOWNORMAL,
+                    );
+                }
+                self.sync_hub_action_availability();
+            }
+            HubControlId::BtnPickVideoSaveDir => {
+                self.pick_save_folder(true);
+            }
+            HubControlId::BtnOpenVideoSaveDir => {
+                let dir = self
+                    .runtime
+                    .draft_config
+                    .video_save_directory
+                    .trim()
+                    .to_string();
                 let _ = std::fs::create_dir_all(&dir);
                 unsafe {
                     let op: Vec<u16> = "open\0".encode_utf16().collect();
@@ -2479,7 +2935,16 @@ impl HubAppController {
             }
             HubControlId::BtnPickCustomSmartColor => {
                 self.open_dropdown = None;
-                self.pick_custom_smart_border_color();
+                self.pick_custom_border_color(false);
+            }
+            HubControlId::SwatchVideoColor(rgb) => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.video_border_rgb = rgb & 0x00FF_FFFF;
+                self.commit_live_config_change();
+            }
+            HubControlId::BtnPickCustomVideoColor => {
+                self.open_dropdown = None;
+                self.pick_custom_border_color(true);
             }
             HubControlId::SegSmartBorderSolid => {
                 self.open_dropdown = None;
@@ -2550,6 +3015,10 @@ impl HubAppController {
                     Tr(self.current_ui_lang()).status_defaults_restored().to_string();
                 self.invalidate();
             }
+            HubControlId::BtnQuitApp => {
+                self.open_dropdown = None;
+                self.quit_entire_app();
+            }
         }
     }
 
@@ -2581,9 +3050,18 @@ impl HubAppController {
         }
     }
 
-    fn pick_save_folder(&mut self) {
+    fn pick_save_folder(&mut self, for_video: bool) {
         self.runtime.folder_dialog_open = true;
         self.sync_hub_action_availability();
+
+        let cur_dir = if for_video {
+            self.runtime.draft_config.video_save_directory.trim().to_string()
+        } else {
+            self.runtime.draft_config.save_directory.trim().to_string()
+        };
+        if !cur_dir.is_empty() {
+            let _ = std::fs::create_dir_all(&cur_dir);
+        }
 
         unsafe {
             if let Ok(dlg) =
@@ -2592,12 +3070,24 @@ impl HubAppController {
                 if let Ok(opts) = dlg.GetOptions() {
                     let _ = dlg.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
                 }
+                if !cur_dir.is_empty() {
+                    let wcur: Vec<u16> = cur_dir.encode_utf16().chain(std::iter::once(0)).collect();
+                    if let Ok(init_item) =
+                        SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wcur.as_ptr()), None)
+                    {
+                        let _ = dlg.SetFolder(&init_item);
+                    }
+                }
                 if dlg.Show(self.hwnd).is_ok() {
                     if let Ok(item) = dlg.GetResult() {
                         let shell_item: IShellItem = item;
                         if let Ok(pwstr) = shell_item.GetDisplayName(SIGDN_FILESYSPATH) {
                             if let Ok(chosen) = pwstr.to_string() {
-                                self.runtime.draft_config.save_directory = chosen;
+                                if for_video {
+                                    self.runtime.draft_config.video_save_directory = chosen;
+                                } else {
+                                    self.runtime.draft_config.save_directory = chosen;
+                                }
                             }
                             windows::Win32::System::Com::CoTaskMemFree(Some(
                                 pwstr.0 as *const c_void,
@@ -2612,11 +3102,15 @@ impl HubAppController {
         self.commit_live_config_change();
     }
 
-    fn pick_custom_smart_border_color(&mut self) {
+    fn pick_custom_border_color(&mut self, for_video: bool) {
         self.runtime.folder_dialog_open = true;
         self.sync_hub_action_availability();
 
-        let cur = self.runtime.draft_config.smart_border_rgb & 0x00FF_FFFF;
+        let cur = if for_video {
+            self.runtime.draft_config.video_border_rgb
+        } else {
+            self.runtime.draft_config.smart_border_rgb
+        } & 0x00FF_FFFF;
         let r = (cur >> 16) & 0xFF;
         let g = (cur >> 8) & 0xFF;
         let b = cur & 0xFF;
@@ -2641,7 +3135,12 @@ impl HubAppController {
             let cr = cc.rgb_result & 0xFF;
             let cg = (cc.rgb_result >> 8) & 0xFF;
             let cb = (cc.rgb_result >> 16) & 0xFF;
-            self.runtime.draft_config.smart_border_rgb = (cr << 16) | (cg << 8) | cb;
+            let picked = (cr << 16) | (cg << 8) | cb;
+            if for_video {
+                self.runtime.draft_config.video_border_rgb = picked;
+            } else {
+                self.runtime.draft_config.smart_border_rgb = picked;
+            }
             self.commit_live_config_change();
         } else {
             self.sync_hub_action_availability();
@@ -2764,32 +3263,86 @@ impl HubAppController {
     }
 
     fn show_tray_context_menu(&mut self) {
+        let live_autostart = is_autostart_enabled_in_registry();
+        if self.runtime.draft_config.start_with_windows != live_autostart {
+            self.runtime.draft_config.start_with_windows = live_autostart;
+            self.runtime.saved_config.start_with_windows = live_autostart;
+            self.rebuild_control_layout();
+            self.invalidate();
+        }
         sync_win32_immersive_menu_theme(self.runtime.draft_config.theme_mode);
         let t = Tr(self.current_ui_lang());
         unsafe {
             let Ok(hmenu) = CreatePopupMenu() else {
                 return;
             };
-            let w_cap: Vec<u16> = format!("{}\0", t.tray_take_screenshot())
-                .encode_utf16()
-                .collect();
+            let rec_alive = self
+                .active_recorder
+                .as_ref()
+                .map(|r| r.is_alive())
+                .unwrap_or(false);
+            let first_label = if rec_alive {
+                t.tray_stop_recording()
+            } else {
+                t.tray_take_screenshot()
+            };
+            let w_cap: Vec<u16> = format!("{}\0", first_label).encode_utf16().collect();
             let w_hub: Vec<u16> = format!("{}\0", t.tray_settings())
                 .encode_utf16()
                 .collect();
-            let w_prt: Vec<u16> = format!("{}\0", t.tray_enable_hotkeys())
+            let w_auto: Vec<u16> = format!("{}\0", t.tray_start_with_windows())
+                .encode_utf16()
+                .collect();
+            let w_pause: Vec<u16> = format!("{}\0", t.tray_pause_app())
                 .encode_utf16()
                 .collect();
             let w_quit: Vec<u16> = format!("{}\0", t.tray_quit()).encode_utf16().collect();
 
-            let _ = AppendMenuW(hmenu, MF_STRING, CMD_TRAY_CAPTURE, PCWSTR(w_cap.as_ptr()));
+            if rec_alive {
+                let _ = AppendMenuW(
+                    hmenu,
+                    MF_STRING,
+                    CMD_TRAY_STOP_RECORDING,
+                    PCWSTR(w_cap.as_ptr()),
+                );
+            } else {
+                let cap_flags = if self.runtime.app_paused || self.runtime.overlay_active {
+                    MF_STRING | MF_GRAYED
+                } else {
+                    MF_STRING
+                };
+                let _ = AppendMenuW(hmenu, cap_flags, CMD_TRAY_CAPTURE, PCWSTR(w_cap.as_ptr()));
+            }
             let _ = AppendMenuW(hmenu, MF_STRING, CMD_TRAY_SHOW_HUB, PCWSTR(w_hub.as_ptr()));
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
-            let chk_flag = if self.runtime.draft_config.intercept_print_screen {
+
+            let auto_flag = if live_autostart {
                 MF_STRING | MF_CHECKED
             } else {
                 MF_STRING | MF_UNCHECKED
             };
-            let _ = AppendMenuW(hmenu, chk_flag, CMD_TRAY_TOGGLE_PRTSCN, PCWSTR(w_prt.as_ptr()));
+            let _ = AppendMenuW(
+                hmenu,
+                auto_flag,
+                CMD_TRAY_TOGGLE_AUTOSTART,
+                PCWSTR(w_auto.as_ptr()),
+            );
+
+            let mut pause_flag = if self.runtime.app_paused {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING | MF_UNCHECKED
+            };
+            if rec_alive {
+                pause_flag |= MF_GRAYED;
+            }
+            let _ = AppendMenuW(
+                hmenu,
+                pause_flag,
+                CMD_TRAY_TOGGLE_PAUSE,
+                PCWSTR(w_pause.as_ptr()),
+            );
+
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(hmenu, MF_STRING, CMD_TRAY_EXIT, PCWSTR(w_quit.as_ptr()));
 
@@ -2810,10 +3363,20 @@ impl HubAppController {
     }
 
     fn quit_entire_app(&mut self) {
+        if let Some(rec) = self.active_recorder.take() {
+            rec.discard_and_close();
+        }
+        if let Some(ov) = self.active_overlay_hwnd.take() {
+            unsafe {
+                let _ = PostMessageW(ov, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
         self.remove_tray_icon();
+        // Gỡ hook WH_KEYBOARD_LL + hủy RegisterHotKey + phát xung 0 -> 1 trả lại phím gốc cho Windows 11 ngay tức khắc!
         self.hotkey_mgr.take();
         unsafe {
-            let _ = DestroyWindow(self.hwnd);
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            let _ = PostMessageW(self.hwnd, WM_APP_QUIT_NOW, WPARAM(0), LPARAM(0));
         }
     }
 
@@ -2889,7 +3452,12 @@ impl HubAppController {
         let pane_left = sb_w + pane_pad;
         let pane_right = cw - pane_pad;
 
-        for card_rc in [self.sheet_rect, self.sheet2_rect, self.sheet3_rect] {
+        for card_rc in [
+            self.sheet_rect,
+            self.sheet2_rect,
+            self.sheet3_rect,
+            self.sheet4_rect,
+        ] {
             if (card_rc.right - card_rc.left) > 10 && (card_rc.bottom - card_rc.top) > 10 {
                 draw_soft_shadow(
                     buf,
@@ -3020,6 +3588,11 @@ impl HubAppController {
             SetTextColor(hdc, th.text_primary.to_colorref());
             draw_text(hdc, &self.sheet3_title, self.sheet3_title_rect, DT_LEFT);
         }
+        if !self.sheet4_title.is_empty() {
+            SelectObject(hdc, f_med);
+            SetTextColor(hdc, th.text_primary.to_colorref());
+            draw_text(hdc, &self.sheet4_title, self.sheet4_title_rect, DT_LEFT);
+        }
 
         for row in &self.sheet_rows {
             let r = row.row_rect;
@@ -3130,7 +3703,7 @@ impl HubAppController {
         let footer_text_rc = RECT {
             left: pane_left,
             top: ch - self.sc(48),
-            right: pane_right - self.sc(156),
+            right: pane_right - self.sc(292),
             bottom: ch - self.sc(16),
         };
         SelectObject(hdc, f_sub);
@@ -3421,6 +3994,26 @@ impl HubAppController {
                     None
                 } else {
                     Some((1.0, th.card_stroke))
+                };
+                fill_round_rect_aa(buf, cw, ch, r, 5.0 * scale, fill, stroke);
+            }
+            ControlVisualKind::FooterQuitBtn => {
+                let (fill, stroke) = if !ctrl.gate.enabled {
+                    (th.disabled_bg, Some((1.0, th.card_stroke)))
+                } else if hovered {
+                    if th.is_light {
+                        (
+                            Rgba::rgba(196, 43, 28, 22),
+                            Some((1.0, Rgba::rgba(196, 43, 28, 86))),
+                        )
+                    } else {
+                        (
+                            Rgba::rgba(255, 99, 92, 34),
+                            Some((1.0, Rgba::rgba(255, 118, 110, 96))),
+                        )
+                    }
+                } else {
+                    (th.card_bg, Some((1.0, th.card_stroke)))
                 };
                 fill_round_rect_aa(buf, cw, ch, r, 5.0 * scale, fill, stroke);
             }
@@ -4048,6 +4641,45 @@ impl HubAppController {
                     );
                 }
             }
+            ControlVisualKind::FooterQuitBtn => {
+                let hovered = self.hovered_idx.map(|i| self.controls[i].id) == Some(ctrl.id);
+                let btn_fg = if !ctrl.gate.enabled {
+                    th.text_disabled
+                } else if hovered {
+                    if th.is_light {
+                        Rgba::rgb(178, 34, 24)
+                    } else {
+                        Rgba::rgb(255, 138, 132)
+                    }
+                } else {
+                    fg
+                };
+                SelectObject(hdc, f_icon);
+                SetTextColor(hdc, btn_fg.to_colorref());
+                draw_text(
+                    hdc,
+                    "\u{E7E8}",
+                    RECT {
+                        left: r.left + self.sc(8),
+                        top: r.top,
+                        right: r.left + self.sc(26),
+                        bottom: r.bottom,
+                    },
+                    DT_CENTER,
+                );
+                SelectObject(hdc, f_body);
+                draw_text(
+                    hdc,
+                    &ctrl.label,
+                    RECT {
+                        left: r.left + self.sc(26),
+                        top: r.top,
+                        right: r.right - self.sc(8),
+                        bottom: r.bottom,
+                    },
+                    DT_CENTER | DT_END_ELLIPSIS,
+                );
+            }
             ControlVisualKind::InlineOutlineBtn | ControlVisualKind::FooterStandardBtn => {
                 SelectObject(hdc, f_body);
                 let unassigned = Tr(self.current_ui_lang()).hk_unassigned();
@@ -4088,6 +4720,18 @@ unsafe extern "system" fn hub_wnd_proc(
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut HubAppController;
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    if msg == WM_APP_QUIT_NOW {
+        let _ = DestroyWindow(hwnd);
+        return LRESULT(0);
+    }
+    if msg == WM_DESTROY {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        let mut boxed = Box::from_raw(ptr);
+        boxed.remove_tray_icon();
+        boxed.hotkey_mgr.take();
+        PostQuitMessage(0);
+        return LRESULT(0);
     }
     let app = &mut *ptr;
 
@@ -4316,6 +4960,33 @@ unsafe extern "system" fn hub_wnd_proc(
             app.show_and_focus_hub();
             LRESULT(0)
         }
+        WM_COPYDATA => {
+            if lparam.0 != 0 {
+                let cds = &*(lparam.0 as *const COPYDATASTRUCT);
+                if cds.dwData == crate::win_integration::COPYDATA_TOAST_OPEN_FILE
+                    && !cds.lpData.is_null()
+                    && cds.cbData > 0
+                    && cds.cbData <= 16_384
+                {
+                    let bytes =
+                        std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
+                    if let Ok(path_s) = std::str::from_utf8(bytes) {
+                        let target_p = std::path::PathBuf::from(path_s.trim());
+                        let _ = std::thread::Builder::new()
+                            .name("wpe-toast-ipc-open".to_string())
+                            .spawn(move || {
+                                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                                let _ = crate::snipping_bridge::launch_in_snipping_tool(&target_p);
+                                std::thread::sleep(std::time::Duration::from_millis(320));
+                                HotkeyManager::request_hook_refresh();
+                                CoUninitialize();
+                            });
+                        return LRESULT(1);
+                    }
+                }
+            }
+            LRESULT(0)
+        }
         WM_APP_OVERLAY_FINISHED => {
             let report = if lparam.0 != 0 {
                 Some(*Box::from_raw(lparam.0 as *mut OverlayFinishReport))
@@ -4323,6 +4994,15 @@ unsafe extern "system" fn hub_wnd_proc(
                 None
             };
             app.on_overlay_finished(report);
+            LRESULT(0)
+        }
+        WM_APP_RECORDER_FINISHED => {
+            let report = if lparam.0 != 0 {
+                Some(*Box::from_raw(lparam.0 as *mut RecorderFinishReport))
+            } else {
+                None
+            };
+            app.on_recorder_finished(report);
             LRESULT(0)
         }
         WM_APP_UPDATE_STATE => {
@@ -4349,15 +5029,41 @@ unsafe extern "system" fn hub_wnd_proc(
             let cmd = wparam.0 & 0xFFFF;
             match cmd {
                 CMD_TRAY_CAPTURE => app.trigger_capture(None),
+                CMD_TRAY_STOP_RECORDING => {
+                    if let Some(ref rec) = app.active_recorder {
+                        rec.stop_and_save();
+                    }
+                }
                 CMD_TRAY_SHOW_HUB => app.show_and_focus_hub(),
-                CMD_TRAY_TOGGLE_PRTSCN => {
-                    let next_val = !app.runtime.draft_config.intercept_print_screen;
-                    app.runtime.draft_config.intercept_print_screen = next_val;
-                    app.runtime.draft_config.intercept_win_shift_s = next_val;
-                    app.runtime.saved_config.intercept_print_screen = next_val;
-                    app.runtime.saved_config.intercept_win_shift_s = next_val;
-                    let _ = save_config(&app.runtime.saved_config);
-                    app.apply_live_hotkeys_from_draft();
+                CMD_TRAY_TOGGLE_AUTOSTART => {
+                    let t = Tr(app.current_ui_lang());
+                    let next_auto = !is_autostart_enabled_in_registry();
+                    if sync_autostart_registry(next_auto).is_ok() {
+                        app.runtime.draft_config.start_with_windows = next_auto;
+                        app.runtime.saved_config.start_with_windows = next_auto;
+                        let _ = save_config(&app.runtime.saved_config);
+                        app.status_line_vi = if next_auto {
+                            t.status_autostart_on()
+                        } else {
+                            t.status_autostart_off()
+                        }
+                        .to_string();
+                        app.sync_hub_action_availability();
+                    }
+                }
+                CMD_TRAY_TOGGLE_PAUSE => {
+                    let t = Tr(app.current_ui_lang());
+                    app.runtime.app_paused = !app.runtime.app_paused;
+                    if app.runtime.app_paused {
+                        app.runtime.recording_slot = None;
+                    }
+                    HotkeyManager::set_paused(app.runtime.app_paused);
+                    app.status_line_vi = if app.runtime.app_paused {
+                        t.status_paused_restored_win()
+                    } else {
+                        t.status_resumed_active()
+                    }
+                    .to_string();
                     app.sync_hub_action_availability();
                 }
                 CMD_TRAY_EXIT => app.quit_entire_app(),
@@ -4382,13 +5088,6 @@ unsafe extern "system" fn hub_wnd_proc(
             } else {
                 app.quit_entire_app();
             }
-            LRESULT(0)
-        }
-        WM_DESTROY => {
-            app.remove_tray_icon();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            let _ = Box::from_raw(ptr);
-            PostQuitMessage(0);
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
