@@ -46,33 +46,19 @@
 
 ## Présentation
 
-Après des années à prendre des dizaines de milliers de captures et d'enregistrements d'écran pour le travail et à tester presque tous les logiciels gratuits et payants existants, j'ai écrit **Win PrintScreen Enhance** en Rust avec un objectif simple : **rendre la capture d'écran et l'enregistrement vidéo intégrés de Windows 11 plus rapides et plus intelligents, tout en gardant le flux simple, efficace et l'interface native familière**.
+Les outils intégrés de Windows 11 gèrent déjà très bien l'après-capture (**Snipping Tool** offre un OCR précis et des annotations simples, tandis que **Video Trim** découpe les vidéos rapidement) ; leur seule vraie limite est l'absence de sélection intelligente d'objets, de capture multifenêtre et d'options personnalisables selon les besoins de chacun.
 
-Dès l'appui sur `PrintScreen` ou `Win + Shift + S`, l'écran s'ouvre en moins de `5 ms` avec la **Sélection Intelligente (Smart Select)** active pour les photos comme pour la vidéo : **un clic gauche** capture une fenêtre, **`Ctrl` + clic** sélectionne plusieurs fenêtres d'un coup sur fond transparent, et **maintenir puis glisser** trace librement une zone sans changer de mode au préalable.
+**Win PrintScreen Enhance** comble toutes ces lacunes tout en conservant intacte l'excellente partie après-capture native de Windows.
 
-Une fois la capture ou l'enregistrement terminé, tout s'enchaîne directement avec les excellents outils natifs de Windows 11 : les captures sont copiées dans le Presse-papiers, enregistrées dans `Pictures\Screenshots` et s'ouvrent dans **Snipping Tool** (extraction de texte OCR précise et annotations) ; les vidéos sont encodées matériellement en `.mp4`, copiées dans le Presse-papiers, enregistrées dans `Videos\Screen Recordings` et s'ouvrent directement dans l'éditeur de **découpe vidéo (Video Trim)** intégré de Windows 11.
-
-> [!TIP]
-> Entièrement gratuit, open-source (MIT), sans publicité et sans aucune activité réseau en arrière-plan. Toute l'application tient dans un seul exécutable portable `WinPrintScreenEnhance.exe` d'environ `1.4 Mo`, prêt à l'emploi sans installation.
-
-## Sélection Intelligente (Smart Select)
-
-**Smart Select** fonctionne aussi bien en **Capture `[📷]`** qu'en **Enregistrement vidéo `[🎥]`**, et permet de basculer instantanément entre les deux tout en conservant la zone sélectionnée :
-
-- Déplacez le curseur : le cadre cible automatiquement la fenêtre visible au premier plan sous la souris. Un clic gauche capture cette fenêtre (ou la définit comme zone d'enregistrement).
-- **Maintenez `Ctrl` + clic gauche** (en mode Sélection Intelligente ou Fenêtre) pour **sélectionner plusieurs fenêtres à la fois** (`#1`, `#2`…) ; relâchez `Ctrl` pour vérifier puis appuyez sur `Enter` — la superposition réelle des fenêtres est préservée et tout l'arrière-plan extérieur devient **100 % transparent**.
-- Faites tourner la molette de la souris pour restreindre le cadre au contenu interne ou aux sous-panneaux ; tournez dans l'autre sens pour revenir à la fenêtre parente.
-- Maintenez le bouton gauche enfoncé et glissez n'importe où pour sélectionner librement une zone rectangulaire.
-- Sur les fenêtres aux coins arrondis de Windows 11, les 4 coins sombres sont nettoyés vers un fond transparent (ou blanc), avec option de conserver ou non l'ombre portée.
+Écrit en Rust, le logiciel est ultra-léger (`~1.4 Mo` portable, sans installation ni connexion réseau), rapide et stable, capable de remplacer intégralement l'outil de capture par défaut de Windows 11.
 
 ## Améliorations principales
 
-- **Ouverture en `< 5 ms` et notifications natives :** Affiche une notification Windows 11 avec aperçu juste après la capture ou l'enregistrement afin d'ouvrir d'un clic l'image dans Snipping Tool (OCR, annotations) ou la vidéo dans l'éditeur Trim.
-- **Enregistreur vidéo MP4 accéléré matériellement :** Enregistre en H.264 `30 FPS` + audio AAC stéréo `48 kHz` via Media Foundation et WASAPI, avec activation à chaud du son système et du microphone, pause/reprise sans décalage, affichage optionnel du curseur et barre flottante invisible sur la vidéo.
-- **Dossiers et réglages photo / vidéo séparés :** Enregistre les captures dans `Pictures\Screenshots` et les vidéos dans `Videos\Screen Recordings` (4 formats de nommage sans écrasement) ; **Video Trim** s'ouvre automatiquement après chaque enregistrement même si l'ouverture automatique de Snipping Tool est désactivée pour les captures rapides.
-- **Raccourcis par mode et option multifenêtre :** 6 raccourcis indépendants (actifs même au-dessus des fenêtres Administrateur) et interrupteur dédié pour la capture multifenêtre `Ctrl + clic` dans l'onglet Raccourcis.
-- **Personnalisation des bordures et pipette `#HEX` :** Couleurs de bordure distinctes pour la photo (`#0078D4`) et la vidéo (`#F43F5E`), trait plein ou pointillé, halo lumineux réglable (`40 %` par défaut), 4 styles de barre et pipette `#HEX` avec loupe au pixel près.
-- **Intégration système propre et légère :** `~8 - 14 Mo` de RAM dans la barre d'état système (respecte le masquage dans le menu `^`), mise à jour automatique du chemin de démarrage Windows si le `.exe` portable est déplacé, mise à jour manuelle vérifiée par SHA-256 et restitution immédiate des raccourcis natifs Windows lors d'une pause ou à la fermeture.
+- **Smart Select (Photo et Vidéo) :** Détecte automatiquement les fenêtres sous le curseur — un clic sélectionne la fenêtre, la molette cible un sous-panneau et glisser trace une zone libre sans changer de mode au préalable.
+- **Capture multifenêtre `Ctrl + clic` :** Maintenez `Ctrl`, cliquez sur plusieurs fenêtres puis appuyez sur `Enter` — tout l'arrière-plan extérieur devient 100 % transparent.
+- **Coins arrondis propres :** Nettoie automatiquement les 4 coins sombres des fenêtres Windows 11 vers un fond transparent (ou blanc), avec maintien ou retrait de l'ombre.
+- **Enregistreur MP4 intégré :** Encodage matériel H.264/AAC (son système + micro, pause sans décalage, curseur affiché/masqué) ; à l'arrêt, enregistre dans `Videos\Screen Recordings`, copie dans le Presse-papiers et ouvre directement **Video Trim**.
+- **Personnalisation essentielle :** 6 raccourcis indépendants par mode (actifs sur les fenêtres Administrateur), pipette `#HEX`, 4 formats de nommage, couleurs de bordure/pointillés/halo séparés pour photo et vidéo, et restitution immédiate des raccourcis Windows en pause ou à la fermeture.
 
 ## Aperçu de l'interface
 

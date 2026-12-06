@@ -46,33 +46,19 @@
 
 ## Überblick
 
-Nach Jahren mit zehntausenden beruflichen Screenshots und Bildschirmaufnahmen sowie Tests fast aller bekannten Gratis- und Kaufprogramme habe ich **Win PrintScreen Enhance** in Rust entwickelt – mit einem klaren Ziel: **die integrierte Screenshot- und Bildschirmaufnahme von Windows 11 schneller und intelligenter zu machen und dabei den gewohnt einfachen, effizienten Standard-Ablauf samt vertrauter nativer Oberfläche vollständig beizubehalten**.
+Die Bordmittel von Windows 11 erledigen die Nachbearbeitung bereits hervorragend (**Snipping Tool** bietet präzise OCR-Texterkennung und einfache Markierungen, **Video Trim** schneidet Aufnahmen schnell und unkompliziert); es fehlen lediglich eine intelligente Objektauswahl, das gleichzeitige Erfassen mehrerer Fenster sowie praxisnahe Einstellungen nach eigenem Bedarf.
 
-Beim Drücken von `PrintScreen` oder `Win + Shift + S` öffnet sich das Overlay in unter `5 ms` mit **Intelligenter Auswahl (Smart Select)** für Fotos und Videos gleichermaßen: **ein Linksklick** wählt ein Fenster, **`Ctrl` + Klick** erfasst mehrere Fenster gleichzeitig mit transparentem Außenbereich, und **Gedrückthalten und Ziehen** markiert einen freien Bereich ohne vorherigen Moduswechsel.
+**Win PrintScreen Enhance** schließt genau diese Lücken und behält die starke native Nachbearbeitung von Windows vollständig bei.
 
-Nach der Aufnahme geht es nahtlos mit den bewährten Windows-11-Bordmitteln weiter: Screenshots landen in der Zwischenablage sowie unter `Pictures\Screenshots` und öffnen sich bei Bedarf im **Snipping Tool** (präzise OCR-Texterkennung und Markierungen); Bildschirmaufnahmen werden per Hardware in `.mp4` codiert, in die Zwischenablage kopiert, separat unter `Videos\Screen Recordings` gespeichert und direkt im nativen **Videoschnitt (Video Trim)** von Windows 11 geöffnet.
-
-> [!TIP]
-> Komplett kostenlos, Open Source (MIT), werbefrei und ohne Hintergrund-Netzwerkzugriffe. Das gesamte Programm besteht aus einer einzigen portablen `WinPrintScreenEnhance.exe` (`~1,4 MB`) und läuft sofort ohne Installation.
-
-## Intelligente Auswahl (Smart Select)
-
-**Smart Select** funktioniert sowohl für **Screenshots `[📷]`** als auch für **Bildschirmaufnahmen `[🎥]`**; zwischen beiden Modi lässt sich verzögerungsfrei wechseln, ohne den gewählten Rahmen zu verlieren:
-
-- Bewegen Sie den Mauszeiger auf ein Fenster: Der Rahmen erkennt automatisch das oberste sichtbare Fenster an dieser Position. Ein Linksklick nimmt es sofort auf (oder legt es als Aufnahmebereich fest).
-- **`Ctrl` + Linksklick** (im Modus Intelligente Auswahl oder Fenster) ermöglicht die **gleichzeitige Auswahl mehrerer Fenster** (`#1`, `#2`…); lassen Sie `Ctrl` zur Kontrolle los und drücken Sie `Enter` – die reale Fenster-Überlappung bleibt erhalten, während alles außerhalb der gewählten Fenster **100 % transparent** freigestellt wird.
-- Mit dem Mausrad grenzen Sie den Rahmen auf innere Inhaltsbereiche oder Unterfenster ein; in Gegenrichtung geht es zurück zum Hauptfenster.
-- Halten Sie die linke Maustaste gedrückt und ziehen Sie an beliebiger Stelle, um einen freien rechteckigen Bereich auszuwählen.
-- Bei abgerundeten Windows-11-Fenstern werden die 4 dunklen Hintergrund-Ecken automatisch transparent (oder weiß) bereinigt; der Fensterschatten kann optional beibehalten werden.
+In Rust geschrieben, ist das Programm extrem schlank (`~1,4 MB` portabel, ohne Installation oder Netzwerkzugriffe), schnell und stabil – bereit, das Standard-Aufnahmewerkzeug von Windows 11 komplett zu ersetzen.
 
 ## Wichtigste Verbesserungen
 
-- **Start in `< 5 ms` & native Benachrichtigungen:** Zeigt direkt nach Foto- oder Videoaufnahme eine native Windows-11-Vorschaubenachrichtigung zum direkten Öffnen im Snipping Tool (OCR, Markierungen) oder im Video-Trim-Editor.
-- **Hardwarebeschleunigter MP4-Bildschirmrekorder:** Nimmt `30 FPS` H.264-Video + `48 kHz` Stereo-AAC-Audio über Media Foundation & WASAPI auf – mit Live-Schaltern für Systemton und Mikrofon, synchroner Pause/Fortsetzung, optionalem Mauszeiger und einer im Video unsichtbaren schwebenden Steuerleiste.
-- **Getrennte Foto- & Video-Ordner und Abläufe:** Speichert Bilder unter `Pictures\Screenshots` und Videos unter `Videos\Screen Recordings` (4 überschreibsichere Namensformate); **Video Trim** öffnet sich nach Aufnahmen standardmäßig automatisch, unabhängig von den Screenshot-Einstellungen.
-- **Modus-Tastenkürzel & Mehrfenster-Schalter:** 6 unabhängige Tastenkürzel (auch über Administrator-Fenstern wirksam) sowie ein eigener Schalter für die `Ctrl + Klick`-Mehrfensterauswahl direkt im Reiter Tastenkürzel.
-- **Rahmen-Stile & `#HEX`-Farbpipette:** Eigene Rahmenfarben für Foto (`#0078D4`) und Video (`#F43F5E`), durchgezogene oder gestrichelte Linie, einstellbares Leuchten (`40 %` Standard), 4 Werkzeugleisten-Stile und `#HEX`-Pipette mit Pixel-Lupe.
-- **Saubere Systemintegration:** Nur `~8 - 14 MB` RAM im System-Tray (respektiert das Ablegen im ausgeblendeten `^`-Menü), automatische Pfadanpassung des Windows-Autostarts beim Verschieben der portablen `.exe`, manueller SHA-256-Updater sowie sofortige Rückgabe der Standardtasten `PrintScreen` / `Win + Shift + S` an Windows beim Pausieren oder Beenden.
+- **Smart Select (für Foto & Video):** Erkennt Fenster automatisch unter dem Mauszeiger – ein Klick wählt das Fenster, das Mausrad grenzt auf Unterbereiche ein, Ziehen markiert frei einen Bereich ohne vorherigen Moduswechsel.
+- **`Ctrl + Klick` für mehrere Fenster:** `Ctrl` gedrückt halten, mehrere Fenster anklicken und `Enter` drücken – alles außerhalb der Fenster wird automatisch zu 100 % transparent.
+- **Saubere abgerundete Ecken:** Stellt die 4 dunklen Hintergrund-Ecken von Windows-11-Fenstern automatisch transparent (oder weiß) frei, wahlweise mit oder ohne Schatten.
+- **Integrierter MP4-Bildschirmrekorder:** Hardware-H.264/AAC-Aufnahme (Systemton + Mikrofon, synchrone Pause, Mauszeiger ein/aus); beim Stoppen wird unter `Videos\Screen Recordings` gespeichert, in die Zwischenablage kopiert und direkt **Video Trim** geöffnet.
+- **Sinnvolle Anpassung:** 6 eigene Tastenkürzel pro Modus (auch über Administrator-Fenstern), `#HEX`-Farbpipette, 4 Dateinamen-Formate, getrennte Rahmenfarben/Stricharten/Leuchten für Foto und Video sowie sofortige Rückgabe der Windows-Standardtasten beim Pausieren oder Beenden.
 
 ## Programmoberfläche
 

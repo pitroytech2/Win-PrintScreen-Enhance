@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Nâng cấp trình chụp màn hình và quay phim màn hình của Windows 11 lên nhanh hơn, thông minh hơn mà vẫn giữ trọn luồng thao tác đơn giản, hiệu quả cùng giao diện quen thuộc như mặc định.</b></p>
+  <p><b>Nâng cấp trình chụp và quay màn hình của Windows 11 nhanh hơn, thông minh hơn nhưng vẫn giữ nguyên giao diện và luồng hậu kỳ quen thuộc như mặc định.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -46,34 +46,19 @@
 
 ## Giới thiệu
 
-Qua nhiều năm làm việc cần chụp và quay màn hình hàng vạn lần, thử qua hầu hết các phần mềm trả phí lẫn miễn phí, mình viết **Win PrintScreen Enhance** bằng Rust với một định hướng rõ ràng: **nâng cấp trình chụp màn hình và quay phim màn hình của Windows 11 lên nhanh hơn, thông minh hơn mà vẫn giữ nguyên luồng thao tác đơn giản, hiệu quả và giao diện quen thuộc nhất như mặc định**.
+Công cụ mặc định của Windows 11 làm hậu kỳ rất tốt (**Snipping Tool** nhận diện chữ OCR chuẩn, **Video Trim** cắt video nhanh, đơn giản và các trình chỉnh sửa cơ bản rất dễ dùng), điểm yếu duy nhất là thiếu tính năng chọn đối tượng thông minh, chụp nhiều cửa sổ cũng như thiếu nhiều cài đặt để người dùng tùy chỉnh theo ý mình.
 
-Khi bấm `PrintScreen` hoặc `Win + Shift + S`, màn hình chụp mở lên tức thì (`< 5 ms`) với giao diện thuần gốc Windows 11 kèm **Chọn vùng thông minh (Smart Select)** cho cả chụp ảnh lẫn quay phim: muốn bắt gọn một cửa sổ thì **nhấp chuột trái 1 lần**, muốn chụp gộp nhiều cửa sổ thì **giữ `Ctrl` + nhấp chọn từng cửa sổ** (phần nền ngoài tự trong suốt), còn muốn quét vùng tùy ý thì **nhấn giữ chuột trái và kéo thả** mà không cần chọn chế độ trước.
+**Win PrintScreen Enhance** giải quyết tất cả các vấn đề đó, và giữ nguyên phần hậu kỳ vốn đang rất tốt của Windows.
 
-Sau khi chụp hoặc quay xong, mọi thứ kết nối liền mạch về đúng bộ công cụ hậu kỳ gốc rất tốt sẵn có của Windows 11: ảnh chụp chép ngay vào Clipboard, lưu vào `Pictures\Screenshots` và mở sang **Snipping Tool** để nhận diện chữ (OCR) hoặc ghi chú nhanh; video quay màn hình được nén phần cứng `.mp4`, chép thẳng vào Clipboard, lưu riêng vào `Videos\Screen Recordings` và tự mở ngay trình cắt **Video Trim** gốc của Windows.
+Phần mềm được viết bằng Rust cực kỳ nhẹ (`~1.4 MB`, chạy ngay không cần cài đặt, không kết nối mạng ngầm), hoạt động nhanh và ổn định, hoàn toàn có thể thay thế trình chụp ảnh và quay màn hình gốc của Windows 11.
 
-> [!TIP]
-> Phần mềm hoàn toàn miễn phí, mã nguồn mở (MIT), không quảng cáo và không chạy ngầm kết nối mạng. Toàn bộ chương trình nằm gọn trong 1 tệp `WinPrintScreenEnhance.exe` khoảng `1.4 MB`, tải về là chạy ngay không cần cài đặt.
+## Điểm nâng cấp chính
 
-## Chọn vùng thông minh (Chụp ảnh & Quay phim)
-
-**Smart Select** hoạt động xuyên suốt cho cả **Chụp ảnh** `[📷]` lẫn **Quay màn hình** `[🎥]` (có thể gạt chuyển qua lại tức thì trên thanh công cụ mà vẫn giữ nguyên vùng đã chọn):
-
-- Đưa chuột tới đâu, khung viền tự bắt đúng cửa sổ đang nằm trên cùng tại vị trí đó. Nhấp chuột trái một lần để chụp gọn cửa sổ đó ngay hoặc chọn làm khung quay video.
-- **Giữ `Ctrl` + Nhấp chuột trái** (ở chế độ Chụp thông minh hoặc Chụp cửa sổ) để **chọn cùng lúc nhiều cửa sổ** (`#1`, `#2`...); buông `Ctrl` để xem lại rồi nhấn `Enter` — toàn bộ phần nền thừa bên ngoài các cửa sổ tự động biến thành trong suốt 100%.
-- Lăn con lăn chuột để thu khung chọn vào phần nội dung bên trong hoặc từng vùng con của cửa sổ; lăn ngược lại để mở rộng ra cửa sổ cha.
-- Nhấn giữ và kéo chuột trái tại bất kỳ đâu nếu bạn muốn tự quét vùng chữ nhật thay vì chọn cả cửa sổ.
-- Khi chụp cửa sổ bo tròn 4 góc trên Windows 11, phần mềm tự xử lý sạch phần nền đen thừa ở 4 góc sang nền trong suốt (hoặc nền trắng) và cho phép chọn giữ hay bỏ bóng đổ của cửa sổ.
-
-## Các nâng cấp chính
-
-- **Mở tức thì `< 5 ms` & thông báo gốc Windows 11:** Bắn thông báo kèm ảnh xem trước ngay sau khi chụp hoặc quay để nhấp mở thẳng ảnh trong Snipping Tool (nhận diện chữ OCR, vẽ chú thích) hoặc mở video trong trình cắt Trim.
-- **Quay màn hình MP4 bằng phần cứng:** Ghi hình `30 FPS` H.264 kèm âm thanh `48 kHz` Stereo AAC (thu tiếng hệ thống Loa máy, thu Microphone, tạm dừng/tiếp tục không lệch tiếng, tùy chọn bật/tắt hiển thị con trỏ chuột khi quay, thanh điều khiển nổi tự tàng hình khỏi khung hình video).
-- **Tách riêng hậu kỳ & thư mục lưu Ảnh / Video chuẩn Windows:** Ảnh tự lưu vào `Pictures\Screenshots`, video tự lưu vào `Videos\Screen Recordings` kèm 4 kiểu đặt tên tệp chống trùng. Chế độ quay phim mặc định tự mở trình cắt **Trim** ngay sau khi dừng quay mà không bị ảnh hưởng bởi tùy chọn đóng/mở Snipping Tool bên chụp ảnh.
-- **Phím tắt riêng & tổ hợp chọn đa cửa sổ:** Cho phép gán phím tắt độc lập cho Chụp thông minh, Vùng chữ nhật, Cửa sổ, Toàn màn hình, Vùng tự do và Quay màn hình (bắt phím ổn định ngay cả trên cửa sổ chạy quyền Admin), kèm công tắc bật/tắt nhanh **`Ctrl + Click` chọn nhiều cửa sổ** ngay tại Tab Phím tắt.
-- **Tùy biến viền & thanh công cụ gọn gàng:** Tách riêng màu viền Chụp ảnh (`#0078D4`) và màu viền Quay phim (`#F43F5E`), dùng chung kiểu viền nét liền / nét đứt, hiệu ứng phát sáng viền (Glow, mặc định `40%`), tùy chọn giữ khung 8 tay nắm chỉnh lại biên chụp và 4 phong cách thanh hậu kỳ.
-- **Ống hút mã màu `#HEX`** tích hợp kính lúp điểm ảnh ngay trên thanh chụp.
-- **Nhẹ, sạch & trả lại nguyên trạng phím gốc Windows:** Nằm gọn ở khay hệ thống (`~8 - 14 MB` RAM, tôn trọng vị trí khi kéo vào ngăn ẩn `^`), tự cập nhật đường dẫn *Khởi động cùng Windows* khi di chuyển tệp `.exe` Portable sang thư mục khác, nút kiểm tra cập nhật thủ công xác thực SHA-256, đồng bộ Sáng / Tối & Tiếng Việt / Tiếng Anh theo Windows, và tự trả lại 100% phím `PrintScreen` / `Win + Shift + S` gốc ngay khi tạm dừng hoặc thoát phần mềm.
+- **Smart Select (cho cả Chụp ảnh & Quay phim):** Đưa chuột tới đâu tự bắt cửa sổ tới đó — nhấp 1 lần chọn cửa sổ, lăn chuột thu vào khung con, hoặc nhấn kéo để quét vùng tự do mà không cần đổi chế độ trước.
+- **`Ctrl + Click` chụp gộp nhiều cửa sổ:** Giữ `Ctrl` nhấp chọn nhiều cửa sổ rồi nhấn `Enter`, toàn bộ phần nền thừa bên ngoài tự động trong suốt 100%.
+- **Xử lý góc bo tròn cửa sổ:** Tự tách sạch 4 góc nền tối của cửa sổ Windows 11 sang trong suốt (hoặc trắng), tùy chọn giữ/bỏ bóng đổ.
+- **Quay màn hình MP4 tích hợp sẵn:** Nén phần cứng H.264/AAC (thu Loa máy + Mic, tạm dừng không lệch tiếng, bật/tắt trỏ chuột); dừng quay tự lưu vào `Videos\Screen Recordings`, chép Clipboard và mở thẳng **Video Trim**.
+- **Tiện ích bổ sung vừa đủ:** 6 phím tắt riêng từng chế độ (nhận cả trên cửa sổ Admin), ống hút màu `#HEX`, 4 kiểu đặt tên tệp tự lưu, tùy chỉnh màu viền/nét đứt/Glow riêng cho chụp và quay, tạm dừng hoặc thoát là trả lại ngay phím gốc cho Windows.
 
 ## Giao diện thực tế
 

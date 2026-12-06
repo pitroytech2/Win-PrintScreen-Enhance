@@ -46,33 +46,19 @@
 
 ## Introducción
 
-Después de años realizando decenas de miles de capturas y grabaciones de pantalla por trabajo y probando casi todas las herramientas gratuitas y de pago del mercado, creé **Win PrintScreen Enhance** en Rust con un objetivo claro: **hacer que la captura y grabación de pantalla integradas en Windows 11 sean más rápidas e inteligentes, manteniendo intacto el flujo sencillo, eficaz y la interfaz nativa de siempre**.
+Las herramientas integradas de Windows 11 gestionan muy bien la etapa posterior (**Snipping Tool** ofrece un OCR preciso y edición básica cómoda, mientras que **Video Trim** recorta vídeos de forma rápida y sencilla); su único punto débil es la falta de selección inteligente de objetos, captura multiventana y opciones de personalización a gusto del usuario.
 
-Al pulsar `PrintScreen` o `Win + Shift + S`, la pantalla se abre en menos de `5 ms` con **Selección Inteligente (Smart Select)** tanto para fotos como para vídeo: **un clic izquierdo** captura una ventana, **`Ctrl` + clic** selecciona varias ventanas a la vez dejando el exterior transparente, y **mantener pulsado y arrastrar** recorta cualquier área libre sin elegir un modo de antemano.
+**Win PrintScreen Enhance** resuelve todas esas carencias y mantiene intacta la excelente etapa de edición nativa de Windows.
 
-Al terminar, todo conecta directamente con las herramientas nativas de Windows 11: las capturas se copian al Portapapeles, se guardan en `Pictures\Screenshots` y se abren en **Snipping Tool** (OCR preciso y anotaciones); las grabaciones se codifican por hardware en `.mp4`, se copian al Portapapeles, se guardan en `Videos\Screen Recordings` y abren directamente el editor nativo de **recorte de vídeo (Video Trim)** de Windows 11.
-
-> [!TIP]
-> Totalmente gratuito, de código abierto (MIT), sin anuncios y sin actividad de red en segundo plano. Todo cabe en un único ejecutable portátil `WinPrintScreenEnhance.exe` de `~1.4 MB` que funciona sin instalación.
-
-## Selección Inteligente (Smart Select)
-
-**Smart Select** funciona tanto en **Captura `[📷]`** como en **Grabación de pantalla `[🎥]`**, permitiendo cambiar entre ambos al instante conservando el área elegida:
-
-- Al mover el cursor, el marco detecta automáticamente la ventana superior visible en esa posición. Haz clic izquierdo una vez para capturarla (o seleccionarla para grabar vídeo).
-- **Mantén `Ctrl` + clic izquierdo** (en Selección Inteligente o Captura de ventana) para **elegir varias ventanas a la vez** (`#1`, `#2`…); suelta `Ctrl` para revisar y pulsa `Enter` — se respeta la superposición real entre ventanas y todo el fondo exterior queda **100 % transparente**.
-- Gira la rueda del ratón para ajustar el marco al contenido interno o a subpaneles de la ventana; gira en sentido contrario para volver a la ventana principal.
-- Mantén pulsado el botón izquierdo y arrastra en cualquier lugar para seleccionar libremente una región rectangular.
-- Al capturar ventanas con esquinas redondeadas en Windows 11, las 4 esquinas oscuras se limpian automáticamente a fondo transparente (o blanco), con opción de mantener o quitar la sombra.
+Escrito en Rust, es ultraligero (`~1.4 MB` portátil, sin instalación ni actividad en red), rápido y estable, listo para sustituir por completo al capturador original de Windows 11.
 
 ## Mejoras principales
 
-- **Apertura en `< 5 ms` y notificaciones nativas:** Muestra una notificación nativa de Windows 11 con vista previa tras capturar o grabar para abrir la imagen en Snipping Tool (OCR, anotaciones) o el vídeo en el editor Trim con un clic.
-- **Grabador de pantalla MP4 por hardware:** Graba vídeo H.264 a `30 FPS` + audio AAC estéreo a `48 kHz` mediante Media Foundation y WASAPI, con controles en vivo para audio del sistema y micrófono, pausa/reanudación sin desfase, opción de mostrar u ocultar el cursor y barra flotante invisible en la grabación.
-- **Carpetas y flujo independientes para foto y vídeo:** Guarda capturas en `Pictures\Screenshots` y grabaciones en `Videos\Screen Recordings` (con 4 formatos de nombre sin sobrescritura); **Video Trim** se abre automáticamente al terminar de grabar sin afectar la configuración de capturas rápidas.
-- **Atajos por modo y opción multiventana:** 6 ranuras independientes de atajos (funcionan incluso sobre ventanas de Administrador) e interruptor para la captura multiventana con `Ctrl + clic` en la pestaña Atajos.
-- **Estilo de bordes y selector `#HEX`:** Colores de borde independientes para captura (`#0078D4`) y grabación (`#F43F5E`), línea continua o discontinua, brillo ajustable (`40 %` por defecto), 4 estilos de barra y selector de color `#HEX` con lupa de píxeles.
-- **Integración limpia en el sistema:** Solo `~8 - 14 MB` de RAM en la bandeja del sistema (respeta si el icono se oculta en el menú `^`), autorreparación de la ruta de inicio con Windows al mover el `.exe` portátil, actualizador manual con verificación SHA-256 y restauración inmediata de las teclas nativas de Windows al pausar o salir.
+- **Smart Select (para Captura y Grabación):** Detecta automáticamente las ventanas bajo el cursor — un clic selecciona la ventana, la rueda ajusta a paneles internos y arrastrar recorta un área libre sin cambiar de modo antes.
+- **Captura multiventana con `Ctrl + clic`:** Mantén `Ctrl`, selecciona varias ventanas y pulsa `Enter` — todo el fondo exterior queda 100 % transparente automáticamente.
+- **Bordes redondeados limpios:** Limpia las 4 esquinas oscuras de las ventanas de Windows 11 a fondo transparente (o blanco), con opción de mantener o quitar la sombra.
+- **Grabador MP4 integrado:** Codificación por hardware H.264/AAC (audio del sistema + micrófono, pausa sin desfase, mostrar/ocultar cursor); al detener guarda en `Videos\Screen Recordings`, copia al Portapapeles y abre **Video Trim** directamente.
+- **Personalización práctica:** 6 atajos independientes por modo (funcionan sobre ventanas de Administrador), selector de color `#HEX`, 4 formatos de nombre de archivo, colores de borde/línea discontinua/brillo separados para foto y vídeo, y restauración inmediata de los atajos de Windows al pausar o salir.
 
 ## Capturas de la interfaz
 
