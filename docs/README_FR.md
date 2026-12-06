@@ -44,37 +44,35 @@
 
 <br />
 
-## Pourquoi j'ai écrit ce logiciel
+## Présentation
 
-Après avoir pris des dizaines de milliers de captures d'écran pour mon travail pendant des années et testé presque tous les logiciels de capture gratuits et payants connus, je me suis lassé des lourdeurs de l'outil par défaut de Windows et j'ai développé **Win PrintScreen Enhance** en Rust en ne gardant que le meilleur.
+Après des années à prendre des dizaines de milliers de captures et d'enregistrements d'écran pour le travail et à tester presque tous les logiciels gratuits et payants existants, j'ai écrit **Win PrintScreen Enhance** en Rust avec un objectif simple : **rendre la capture d'écran et l'enregistrement vidéo intégrés de Windows 11 plus rapides et plus intelligents, tout en gardant le flux simple, efficace et l'interface native familière**.
 
-L'application est minuscule et offre un ressenti 100 % natif sous Windows 11, tout en ajoutant la fonction essentielle qui manque toujours à Windows : la **Sélection Intelligente (Smart Select)**. Appuyez sur capturer et le logiciel comprend immédiatement votre geste : **un clic gauche** capture la fenêtre pointée, tandis que **maintenir et glisser** sélectionne une zone libre, sans choisir de mode au préalable.
+Dès l'appui sur `PrintScreen` ou `Win + Shift + S`, l'écran s'ouvre en moins de `5 ms` avec la **Sélection Intelligente (Smart Select)** active pour les photos comme pour la vidéo : **un clic gauche** capture une fenêtre, **`Ctrl` + clic** sélectionne plusieurs fenêtres d'un coup sur fond transparent, et **maintenir puis glisser** trace librement une zone sans changer de mode au préalable.
 
-Pourquoi rester aussi proche de l'application native de Windows ? Parce que l'outil intégré de Windows 11 n'est maladroit qu'*au moment* de capturer ; **après la capture, il est déjà excellent**, avec un OCR très précis et une édition de base propre et efficace. **Win PrintScreen Enhance** conserve donc toute l'expérience après-capture native de Windows et améliore l'étape de capture grâce à la Sélection Intelligente et à des outils pratiques, fidèle à son nom.
+Une fois la capture ou l'enregistrement terminé, tout s'enchaîne directement avec les excellents outils natifs de Windows 11 : les captures sont copiées dans le Presse-papiers, enregistrées dans `Pictures\Screenshots` et s'ouvrent dans **Snipping Tool** (extraction de texte OCR précise et annotations) ; les vidéos sont encodées matériellement en `.mp4`, copiées dans le Presse-papiers, enregistrées dans `Videos\Screen Recordings` et s'ouvrent directement dans l'éditeur de **découpe vidéo (Video Trim)** intégré de Windows 11.
 
 > [!TIP]
-> Entièrement gratuit, open-source (MIT), sans publicité et 100 % hors ligne. Toute l'application tient dans un seul fichier portable `WinPrintScreenEnhance.exe` d'environ `1.2 Mo`, exécutable sans installation.
+> Entièrement gratuit, open-source (MIT), sans publicité et sans aucune activité réseau en arrière-plan. Toute l'application tient dans un seul exécutable portable `WinPrintScreenEnhance.exe` d'environ `1.4 Mo`, prêt à l'emploi sans installation.
 
 ## Sélection Intelligente (Smart Select)
 
-Le point fort du logiciel est la **Sélection Intelligente**. Dès que vous appuyez sur `PrintScreen` ou `Win + Shift + S`, vous agissez directement à l'écran sans choisir de mode au préalable :
+**Smart Select** fonctionne aussi bien en **Capture `[📷]`** qu'en **Enregistrement vidéo `[🎥]`**, et permet de basculer instantanément entre les deux tout en conservant la zone sélectionnée :
 
-- Déplacez le curseur : le cadre cible automatiquement la fenêtre visible au premier plan sous la souris. Un simple clic gauche capture aussitôt cette fenêtre.
-- Faites tourner la molette de la souris pour réduire la sélection au contenu interne ou aux sous-panneaux de la fenêtre ; tournez dans l'autre sens pour revenir à la fenêtre parente.
-- Maintenez le bouton gauche enfoncé et glissez n'importe où si vous préférez tracer librement une zone rectangulaire.
-- Lors de la capture d'une fenêtre aux coins arrondis sous Windows 11, les 4 coins sombres d'arrière-plan sont automatiquement nettoyés vers un fond transparent (ou blanc), avec possibilité de garder ou de retirer l'ombre portée.
+- Déplacez le curseur : le cadre cible automatiquement la fenêtre visible au premier plan sous la souris. Un clic gauche capture cette fenêtre (ou la définit comme zone d'enregistrement).
+- **Maintenez `Ctrl` + clic gauche** (en mode Sélection Intelligente ou Fenêtre) pour **sélectionner plusieurs fenêtres à la fois** (`#1`, `#2`…) ; relâchez `Ctrl` pour vérifier puis appuyez sur `Enter` — la superposition réelle des fenêtres est préservée et tout l'arrière-plan extérieur devient **100 % transparent**.
+- Faites tourner la molette de la souris pour restreindre le cadre au contenu interne ou aux sous-panneaux ; tournez dans l'autre sens pour revenir à la fenêtre parente.
+- Maintenez le bouton gauche enfoncé et glissez n'importe où pour sélectionner librement une zone rectangulaire.
+- Sur les fenêtres aux coins arrondis de Windows 11, les 4 coins sombres sont nettoyés vers un fond transparent (ou blanc), avec option de conserver ou non l'ombre portée.
 
-## Autres fonctionnalités
+## Améliorations principales
 
-- Ouverture de l'écran de capture en moins de `5 ms` et notification native immédiate permettant d'ouvrir l'image d'un clic dans Snipping Tool (OCR, annotations, recadrage).
-- Bascule directe vers l'enregistreur vidéo natif de Windows depuis la barre supérieure tout en conservant la zone déjà sélectionnée.
-- Raccourcis clavier dédiés pour chaque mode : Sélection Intelligente, Rectangle, Fenêtre, Plein écran, Forme libre et Enregistrement vidéo. Fonctionne même sur les fenêtres exécutées en tant qu'Administrateur.
-- Deux comportements après la sélection : copie directe dans le Presse-papiers, ou copie accompagnée d'un cadre à 8 poignées d'ajustement.
-- Quatre styles de barre d'outils après capture et option de mémorisation de leur position.
-- Pipette de couleur `#HEX` intégrée avec loupe au pixel près.
-- Enregistrement automatique en PNG avec 4 formats de nommage sans écrasement : date + numéro en cas de doublon (`2026-12-02.png`, `2026-12-02 (2).png`), date et heure complètes (`2026-12-02_14-30-05.png`), `Screenshot + Date et heure` ou numérotation séquentielle (`Screenshot (1).png`).
-- Synchronisation automatique avec le thème Clair / Sombre de Windows.
-- Exécution discrète dans la barre d'état système (`~8 - 14 Mo` de RAM) et restitution automatique de tous les raccourcis Windows à la fermeture.
+- **Ouverture en `< 5 ms` et notifications natives :** Affiche une notification Windows 11 avec aperçu juste après la capture ou l'enregistrement afin d'ouvrir d'un clic l'image dans Snipping Tool (OCR, annotations) ou la vidéo dans l'éditeur Trim.
+- **Enregistreur vidéo MP4 accéléré matériellement :** Enregistre en H.264 `30 FPS` + audio AAC stéréo `48 kHz` via Media Foundation et WASAPI, avec activation à chaud du son système et du microphone, pause/reprise sans décalage, affichage optionnel du curseur et barre flottante invisible sur la vidéo.
+- **Dossiers et réglages photo / vidéo séparés :** Enregistre les captures dans `Pictures\Screenshots` et les vidéos dans `Videos\Screen Recordings` (4 formats de nommage sans écrasement) ; **Video Trim** s'ouvre automatiquement après chaque enregistrement même si l'ouverture automatique de Snipping Tool est désactivée pour les captures rapides.
+- **Raccourcis par mode et option multifenêtre :** 6 raccourcis indépendants (actifs même au-dessus des fenêtres Administrateur) et interrupteur dédié pour la capture multifenêtre `Ctrl + clic` dans l'onglet Raccourcis.
+- **Personnalisation des bordures et pipette `#HEX` :** Couleurs de bordure distinctes pour la photo (`#0078D4`) et la vidéo (`#F43F5E`), trait plein ou pointillé, halo lumineux réglable (`40 %` par défaut), 4 styles de barre et pipette `#HEX` avec loupe au pixel près.
+- **Intégration système propre et légère :** `~8 - 14 Mo` de RAM dans la barre d'état système (respecte le masquage dans le menu `^`), mise à jour automatique du chemin de démarrage Windows si le `.exe` portable est déplacé, mise à jour manuelle vérifiée par SHA-256 et restitution immédiate des raccourcis natifs Windows lors d'une pause ou à la fermeture.
 
 ## Aperçu de l'interface
 

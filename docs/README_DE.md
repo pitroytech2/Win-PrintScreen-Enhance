@@ -44,37 +44,35 @@
 
 <br />
 
-## Hintergrund
+## Überblick
 
-Nachdem ich beruflich über Jahre hinweg zehntausende Screenshots gemacht und fast jedes bekannte kostenlose wie kostenpflichtige Screenshot-Programm ausprobiert habe, hatte ich genug von der umständlichen Standard-Aufnahme in Windows und habe **Win PrintScreen Enhance** in Rust geschrieben, reduziert auf das Beste aus der Praxis.
+Nach Jahren mit zehntausenden beruflichen Screenshots und Bildschirmaufnahmen sowie Tests fast aller bekannten Gratis- und Kaufprogramme habe ich **Win PrintScreen Enhance** in Rust entwickelt – mit einem klaren Ziel: **die integrierte Screenshot- und Bildschirmaufnahme von Windows 11 schneller und intelligenter zu machen und dabei den gewohnt einfachen, effizienten Standard-Ablauf samt vertrauter nativer Oberfläche vollständig beizubehalten**.
 
-Die Anwendung ist winzig, fühlt sich zu 100 % wie ein natives Windows-11-Werkzeug an und ergänzt genau die Funktion, die Windows bis heute fehlt: **Intelligente Auswahl (Smart Select)**. Nach dem Drücken der Aufnahmetaste erkennt das Programm sofort Ihre Absicht: **ein einzelner Linksklick** erfasst das Fenster unter dem Mauszeiger, **Gedrückthalten und Ziehen** wählt frei einen Bereich aus, ganz ohne vorherigen Moduswechsel.
+Beim Drücken von `PrintScreen` oder `Win + Shift + S` öffnet sich das Overlay in unter `5 ms` mit **Intelligenter Auswahl (Smart Select)** für Fotos und Videos gleichermaßen: **ein Linksklick** wählt ein Fenster, **`Ctrl` + Klick** erfasst mehrere Fenster gleichzeitig mit transparentem Außenbereich, und **Gedrückthalten und Ziehen** markiert einen freien Bereich ohne vorherigen Moduswechsel.
 
-Warum bleibt alles so nah am Windows-Original? Weil das eingebaute Werkzeug von Windows 11 nur *beim Aufnehmen* unpraktisch ist, **nach der Aufnahme aber bereits hervorragend arbeitet**, mit sehr genauer Texterkennung (OCR) und sauberer Grundbearbeitung. Deshalb behält **Win PrintScreen Enhance** die gesamte native Nachbearbeitung von Windows bei und verbessert gezielt den Aufnahmeschritt durch Intelligente Auswahl und nützliche Zusatzfunktionen, genau wie der Name sagt.
+Nach der Aufnahme geht es nahtlos mit den bewährten Windows-11-Bordmitteln weiter: Screenshots landen in der Zwischenablage sowie unter `Pictures\Screenshots` und öffnen sich bei Bedarf im **Snipping Tool** (präzise OCR-Texterkennung und Markierungen); Bildschirmaufnahmen werden per Hardware in `.mp4` codiert, in die Zwischenablage kopiert, separat unter `Videos\Screen Recordings` gespeichert und direkt im nativen **Videoschnitt (Video Trim)** von Windows 11 geöffnet.
 
 > [!TIP]
-> Komplett kostenlos, Open Source (MIT), werbefrei und zu 100 % offline. Das gesamte Programm besteht aus einer einzigen portablen `WinPrintScreenEnhance.exe` (`~1,2 MB`) und läuft sofort ohne Installation.
+> Komplett kostenlos, Open Source (MIT), werbefrei und ohne Hintergrund-Netzwerkzugriffe. Das gesamte Programm besteht aus einer einzigen portablen `WinPrintScreenEnhance.exe` (`~1,4 MB`) und läuft sofort ohne Installation.
 
 ## Intelligente Auswahl (Smart Select)
 
-Die größte Stärke ist der Modus **Intelligente Auswahl**. Nach dem Drücken von `PrintScreen` oder `Win + Shift + S` arbeiten Sie sofort auf dem Bildschirm, ohne vorher einen Modus auszuwählen:
+**Smart Select** funktioniert sowohl für **Screenshots `[📷]`** als auch für **Bildschirmaufnahmen `[🎥]`**; zwischen beiden Modi lässt sich verzögerungsfrei wechseln, ohne den gewählten Rahmen zu verlieren:
 
-- Bewegen Sie den Mauszeiger auf ein beliebiges Fenster: Der Rahmen erkennt automatisch das oberste sichtbare Fenster an dieser Stelle. Ein einzelner Linksklick nimmt genau dieses Fenster auf.
-- Drehen Sie das Mausrad, um den Rahmen auf den inneren Inhaltsbereich oder Unterbereiche des Fensters einzugrenzen; in die Gegenrichtung kehren Sie zum übergeordneten Fenster zurück.
-- Halten Sie die linke Maustaste gedrückt und ziehen Sie einfach, wenn Sie stattdessen einen freien rechteckigen Bereich ausschneiden möchten.
-- Bei abgerundeten Windows-11-Fenstern werden die 4 dunklen Hintergrund-Ecken automatisch transparent (oder weiß) freigestellt; der Fensterschatten lässt sich wahlweise beibehalten oder entfernen.
+- Bewegen Sie den Mauszeiger auf ein Fenster: Der Rahmen erkennt automatisch das oberste sichtbare Fenster an dieser Position. Ein Linksklick nimmt es sofort auf (oder legt es als Aufnahmebereich fest).
+- **`Ctrl` + Linksklick** (im Modus Intelligente Auswahl oder Fenster) ermöglicht die **gleichzeitige Auswahl mehrerer Fenster** (`#1`, `#2`…); lassen Sie `Ctrl` zur Kontrolle los und drücken Sie `Enter` – die reale Fenster-Überlappung bleibt erhalten, während alles außerhalb der gewählten Fenster **100 % transparent** freigestellt wird.
+- Mit dem Mausrad grenzen Sie den Rahmen auf innere Inhaltsbereiche oder Unterfenster ein; in Gegenrichtung geht es zurück zum Hauptfenster.
+- Halten Sie die linke Maustaste gedrückt und ziehen Sie an beliebiger Stelle, um einen freien rechteckigen Bereich auszuwählen.
+- Bei abgerundeten Windows-11-Fenstern werden die 4 dunklen Hintergrund-Ecken automatisch transparent (oder weiß) bereinigt; der Fensterschatten kann optional beibehalten werden.
 
-## Weitere Funktionen
+## Wichtigste Verbesserungen
 
-- Öffnet die Aufnahme-Ansicht in unter `5 ms` und zeigt direkt danach eine native Windows-Benachrichtigung, über die das Bild mit einem Klick im Snipping Tool (OCR, Markierungen, Zuschnitt) geöffnet wird.
-- Direkter Wechsel zur nativen Windows-Bildschirmaufnahme über die obere Leiste unter Beibehaltung des gewählten Bereichs.
-- Eigene Tastenkürzel für jeden Modus: Intelligente Auswahl, Rechteck, Fenster, Vollbild, Freihand und Bildschirmaufnahme. Funktioniert zuverlässig auch über Fenstern mit Administratorrechten.
-- Zwei Abläufe nach der Auswahl: direkt in die Zwischenablage kopieren oder kopieren und den Bereich über 8 Ziehpunkte nachjustieren.
-- Vier Werkzeugleisten-Stile nach der Aufnahme sowie optionale Positions-Speicherung.
-- Integrierte `#HEX`-Farbpipette mit Pixel-Lupe.
-- Automatisches Speichern als PNG mit 4 überschreibsicheren Dateinamen-Formaten: Datum mit laufender Nummer bei Duplikaten (`2026-12-02.png`, `2026-12-02 (2).png`), vollständiges Datum mit Uhrzeit (`2026-12-02_14-30-05.png`), `Screenshot + Datum & Uhrzeit` oder fortlaufende Nummerierung (`Screenshot (1).png`).
-- Automatische Anpassung an das helle und dunkle Windows-Design.
-- Ressourcenschonend im System-Tray (`~8 - 14 MB` RAM) und automatische Wiederherstellung aller Windows-Standardtasten beim Beenden.
+- **Start in `< 5 ms` & native Benachrichtigungen:** Zeigt direkt nach Foto- oder Videoaufnahme eine native Windows-11-Vorschaubenachrichtigung zum direkten Öffnen im Snipping Tool (OCR, Markierungen) oder im Video-Trim-Editor.
+- **Hardwarebeschleunigter MP4-Bildschirmrekorder:** Nimmt `30 FPS` H.264-Video + `48 kHz` Stereo-AAC-Audio über Media Foundation & WASAPI auf – mit Live-Schaltern für Systemton und Mikrofon, synchroner Pause/Fortsetzung, optionalem Mauszeiger und einer im Video unsichtbaren schwebenden Steuerleiste.
+- **Getrennte Foto- & Video-Ordner und Abläufe:** Speichert Bilder unter `Pictures\Screenshots` und Videos unter `Videos\Screen Recordings` (4 überschreibsichere Namensformate); **Video Trim** öffnet sich nach Aufnahmen standardmäßig automatisch, unabhängig von den Screenshot-Einstellungen.
+- **Modus-Tastenkürzel & Mehrfenster-Schalter:** 6 unabhängige Tastenkürzel (auch über Administrator-Fenstern wirksam) sowie ein eigener Schalter für die `Ctrl + Klick`-Mehrfensterauswahl direkt im Reiter Tastenkürzel.
+- **Rahmen-Stile & `#HEX`-Farbpipette:** Eigene Rahmenfarben für Foto (`#0078D4`) und Video (`#F43F5E`), durchgezogene oder gestrichelte Linie, einstellbares Leuchten (`40 %` Standard), 4 Werkzeugleisten-Stile und `#HEX`-Pipette mit Pixel-Lupe.
+- **Saubere Systemintegration:** Nur `~8 - 14 MB` RAM im System-Tray (respektiert das Ablegen im ausgeblendeten `^`-Menü), automatische Pfadanpassung des Windows-Autostarts beim Verschieben der portablen `.exe`, manueller SHA-256-Updater sowie sofortige Rückgabe der Standardtasten `PrintScreen` / `Win + Shift + S` an Windows beim Pausieren oder Beenden.
 
 ## Programmoberfläche
 

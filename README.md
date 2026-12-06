@@ -56,14 +56,14 @@
 
 After years of taking tens of thousands of screenshots and screen recordings for work and trying almost every free and paid capture tool out there, I built **Win PrintScreen Enhance** in Rust to upgrade Windows 11's built-in capture experience without losing its simplicity.
 
-The goal is straightforward: make Windows screenshot and screen recording **faster and smarter**, while keeping the **exact familiar interface and simple, efficient workflow** of stock Windows 11. Press `PrintScreen` or `Win + Shift + S` and the overlay opens in under `5 ms` with **Smart Select** enabled for both photos and video — **left-click once** to grab a window, or **press and drag** to select any custom area without picking a mode beforehand.
+The goal is straightforward: make Windows screenshot and screen recording **faster and smarter**, while keeping the **exact familiar interface and simple, efficient workflow** of stock Windows 11. Press `PrintScreen` or `Win + Shift + S` and the overlay opens in under `5 ms` with **Smart Select** enabled for both photos and video — **left-click once** to grab a window, **hold `Ctrl` + click** to capture multiple windows at once with a transparent background, or **press and drag** to select any custom area without picking a mode beforehand.
 
 Once you finish capturing or recording, everything flows straight into the native Windows tools you already know: screenshots copy to the Clipboard, save to `Pictures\Screenshots`, and open in **Snipping Tool** for accurate OCR text extraction and quick markup; screen recordings encode directly to `.mp4`, copy to the Clipboard, save to `Videos\Screen Recordings`, and open right in Windows 11's built-in **Video Trim** editor.
 
 > [!TIP]
 > Completely free, open-source (MIT), ad-free, and zero background network activity. The entire app is a single `~1.4 MB` portable `WinPrintScreenEnhance.exe` that runs immediately without installation.
 
-## Smart Select (Screenshots & Screen Recording)
+## Smart Select
 
 **Smart Select** works across both **Screenshot** and **Screen Recording** modes, and you can switch between `[📷]` and `[🎥]` instantaneously while keeping your selected region:
 
@@ -78,10 +78,10 @@ Once you finish capturing or recording, everything flows straight into the nativ
 - **Instant `< 5 ms` overlay & native notifications:** Shows a native Windows 11 hero notification right after capturing or recording so one click opens screenshots in Snipping Tool (OCR, markup, crop) or videos in the Video Trim editor.
 - **Hardware-accelerated MP4 screen recorder:** Records `30 FPS` H.264 video + `48 kHz` stereo AAC audio via Media Foundation & WASAPI, with live toggles for system audio and microphone, zero-drift pause/resume, optional mouse cursor capture, and a floating control bar excluded from the recording itself.
 - **Independent photo & video post-processing:** Separate settings and default Windows folders for screenshots (`Pictures\Screenshots`) and recordings (`Videos\Screen Recordings`). Video Trim can open automatically after every recording even when Snipping Tool auto-open is turned off for quick clipboard screenshots.
-- **Per-mode custom shortcuts:** Assign independent hotkeys for Smart Select, Rectangle, Window, Full Screen, Freeform, and Screen Recording — working reliably even when an Administrator window is focused.
+- **Per-mode & modifier shortcuts:** Assign independent hotkeys for Smart Select, Rectangle, Window, Full Screen, Freeform, and Screen Recording (working reliably even over Administrator windows), plus an easy toggle for **`Ctrl + Click` multi-window capture** right in the Shortcuts tab.
 - **Flexible selection & border styling:** Copy straight to the Clipboard on release, or keep an 8-handle frame open to fine-tune edges. Separate border colors for Screenshot (`#0078D4`) and Screen Recording (`#F43F5E`), solid or dashed lines, optional border glow (`0% - 100%`, default `40%`), and 4 post-capture toolbar styles.
 - **Built-in `#HEX` color picker** with a live pixel magnifier, plus 4 collision-safe filename formats (`Date + sequence`, `Full date & time`, `Screenshot/Recording + Date & time`, or sequential numbering).
-- **Clean system integration:** Manual 1-click SHA-256 verified updater on the Settings sidebar, automatic Light / Dark theme and English / Vietnamese language sync, lightweight system tray mode (`~8 - 14 MB` RAM) with a quick `Pause` toggle, and guaranteed restoration of default Windows `PrintScreen` / `Win + Shift + S` shortcuts whenever paused or closed.
+- **Clean system integration:** Manual 1-click SHA-256 verified updater on the Settings sidebar, portable `.exe` autostart path self-healing when moved to another folder, automatic Light / Dark theme and English / Vietnamese language sync, lightweight system tray mode (`~8 - 14 MB` RAM, respects hidden `^` overflow), and guaranteed restoration of default Windows `PrintScreen` / `Win + Shift + S` shortcuts whenever paused or closed.
 
 ## Screenshots
 
@@ -120,6 +120,7 @@ Once you finish capturing or recording, everything flows straight into the nativ
 | :--- | :--- | :--- |
 | **Overlay startup latency** | `300 - 900 ms` delay | Under `5 ms` from memory |
 | **Selecting capture / record area** | Forces manual rectangle drag or mode switch first | **Smart Select** for both photo & video: click for window, scroll for sub-panel, drag for custom region |
+| **Multi-window capture** | Not supported | **Hold `Ctrl` + Click** to select multiple windows; everything outside them becomes 100% transparent |
 | **Screen recording (`MP4`)** | Manual region draw only | Smart Select window/region snap + hardware H.264/AAC + system/mic audio + cursor toggle + direct **Video Trim** handoff |
 | **Window rounded corners & shadow** | Often captures dark background pixels at the 4 corners | Cleans all 4 corners to transparent or white; optional clean drop shadow |
 | **Adjust selection & border styling** | Fixed border, no post-release resize | Separate photo/video border colors, solid/dashed line, `40%` glow, optional 8-handle resize |

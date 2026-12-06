@@ -48,7 +48,7 @@
 
 Qua nhiều năm làm việc cần chụp và quay màn hình hàng vạn lần, thử qua hầu hết các phần mềm trả phí lẫn miễn phí, mình viết **Win PrintScreen Enhance** bằng Rust với một định hướng rõ ràng: **nâng cấp trình chụp màn hình và quay phim màn hình của Windows 11 lên nhanh hơn, thông minh hơn mà vẫn giữ nguyên luồng thao tác đơn giản, hiệu quả và giao diện quen thuộc nhất như mặc định**.
 
-Khi bấm `PrintScreen` hoặc `Win + Shift + S`, màn hình chụp mở lên tức thì (`< 5 ms`) với giao diện thuần gốc Windows 11 kèm **Chọn vùng thông minh (Smart Select)** cho cả chụp ảnh lẫn quay phim: muốn bắt gọn một cửa sổ thì **nhấp chuột trái 1 lần**, muốn quét vùng tùy ý thì **nhấn giữ chuột trái và kéo thả**, không cần chọn chế độ trước.
+Khi bấm `PrintScreen` hoặc `Win + Shift + S`, màn hình chụp mở lên tức thì (`< 5 ms`) với giao diện thuần gốc Windows 11 kèm **Chọn vùng thông minh (Smart Select)** cho cả chụp ảnh lẫn quay phim: muốn bắt gọn một cửa sổ thì **nhấp chuột trái 1 lần**, muốn chụp gộp nhiều cửa sổ thì **giữ `Ctrl` + nhấp chọn từng cửa sổ** (phần nền ngoài tự trong suốt), còn muốn quét vùng tùy ý thì **nhấn giữ chuột trái và kéo thả** mà không cần chọn chế độ trước.
 
 Sau khi chụp hoặc quay xong, mọi thứ kết nối liền mạch về đúng bộ công cụ hậu kỳ gốc rất tốt sẵn có của Windows 11: ảnh chụp chép ngay vào Clipboard, lưu vào `Pictures\Screenshots` và mở sang **Snipping Tool** để nhận diện chữ (OCR) hoặc ghi chú nhanh; video quay màn hình được nén phần cứng `.mp4`, chép thẳng vào Clipboard, lưu riêng vào `Videos\Screen Recordings` và tự mở ngay trình cắt **Video Trim** gốc của Windows.
 
@@ -70,10 +70,10 @@ Sau khi chụp hoặc quay xong, mọi thứ kết nối liền mạch về đú
 - **Mở tức thì `< 5 ms` & thông báo gốc Windows 11:** Bắn thông báo kèm ảnh xem trước ngay sau khi chụp hoặc quay để nhấp mở thẳng ảnh trong Snipping Tool (nhận diện chữ OCR, vẽ chú thích) hoặc mở video trong trình cắt Trim.
 - **Quay màn hình MP4 bằng phần cứng:** Ghi hình `30 FPS` H.264 kèm âm thanh `48 kHz` Stereo AAC (thu tiếng hệ thống Loa máy, thu Microphone, tạm dừng/tiếp tục không lệch tiếng, tùy chọn bật/tắt hiển thị con trỏ chuột khi quay, thanh điều khiển nổi tự tàng hình khỏi khung hình video).
 - **Tách riêng hậu kỳ & thư mục lưu Ảnh / Video chuẩn Windows:** Ảnh tự lưu vào `Pictures\Screenshots`, video tự lưu vào `Videos\Screen Recordings` kèm 4 kiểu đặt tên tệp chống trùng. Chế độ quay phim mặc định tự mở trình cắt **Trim** ngay sau khi dừng quay mà không bị ảnh hưởng bởi tùy chọn đóng/mở Snipping Tool bên chụp ảnh.
-- **Phím tắt riêng cho từng chế độ:** Cho phép gán phím tắt độc lập cho Chụp thông minh, Vùng chữ nhật, Cửa sổ, Toàn màn hình, Vùng tự do và Quay màn hình; bắt phím ổn định ngay cả trên cửa sổ chạy quyền Admin.
+- **Phím tắt riêng & tổ hợp chọn đa cửa sổ:** Cho phép gán phím tắt độc lập cho Chụp thông minh, Vùng chữ nhật, Cửa sổ, Toàn màn hình, Vùng tự do và Quay màn hình (bắt phím ổn định ngay cả trên cửa sổ chạy quyền Admin), kèm công tắc bật/tắt nhanh **`Ctrl + Click` chọn nhiều cửa sổ** ngay tại Tab Phím tắt.
 - **Tùy biến viền & thanh công cụ gọn gàng:** Tách riêng màu viền Chụp ảnh (`#0078D4`) và màu viền Quay phim (`#F43F5E`), dùng chung kiểu viền nét liền / nét đứt, hiệu ứng phát sáng viền (Glow, mặc định `40%`), tùy chọn giữ khung 8 tay nắm chỉnh lại biên chụp và 4 phong cách thanh hậu kỳ.
 - **Ống hút mã màu `#HEX`** tích hợp kính lúp điểm ảnh ngay trên thanh chụp.
-- **Nhẹ, sạch & trả lại nguyên trạng phím gốc Windows:** Nằm gọn ở khay hệ thống (`~8 - 14 MB` RAM), có mục **Tạm dừng** ngay trên menu khay hệ thống, nút kiểm tra cập nhật thủ công xác thực SHA-256, đồng bộ Sáng / Tối & Tiếng Việt / Tiếng Anh theo Windows, và tự trả lại 100% phím `PrintScreen` / `Win + Shift + S` gốc cho Windows ngay khi tạm dừng hoặc thoát phần mềm.
+- **Nhẹ, sạch & trả lại nguyên trạng phím gốc Windows:** Nằm gọn ở khay hệ thống (`~8 - 14 MB` RAM, tôn trọng vị trí khi kéo vào ngăn ẩn `^`), tự cập nhật đường dẫn *Khởi động cùng Windows* khi di chuyển tệp `.exe` Portable sang thư mục khác, nút kiểm tra cập nhật thủ công xác thực SHA-256, đồng bộ Sáng / Tối & Tiếng Việt / Tiếng Anh theo Windows, và tự trả lại 100% phím `PrintScreen` / `Win + Shift + S` gốc ngay khi tạm dừng hoặc thoát phần mềm.
 
 ## Giao diện thực tế
 
@@ -112,6 +112,7 @@ Sau khi chụp hoặc quay xong, mọi thứ kết nối liền mạch về đú
 | :--- | :--- | :--- |
 | **Tốc độ mở màn hình chụp / quay** | Trễ `300 - 900 ms` | Mở ngay `< 5 ms` từ bộ nhớ đệm |
 | **Chọn vùng chụp ảnh & quay phim** | Bắt chọn chế độ hoặc tự kẻ khung thủ công | **Smart Select** cho cả Ảnh & Video: nhấp chọn cửa sổ, lăn chọn vùng con, kéo quét vùng tự do |
+| **Chụp nhiều cửa sổ cùng lúc** | Không hỗ trợ | **Giữ `Ctrl` + Click** chọn nhiều cửa sổ, phần nền bên ngoài tự động trong suốt 100% |
 | **Quay màn hình (`MP4`)** | Chỉ kẻ vùng chữ nhật thủ công | Smart Select bắt cửa sổ/vùng + nén phần cứng H.264/AAC + Loa/Mic + bật/tắt trỏ chuột + mở thẳng **Video Trim** |
 | **Góc bo tròn & đổ bóng cửa sổ** | Dễ dính 4 góc nền tối phía sau cửa sổ | Tự tách sạch 4 góc sang trong suốt hoặc trắng; tùy chọn giữ / bỏ bóng đổ |
 | **Căn chỉnh biên & khung viền** | Viền cố định, không chỉnh lại sau khi nhả chuột | Màu viền riêng cho Ảnh/Video, nét liền/nét đứt, Glow `40%`, tùy chọn khung 8 điểm chỉnh biên |

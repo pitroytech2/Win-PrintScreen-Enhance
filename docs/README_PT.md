@@ -44,37 +44,35 @@
 
 <br />
 
-## Por que criei este programa
+## Apresentação
 
-Depois de anos tirando dezenas de milhares de capturas de tela no trabalho e testando praticamente todos os aplicativos famosos gratuitos e pagos, cansei das limitações do capturador padrão do Windows e criei o **Win PrintScreen Enhance** em Rust, filtrando apenas o que há de melhor para o uso real.
+Depois de anos fazendo dezenas de milhares de capturas e gravações de tela no trabalho e testando praticamente todos os programas gratuitos e pagos disponíveis, criei o **Win PrintScreen Enhance** em Rust com um foco direto: **deixar a captura de tela e a gravação de vídeo do Windows 11 mais rápidas e inteligentes, mantendo exatamente o fluxo simples, eficiente e a interface nativa familiar do sistema**.
 
-O aplicativo é minúsculo e totalmente nativo no Windows 11, trazendo o principal recurso que o Windows nunca entregou: a **Seleção Inteligente (Smart Select)**. Basta apertar capturar e o programa entende na hora o que você quer fazer: **um clique esquerdo** captura a janela sob o cursor, e **segurar e arrastar** seleciona uma área personalizada, sem precisar escolher o modo antes.
+Ao pressionar `PrintScreen` ou `Win + Shift + S`, a tela abre em menos de `5 ms` com **Seleção Inteligente (Smart Select)** tanto para fotos quanto para vídeo: **um clique esquerdo** captura uma janela, **segurar `Ctrl` + clique** seleciona várias janelas de uma só vez com fundo externo transparente, e **segurar e arrastar** recorta qualquer área personalizada sem precisar trocar de modo antes.
 
-Por que manter a aparência tão próxima do aplicativo original do Windows? Porque a ferramenta nativa do Windows 11 só atrapalha *na hora de capturar*; **depois da captura ela já é excelente**, com OCR super preciso e uma edição básica limpa e prática. Por isso o **Win PrintScreen Enhance** preserva todos os recursos pós-captura nativos do Windows e aprimora a etapa da captura com Seleção Inteligente e funções úteis, exatamente como diz o nome.
+Ao finalizar, tudo segue direto para as ótimas ferramentas nativas do Windows 11: as capturas vão para a Área de Transferência, salvam em `Pictures\Screenshots` e abrem no **Snipping Tool** (OCR preciso e anotações); as gravações são codificadas via hardware em `.mp4`, copiadas para a Área de Transferência, salvas em `Videos\Screen Recordings` e abertas direto no editor nativo de **corte de vídeo (Video Trim)** do Windows 11.
 
 > [!TIP]
-> Totalmente gratuito, de código aberto (MIT), sem anúncios e 100% offline. O aplicativo inteiro é um único arquivo portátil `WinPrintScreenEnhance.exe` de cerca de `1.2 MB` que roda sem instalação.
+> Totalmente gratuito, de código aberto (MIT), sem anúncios e sem conexões em segundo plano. O aplicativo inteiro cabe em um único executável portátil `WinPrintScreenEnhance.exe` de cerca de `1.4 MB` que roda sem instalação.
 
 ## Seleção Inteligente (Smart Select)
 
-O recurso mais forte é a **Seleção Inteligente**. Ao pressionar `PrintScreen` ou `Win + Shift + S`, você age direto na tela sem precisar escolher um modo antes:
+O **Smart Select** funciona tanto em **Captura `[📷]`** quanto em **Gravação de tela `[🎥]`**, permitindo alternar entre os dois instantaneamente mantendo a região escolhida:
 
-- Mova o cursor para qualquer lugar e a borda identifica automaticamente a janela visível no topo daquela posição. Clique uma vez com o botão esquerdo para capturar essa janela na hora.
-- Gire a roda do mouse para reduzir a seleção ao conteúdo interno ou a subpainéis da janela; gire ao contrário para voltar à janela principal.
-- Segure o botão esquerdo e arraste em qualquer ponto caso prefira selecionar livremente uma área retangular.
-- Ao capturar janelas com cantos arredondados no Windows 11, os 4 cantos escuros do fundo são limpos automaticamente para transparente (ou branco), com opção de manter ou remover a sombra da janela.
+- Mova o cursor para qualquer ponto e a borda identifica automaticamente a janela visível no topo. Um clique esquerdo captura essa janela na hora (ou a define como área de gravação).
+- **Segure `Ctrl` + clique esquerdo** (nos modos Seleção Inteligente ou Janela) para **selecionar várias janelas ao mesmo tempo** (`#1`, `#2`…); solte `Ctrl` para conferir e aperte `Enter` — a sobreposição real entre as janelas é mantida e tudo fora delas fica **100% transparente**.
+- Gire a roda do mouse para restringir o quadro ao conteúdo interno ou a subpainéis da janela; gire ao contrário para retornar à janela principal.
+- Segure o botão esquerdo e arraste em qualquer lugar para traçar livremente uma área retangular.
+- Em janelas de cantos arredondados do Windows 11, os 4 cantos escuros do fundo são limpos automaticamente para transparente (ou branco), com opção de manter ou remover a sombra.
 
-## Outros recursos
+## Principais melhorias
 
-- Abre a tela de captura em menos de `5 ms` e exibe uma notificação nativa do Windows logo após capturar para abrir a imagem direto no Snipping Tool (OCR, marcações e corte).
-- Alternância direta na barra superior para o gravador de vídeo nativo do Windows mantendo a área selecionada.
-- Atalhos exclusivos para cada modo: Seleção Inteligente, Retângulo, Janela, Tela inteira, Forma livre e Gravação de tela. Funciona inclusive sobre janelas abertas como Administrador.
-- Dois modos após selecionar a área: copiar direto para a Área de Transferência, ou copiar e exibir 8 alças para ajuste fino.
-- Quatro estilos de barra pós-captura com opção para lembrar a posição da barra.
-- Conta-gotas de cores `#HEX` integrado com lupa de pixels.
-- Salvamento automático em PNG com 4 formatos de nome sem sobrescrita: data + número em duplicados (`2026-12-02.png`, `2026-12-02 (2).png`), data e hora completas (`2026-12-02_14-30-05.png`), `Screenshot + Data e hora` ou numeração sequencial (`Screenshot (1).png`).
-- Sincronização automática com o tema Claro / Escuro do Windows.
-- Execução leve na bandeja do sistema (`~8 - 14 MB` de RAM) e devolução automática de todas as teclas padrão ao Windows ao fechar o programa.
+- **Abertura em `< 5 ms` e notificações nativas:** Exibe uma notificação nativa do Windows 11 com prévia logo após capturar ou gravar para abrir a imagem no Snipping Tool (OCR, anotações) ou o vídeo no editor Trim com um clique.
+- **Gravador de tela MP4 acelerado por hardware:** Grava vídeo H.264 a `30 FPS` + áudio AAC estéreo a `48 kHz` via Media Foundation e WASAPI, com botões ao vivo para áudio do sistema e microfone, pausa/retomada sem atraso de som, opção de exibir ou ocultar o cursor e barra flutuante invisível na gravação.
+- **Pastas e ajustes independentes para foto e vídeo:** Salva capturas em `Pictures\Screenshots` e gravações em `Videos\Screen Recordings` (4 formatos de nome sem sobrescrita); o **Video Trim** abre automaticamente após gravar sem interferir nas capturas rápidas da Área de Transferência.
+- **Atalhos por modo e captura multijanela:** 6 atalhos independentes (funcionam inclusive sobre janelas de Administrador) e chave dedicada para a seleção multijanela `Ctrl + clique` na aba Atalhos.
+- **Estilo de bordas e conta-gotas `#HEX`:** Cores de borda separadas para foto (`#0078D4`) e vídeo (`#F43F5E`), linha sólida ou tracejada, brilho ajustável (`40%` por padrão), 4 estilos de barra e conta-gotas `#HEX` com lupa de pixels.
+- **Integração leve e limpa:** Usa apenas `~8 - 14 MB` de RAM na bandeja do sistema (respeita quando o ícone é guardado no menu oculto `^`), corrige automaticamente o caminho de inicialização com o Windows ao mover o `.exe` portátil, inclui atualizador manual verificado por SHA-256 e devolve imediatamente os atalhos originais do Windows ao pausar ou sair.
 
 ## Capturas da interface
 
