@@ -50,10 +50,26 @@ jobs:
             dist/WinPrintScreenEnhance.exe
             dist/SHA256SUMS.txt
 
+      - name: Extract release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $raw = Get-Content -Raw -Encoding UTF8 "CHANGELOG.md"
+          $pattern = "(?ms)^## \[$([regex]::Escape($tag))\][^\r\n]*\r?\n(.*?)(?=^---\s*\r?\n|^## \[|\z)"
+          $m = [regex]::Match($raw, $pattern)
+          if ($m.Success -and $m.Groups[1].Value.Trim().Length -gt 0) {
+            "## Win PrintScreen Enhance $tag`n`n" + $m.Groups[1].Value.Trim() + "`n" | Set-Content -Encoding UTF8 "dist/RELEASE_NOTES.md"
+          } else {
+            "## Win PrintScreen Enhance $tag`n" | Set-Content -Encoding UTF8 "dist/RELEASE_NOTES.md"
+          }
+
       - name: Publish GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: Win PrintScreen Enhance ${{ github.ref_name }}
+          body_path: dist/RELEASE_NOTES.md
           generate_release_notes: true
           files: |
             dist/WinPrintScreenEnhance.exe

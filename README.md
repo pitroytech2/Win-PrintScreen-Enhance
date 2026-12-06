@@ -163,7 +163,7 @@ The standalone binary is produced at `target\release\WinPrintScreenEnhance.exe`.
 - Registry config: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
 - Rolling toast thumbnail cache: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\Cache`
 - Windows startup entry (created only when enabled): `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance`
-- Source architecture map: [`docs/FEATURE_MAP.md`](docs/FEATURE_MAP.md) · [`docs/UI_FLOW_STATE_GRAPH.md`](docs/UI_FLOW_STATE_GRAPH.md)
+- Source architecture & changelog: [`CHANGELOG.md`](CHANGELOG.md) · [`docs/FEATURE_MAP.md`](docs/FEATURE_MAP.md) · [`docs/UI_FLOW_STATE_GRAPH.md`](docs/UI_FLOW_STATE_GRAPH.md)
 
 </details>
 
