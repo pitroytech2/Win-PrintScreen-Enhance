@@ -66,12 +66,6 @@ pub enum AppThemeMode {
 }
 
 impl AppThemeMode {
-    pub const ALL: [AppThemeMode; 3] = [
-        AppThemeMode::System,
-        AppThemeMode::Light,
-        AppThemeMode::Dark,
-    ];
-
     pub fn label(self, lang: UiLang) -> &'static str {
         let t = Tr(lang);
         match self {
@@ -86,6 +80,14 @@ impl AppThemeMode {
             AppThemeMode::System => "\u{E790}", // Color / System Theme
             AppThemeMode::Light => "\u{E706}",  // Brightness / Sun
             AppThemeMode::Dark => "\u{E708}",   // QuietHours / Moon
+        }
+    }
+
+    pub fn next_cycle(self) -> Self {
+        match self {
+            AppThemeMode::System => AppThemeMode::Light,
+            AppThemeMode::Light => AppThemeMode::Dark,
+            AppThemeMode::Dark => AppThemeMode::System,
         }
     }
 
@@ -106,25 +108,23 @@ impl AppThemeMode {
     }
 }
 
-/// 6 Nhóm chức năng chuẩn STE100 theo đúng thứ tự:
-/// `Phím tắt` -> `Khi chụp` -> `Sau khi chụp` -> `Giao diện` -> `Chung` -> `Giới thiệu`.
+/// 5 Nhóm chức năng chuẩn STE100 theo đúng thứ tự:
+/// `Phím tắt` -> `Khi chụp / quay` -> `Sau khi chụp / quay` -> `Chung` -> `Giới thiệu`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HubTab {
     #[default]
     Hotkeys,
     WhenCapturing,
     AfterCapture,
-    Appearance,
     General,
     About,
 }
 
 impl HubTab {
-    pub const ALL: [HubTab; 6] = [
+    pub const ALL: [HubTab; 5] = [
         HubTab::Hotkeys,
         HubTab::WhenCapturing,
         HubTab::AfterCapture,
-        HubTab::Appearance,
         HubTab::General,
         HubTab::About,
     ];
@@ -135,7 +135,6 @@ impl HubTab {
             HubTab::Hotkeys => t.tab_hotkeys(),
             HubTab::WhenCapturing => t.tab_when_capturing(),
             HubTab::AfterCapture => t.tab_after_capture(),
-            HubTab::Appearance => t.tab_appearance(),
             HubTab::General => t.tab_general(),
             HubTab::About => t.tab_about(),
         }
@@ -146,7 +145,6 @@ impl HubTab {
             HubTab::Hotkeys => "\u{E765}",       // Keyboard
             HubTab::WhenCapturing => "\u{E722}", // Camera / Capture
             HubTab::AfterCapture => "\u{EA8F}",  // Ringer / Notification
-            HubTab::Appearance => "\u{E790}",    // Color / Appearance
             HubTab::General => "\u{E713}",       // Settings
             HubTab::About => "\u{E946}",         // Info / About
         }
@@ -563,6 +561,8 @@ pub struct AppConfig {
 
     // 2. Khi chụp / quay
     pub default_snip_mode: SnipMode,
+    /// `true` = Chụp kèm con trỏ chuột khi chụp ảnh tĩnh (mặc định `false`).
+    pub capture_show_cursor: bool,
     /// `false` = Chỉ chép vào Clipboard; `true` = Chép vào Clipboard và hiện thanh chỉnh sửa.
     pub freeze_and_adjust: bool,
     pub auto_copy_clipboard: bool,
@@ -629,6 +629,7 @@ impl AppConfig {
             hk_video: HotkeyBinding::none(),
 
             default_snip_mode: SnipMode::Smart,
+            capture_show_cursor: false,
             freeze_and_adjust: false,
             auto_copy_clipboard: true,
             window_corner_bg: WindowCornerBg::Transparent,
@@ -845,7 +846,7 @@ pub fn load_config() -> AppConfig {
             reg_cfg.video_save_directory =
                 default_video_recordings_dir().to_string_lossy().into_owned();
         }
-        if schema_ver < 17 || !config_file_path().exists() {
+        if schema_ver < 18 || !config_file_path().exists() {
             let _ = save_config(&reg_cfg);
         }
         return reg_cfg;
@@ -922,7 +923,7 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         .ok()
         .map_err(|e| format!("Registry open error: {}", e))?;
 
-        write_reg_dword(hk, "SchemaVersion", 17);
+        write_reg_dword(hk, "SchemaVersion", 18);
         write_reg_dword(hk, "InterceptPrintScreen", u32::from(cfg.intercept_print_screen));
         write_reg_dword(hk, "InterceptWinShiftS", u32::from(cfg.intercept_win_shift_s));
         write_reg_dword(
@@ -939,6 +940,7 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         write_reg_sz_val(hk, "HotkeyVideo", &cfg.hk_video.encode_reg());
 
         write_reg_sz_val(hk, "DefaultSnipMode", cfg.default_snip_mode.as_reg_str());
+        write_reg_dword(hk, "CaptureShowCursor", u32::from(cfg.capture_show_cursor));
         write_reg_dword(hk, "FreezeAndAdjust", u32::from(cfg.freeze_and_adjust));
         write_reg_dword(hk, "AutoCopyClipboard", 1);
         write_reg_sz_val(hk, "WindowCornerBg", cfg.window_corner_bg.as_reg_str());
@@ -1068,6 +1070,13 @@ fn load_config_from_registry() -> Option<(AppConfig, u32)> {
             default_snip_mode: read_reg_sz_val(&subkey, "DefaultSnipMode")
                 .map(|s| SnipMode::from_reg_str(&s))
                 .unwrap_or(def.default_snip_mode),
+            capture_show_cursor: if schema_ver >= 18 {
+                read_reg_dword(&subkey, "CaptureShowCursor")
+                    .map(|v| v != 0)
+                    .unwrap_or(def.capture_show_cursor)
+            } else {
+                def.capture_show_cursor
+            },
             freeze_and_adjust: if schema_ver >= 8 {
                 read_reg_dword(&subkey, "FreezeAndAdjust")
                     .map(|v| v != 0)

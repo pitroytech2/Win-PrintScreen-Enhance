@@ -2065,7 +2065,7 @@ unsafe fn write_mf_sample_bytes(
         .map_err(|e| e.to_string())
 }
 
-unsafe fn draw_live_cursor_onto_dc(hdc_mem: HDC, cap_left: i32, cap_top: i32) {
+pub unsafe fn draw_live_cursor_onto_dc(hdc_mem: HDC, cap_left: i32, cap_top: i32) {
     let mut ci = CURSORINFO {
         cbSize: size_of::<CURSORINFO>() as u32,
         ..Default::default()

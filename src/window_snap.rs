@@ -27,19 +27,6 @@ pub enum SnapLayerKind {
     MonitorFull,
 }
 
-#[allow(dead_code)]
-impl SnapLayerKind {
-    pub fn label_vi(&self) -> &'static str {
-        match self {
-            SnapLayerKind::ChildRegion => "Khung con",
-            SnapLayerKind::ClientArea => "Lòng cửa sổ",
-            SnapLayerKind::WindowFrame => "Cửa sổ",
-            SnapLayerKind::MonitorFull => "Màn hình",
-        }
-    }
-}
-
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct SnapCandidate {
     pub hwnd: isize,

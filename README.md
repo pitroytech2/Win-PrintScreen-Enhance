@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.10.1-107C10?style=flat-square&logo=github" alt="Release v0.10.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.11.0-107C10?style=flat-square&logo=github" alt="Release v0.11.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.5%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.5 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -65,8 +65,9 @@ Written in Rust, it is tiny (`~1.4 MB` portable `.exe`, no installation, zero ba
 - **Smart Select (for both Screenshots & Screen Recording):** Hover anywhere to snap windows automatically — left-click once to select a window, scroll the wheel to step into inner panels, or drag to select a custom area without switching modes first.
 - **`Ctrl + Click` Multi-Window Capture:** Hold `Ctrl` and click multiple windows, then press `Enter` — everything outside the selected windows becomes 100% transparent.
 - **Clean Rounded-Corner Matting:** Strips the 4 dark background corners on Windows 11 rounded windows into a transparent (or white) background, with optional clean drop shadow.
+- **Quick Post-Capture Annotations:** Draw rectangle, ellipse, or freehand highlights right after selecting an area, add pointer-anchored **Thinking Box** callout notes, and undo/redo edits with `Ctrl + Z` / `Ctrl + Shift + Z`.
 - **Built-in MP4 Screen Recorder:** Hardware H.264/AAC encoding (system audio + microphone, zero-drift pause/resume, optional mouse cursor); stopping a recording auto-saves to `Videos\Screen Recordings`, copies to the Clipboard, and opens **Video Trim** directly.
-- **Practical Customization:** 6 independent per-mode shortcuts (working over Admin windows), `#HEX` color picker, 4 auto-save naming formats, separate border colors/dashed lines/glow for photo and video, and instant restoration of default Windows shortcuts whenever paused or closed.
+- **Practical Customization:** Optional mouse cursor capture in screenshots, 6 independent per-mode shortcuts (working over Admin windows), `#HEX` color picker, 4 auto-save naming formats, separate border colors/dashed lines/glow for photo and video, and instant restoration of default Windows shortcuts whenever paused or closed.
 
 ## Screenshots
 

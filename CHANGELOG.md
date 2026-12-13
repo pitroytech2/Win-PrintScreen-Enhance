@@ -2,6 +2,45 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v0.11.0] - 2026-12-13
+
+### Added
+- **Quick Annotations after Capture:** When the post-capture toolbar is enabled, you can highlight areas immediately without extra clicks:
+  - **Highlight (`Box / Ellipse / Freehand`):** Draw a rounded rectangle or circle right away, or click the Highlight button once more (`R`) to switch to smooth freehand drawing.
+  - **Thinking Box (`Note`):** Press at the target point and drag up or down to create a callout cloud with its pointer fixed on that spot. Supports full Unicode / Vietnamese input, `Ctrl + A` select-all, corner/edge resizing, `[×]` quick delete, `Delete` / `Backspace` on the border, and a right-click delete/edit menu.
+  - **Undo & Redo:** Press `Ctrl + Z` and `Ctrl + Shift + Z` (or use the toolbar buttons) to step backward and forward through edits.
+- **Capture Mouse Cursor in Screenshots:** Added an option in **Capture / Record** to include the mouse cursor in screenshots.
+
+### Changed
+- **Fixed Selection Area after Capture:** Moving the mouse inside a captured area no longer shifts the selection frame by accident. Use the corner or edge handles when you want to resize it.
+- **Cleaner 5-Tab Settings & Quick Theme Switch:** Moved selection border settings into **Capture / Record** and toolbar theme settings into **After capture / rec**, added smooth mouse-wheel scrolling, and placed a compact **Light / Dark / System** switch button next to **Check for updates**.
+
+### Fixed
+- **Native `PrintScreen` Always Works after Exit:** Closing or force-ending the app in Task Manager now returns the `PrintScreen` key to Windows 11 immediately, with a single lightweight background process.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v0.11.0</b></summary>
+
+<br />
+
+### Thêm mới
+- **Ghi chú nhanh ngay sau khi chụp** (khi bật chế độ *Hiện thanh chỉnh sửa*):
+  - **Khoanh vùng (`Khung vuông / Khung tròn / Khoanh tự do`):** Chụp xong có thể kéo khoanh ngay lập tức; bấm nút **Khoanh** thêm 1 lần nữa (phím `R`) để chuyển sang vẽ tay tự do mượt.
+  - **Ghi chú đám mây (`Thinking Box`):** Nhấn chuột ngay tại điểm cần chỉ (đầu nhọn) rồi kéo lên hoặc kéo xuống để tạo hộp chữ; hỗ trợ gõ tiếng Việt có dấu, `Ctrl + A` chọn toàn bộ chữ, kéo góc/cạnh đổi kích thước, bấm nút `[×]`, bấm viền nhấn `Delete` / `Backspace` hoặc chuột phải để sửa/xóa nhanh.
+  - **Tiến / Lùi thao tác:** Nhấn `Ctrl + Z` và `Ctrl + Shift + Z` (hoặc nút trên thanh công cụ) để hoàn tác và làm lại khi khoanh nhầm.
+- **Chụp kèm con trỏ chuột:** Thêm tùy chọn giữ con trỏ chuột trong ảnh chụp tại mục **Khi chụp / quay**.
+
+### Thay đổi
+- **Cố định vùng chọn sau khi chụp:** Rê kéo bên trong vùng đã chụp không còn làm lệch khung chọn; khi cần đổi kích thước chỉ việc kéo ở 4 góc hoặc cạnh biên.
+- **Gộp gọn cài đặt thành 5 mục & Nút đổi Sáng/Tối nhanh:** Đưa tùy chỉnh khung viền về đúng mục **Khi chụp / quay** và **Sau khi chụp / quay** (hỗ trợ cuộn chuột mượt), đồng thời đặt nút đổi giao diện **Sáng / Tối / Theo Windows** ngay cạnh nút **Kiểm tra cập nhật**.
+
+### Sửa lỗi
+- **Trả lại phím `PrintScreen` gốc tức thì trong mọi tình huống:** Dù thoát phần mềm bình thường hay tắt cưỡng bức bằng *End Task* trong Task Manager, phím `PrintScreen` gốc của Windows 11 luôn hoạt động lại ngay lập tức (ứng dụng nay chỉ chạy gọn 1 tiến trình duy nhất).
+
+</details>
+
+---
+
 ## [v0.10.1] - 2026-12-06
 
 ### System Tray Overflow Fix

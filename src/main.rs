@@ -1,5 +1,6 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod annotations;
 mod capture_overlay;
 mod config;
 mod fluent_gfx;
@@ -29,10 +30,9 @@ use windows::Win32::System::Diagnostics::Debug::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    CreateMutexW, CreateProcessW, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-    WaitForSingleObject, CREATE_NO_WINDOW, DETACHED_PROCESS, INFINITE, PROCESS_INFORMATION,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    STARTF_FORCEOFFFEEDBACK, STARTUPINFOW,
+    CreateMutexW, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
+    WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE,
 };
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -48,7 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::capture_overlay::register_overlay_class;
 use crate::config::load_config;
 use crate::hotkey_hook::{
-    restore_win11_printscreen_registry_and_notify, WM_APP_SHOW_HUB, WM_APP_TRIGGER_CAPTURE,
+    heal_win11_printscreen_registry_if_stuck, WM_APP_SHOW_HUB, WM_APP_TRIGGER_CAPTURE,
 };
 use crate::hub_window::{HubAppController, HUB_WINDOW_CLASS, WM_APP_QUIT_NOW};
 use crate::win_integration::{
@@ -111,7 +111,7 @@ unsafe fn current_desktop_mutex_wide() -> Vec<u16> {
 }
 
 unsafe extern "system" fn seh_crash_restore_filter(_info: *const c_void) -> i32 {
-    restore_win11_printscreen_registry_and_notify();
+    heal_win11_printscreen_registry_if_stuck();
     0 // EXCEPTION_CONTINUE_SEARCH
 }
 
@@ -128,7 +128,7 @@ fn main() {
     }
 
     std::panic::set_hook(Box::new(|info| {
-        restore_win11_printscreen_registry_and_notify();
+        heal_win11_printscreen_registry_if_stuck();
         let log_dir = crate::config::app_data_root();
         let _ = std::fs::create_dir_all(&log_dir);
         let msg = format!("PANIC: {}\n", info);
@@ -138,14 +138,9 @@ fn main() {
     unsafe {
         let args: Vec<String> = std::env::args().collect();
 
-        // 0. Nhánh bảo vệ ngoài tiến trình (`--restore-guard <main_pid>`, 0% CPU, có `STARTF_FORCEOFFFEEDBACK`):
-        // Tuyệt đối không làm quay con trỏ chuột và tự trả lại phím tắt cho Windows ngay cả khi bị End Task!
-        if let Some(pos) = args.iter().position(|a| a == "--restore-guard") {
-            if let Some(pid_str) = args.get(pos + 1) {
-                if let Ok(target_pid) = pid_str.parse::<u32>() {
-                    run_out_of_process_restore_guard(target_pid);
-                }
-            }
+        // Tương thích ngược: nếu còn tham số `--restore-guard` gọi từ bản cũ thì tự chữa khóa Registry rồi thoát êm
+        if args.iter().any(|a| a == "--restore-guard") {
+            heal_win11_printscreen_registry_if_stuck();
             return;
         }
 
@@ -253,7 +248,11 @@ fn main() {
         }
 
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        spawn_out_of_process_restore_guard_no_feedback();
+
+        // Tự chữa lành `PrintScreenKeyForSnippingEnabled = 1` nếu từng bị kẹt ở `0` từ phiên cũ:
+        // Kiến trúc mới bắt `VK_SNAPSHOT` thuần qua `WH_KEYBOARD_LL` (Zero-Eviction), không bao giờ ghi `0`
+        // và không trục xuất `explorer.exe` nên chỉ chạy duy nhất 1 tiến trình sạch, tắt kiểu gì phím gốc cũng sống ngay!
+        heal_win11_printscreen_registry_if_stuck();
 
         // Đối chiếu & tự chữa lành khóa `HKCU\...\Run\WinPrintScreenEnhance` ngay trước khi nạp cửa sổ Cài đặt:
         // - Nếu từng bật ở đường dẫn A rồi dời sang B -> tự động cập nhật `Run` sang B!
@@ -357,43 +356,6 @@ unsafe fn dismiss_explorer_appstarting_cursor() {
     }
 }
 
-/// Khởi chạy tiến trình canh gác `--restore-guard` bằng `CreateProcessW` kèm cờ `STARTF_FORCEOFFFEEDBACK` (`0x80`):
-/// Ngăn Windows bật con trỏ xoay vòng (`IDC_APPSTARTING`) cho tiến trình con không cửa sổ!
-unsafe fn spawn_out_of_process_restore_guard_no_feedback() {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let my_pid = std::process::id();
-    let mut cmd_wide: Vec<u16> = format!("\"{}\" --restore-guard {}\0", exe.to_string_lossy(), my_pid)
-        .encode_utf16()
-        .collect();
-
-    let si = STARTUPINFOW {
-        cb: size_of::<STARTUPINFOW>() as u32,
-        dwFlags: STARTF_FORCEOFFFEEDBACK,
-        ..Default::default()
-    };
-    let mut pi = PROCESS_INFORMATION::default();
-
-    if CreateProcessW(
-        PCWSTR::null(),
-        PWSTR(cmd_wide.as_mut_ptr()),
-        None,
-        None,
-        false,
-        CREATE_NO_WINDOW | DETACHED_PROCESS,
-        None,
-        PCWSTR::null(),
-        &si,
-        &mut pi,
-    )
-    .is_ok()
-    {
-        let _ = CloseHandle(pi.hThread);
-        let _ = CloseHandle(pi.hProcess);
-    }
-}
-
 /// Kiểm tra xem tiến trình `existing_pid` đang chạy ngầm có nằm ở đường dẫn `.exe` khác với tệp hiện tại không.
 unsafe fn is_running_from_different_exe_path(existing_pid: u32) -> bool {
     if existing_pid == 0 || existing_pid == std::process::id() {
@@ -425,28 +387,4 @@ unsafe fn is_running_from_different_exe_path(existing_pid: u32) -> bool {
     let other_k = norm(&other_raw);
     let cur_k = norm(&cur_s);
     !other_k.is_empty() && !cur_k.is_empty() && other_k != cur_k
-}
-
-unsafe fn run_out_of_process_restore_guard(main_pid: u32) {
-    // Khởi tạo hàng đợi thông điệp trước khi ngủ trong Kernel
-    let mut msg = MSG::default();
-    let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
-
-    if let Ok(h_proc) = OpenProcess(PROCESS_SYNCHRONIZE, false, main_pid) {
-        let _ = WaitForSingleObject(h_proc, INFINITE);
-        let _ = CloseHandle(h_proc);
-    }
-    std::thread::sleep(std::time::Duration::from_millis(45));
-
-    let mutex_wide = current_desktop_mutex_wide();
-    let probe = CreateMutexW(None, false, PCWSTR(mutex_wide.as_ptr())).ok();
-    let another_instance_alive = GetLastError() == ERROR_ALREADY_EXISTS;
-    if let Some(h) = probe {
-        let _ = CloseHandle(h);
-    }
-    // Bất kể tiến trình chính thoát thường hay bị End Task cưỡng bức trong Task Manager,
-    // nếu không còn phiên bản nào đang sống thì luôn đảm bảo xung `0 -> 1` trả phím gốc cho Windows!
-    if !another_instance_alive {
-        restore_win11_printscreen_registry_and_notify();
-    }
 }

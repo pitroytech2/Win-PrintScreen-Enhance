@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.10.1-107C10?style=flat-square&logo=github" alt="Release v0.10.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v0.11.0-107C10?style=flat-square&logo=github" alt="Release v0.11.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.5%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.5 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -57,8 +57,9 @@ Phần mềm được viết bằng Rust cực kỳ nhẹ (`~1.4 MB`, chạy nga
 - **Smart Select (cho cả Chụp ảnh & Quay phim):** Đưa chuột tới đâu tự bắt cửa sổ tới đó — nhấp 1 lần chọn cửa sổ, lăn chuột thu vào khung con, hoặc nhấn kéo để quét vùng tự do mà không cần đổi chế độ trước.
 - **`Ctrl + Click` chụp gộp nhiều cửa sổ:** Giữ `Ctrl` nhấp chọn nhiều cửa sổ rồi nhấn `Enter`, toàn bộ phần nền thừa bên ngoài tự động trong suốt 100%.
 - **Xử lý góc bo tròn cửa sổ:** Tự tách sạch 4 góc nền tối của cửa sổ Windows 11 sang trong suốt (hoặc trắng), tùy chọn giữ/bỏ bóng đổ.
+- **Ghi chú nhanh ngay sau khi chụp:** Khoanh vùng (khung vuông, khung tròn, vẽ tay tự do) ngay khi vừa chọn vùng xong, kéo chèn hộp chữ đám mây **Thinking Box** từ đúng điểm cần chỉ và tiến/lùi thao tác bằng `Ctrl + Z` / `Ctrl + Shift + Z`.
 - **Quay màn hình MP4 tích hợp sẵn:** Nén phần cứng H.264/AAC (thu Loa máy + Mic, tạm dừng không lệch tiếng, bật/tắt trỏ chuột); dừng quay tự lưu vào `Videos\Screen Recordings`, chép Clipboard và mở thẳng **Video Trim**.
-- **Tiện ích bổ sung vừa đủ:** 6 phím tắt riêng từng chế độ (nhận cả trên cửa sổ Admin), ống hút màu `#HEX`, 4 kiểu đặt tên tệp tự lưu, tùy chỉnh màu viền/nét đứt/Glow riêng cho chụp và quay, tạm dừng hoặc thoát là trả lại ngay phím gốc cho Windows.
+- **Tiện ích bổ sung vừa đủ:** Chụp ảnh kèm con trỏ chuột, 6 phím tắt riêng từng chế độ (nhận cả trên cửa sổ Admin), ống hút màu `#HEX`, 4 kiểu đặt tên tệp tự lưu, tùy chỉnh màu viền/nét đứt/Glow riêng cho chụp và quay, tạm dừng hoặc thoát là trả lại ngay phím gốc cho Windows.
 
 ## Giao diện thực tế
 

@@ -30,17 +30,14 @@ impl Rgba {
 }
 
 /// Bộ token màu chuẩn Microsoft WinUI 3 / Fluent 2 (tự động đồng bộ Light / Dark theo Windows 11).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy)]
 pub struct FluentTheme {
     pub is_light: bool,
     pub window_bg: Rgba,
     pub flyout_bg: Rgba,
     pub card_bg: Rgba,
-    pub card_hover_bg: Rgba,
     pub subtle_track: Rgba,
     pub item_hover: Rgba,
-    pub item_pressed: Rgba,
     pub disabled_bg: Rgba,
     pub flyout_stroke: Rgba,
     pub card_stroke: Rgba,
@@ -78,10 +75,8 @@ impl FluentTheme {
             window_bg: Rgba::rgb(243, 243, 243),
             flyout_bg: Rgba::rgb(250, 250, 250),
             card_bg: Rgba::rgb(255, 255, 255),
-            card_hover_bg: Rgba::rgb(251, 251, 251),
             subtle_track: Rgba::rgb(236, 238, 242),
             item_hover: Rgba::rgba(0, 0, 0, 12),
-            item_pressed: Rgba::rgba(0, 0, 0, 20),
             disabled_bg: Rgba::rgb(240, 240, 240),
             flyout_stroke: Rgba::rgba(0, 0, 0, 28),
             card_stroke: Rgba::rgb(227, 229, 232),
@@ -103,10 +98,8 @@ impl FluentTheme {
             window_bg: Rgba::rgb(32, 32, 32),
             flyout_bg: Rgba::rgb(44, 44, 46),
             card_bg: Rgba::rgb(43, 43, 45),
-            card_hover_bg: Rgba::rgb(52, 52, 55),
             subtle_track: Rgba::rgb(36, 36, 38),
             item_hover: Rgba::rgba(255, 255, 255, 16),
-            item_pressed: Rgba::rgba(255, 255, 255, 24),
             disabled_bg: Rgba::rgb(42, 42, 44),
             flyout_stroke: Rgba::rgba(255, 255, 255, 28),
             card_stroke: Rgba::rgb(58, 58, 62),
@@ -178,11 +171,12 @@ pub fn system_apps_use_light_theme() -> bool {
 fn sdf_round_rect(px: f32, py: f32, cx: f32, cy: f32, half_w: f32, half_h: f32, r: f32) -> f32 {
     let qx = (px - cx).abs() - (half_w - r);
     let qy = (py - cy).abs() - (half_h - r);
+    if qx <= 0.0 && qy <= 0.0 {
+        return qx.max(qy) - r;
+    }
     let out_x = qx.max(0.0);
     let out_y = qy.max(0.0);
-    let outside = (out_x * out_x + out_y * out_y).sqrt();
-    let inside = qx.max(qy).min(0.0);
-    outside + inside - r
+    (out_x * out_x + out_y * out_y).sqrt() - r
 }
 
 #[inline]
@@ -491,100 +485,6 @@ pub fn draw_h_line(buf: &mut [u8], bw: i32, bh: i32, x0: i32, x1: i32, y: i32, c
     }
 }
 
-/// Vẽ biểu tượng `Full screen` (`[ ]` khung màn hình có 4 góc chụp bên trong) giống hệt Snipping Tool.
-#[allow(dead_code)]
-pub fn draw_fullscreen_snip_glyph(
-    buf: &mut [u8],
-    bw: i32,
-    bh: i32,
-    cx: i32,
-    cy: i32,
-    scale: f32,
-    col: Rgba,
-) {
-    let sc = |v: f32| (v * scale).round() as i32;
-    let hw = sc(8.0).max(6);
-    let hh = sc(6.0).max(5);
-    let outer = RECT {
-        left: cx - hw,
-        top: cy - hh,
-        right: cx + hw,
-        bottom: cy + hh,
-    };
-    fill_round_rect_aa(
-        buf,
-        bw,
-        bh,
-        outer,
-        2.2 * scale,
-        Rgba(0, 0, 0, 0),
-        Some((1.25 * scale.max(1.0), col)),
-    );
-
-    // 4 góc vuông nhỏ nằm bên trong khung màn hình
-    let in_x0 = outer.left + sc(3.0).max(2);
-    let in_x1 = outer.right - sc(3.0).max(2) - 1;
-    let in_y0 = outer.top + sc(3.0).max(2);
-    let in_y1 = outer.bottom - sc(3.0).max(2) - 1;
-    let arm = sc(2.5).max(2);
-
-    draw_h_line(buf, bw, bh, in_x0, in_x0 + arm + 1, in_y0, col);
-    draw_v_divider(buf, bw, bh, in_x0, in_y0, in_y0 + arm + 1, col);
-
-    draw_h_line(buf, bw, bh, in_x1 - arm, in_x1 + 1, in_y0, col);
-    draw_v_divider(buf, bw, bh, in_x1, in_y0, in_y0 + arm + 1, col);
-
-    draw_h_line(buf, bw, bh, in_x0, in_x0 + arm + 1, in_y1, col);
-    draw_v_divider(buf, bw, bh, in_x0, in_y1 - arm, in_y1 + 1, col);
-
-    draw_h_line(buf, bw, bh, in_x1 - arm, in_x1 + 1, in_y1, col);
-    draw_v_divider(buf, bw, bh, in_x1, in_y1 - arm, in_y1 + 1, col);
-}
-
-/// Vẽ biểu tượng `Text extractor` (4 góc quét bao quanh 3 dòng văn bản) giống hệt thanh Snipping Tool Win 11.
-#[allow(dead_code)]
-pub fn draw_text_extractor_glyph(
-    buf: &mut [u8],
-    bw: i32,
-    bh: i32,
-    cx: i32,
-    cy: i32,
-    scale: f32,
-    col: Rgba,
-) {
-    let sc = |v: f32| (v * scale).round() as i32;
-    let hw = sc(7.5).max(6);
-    let hh = sc(7.5).max(6);
-    let x0 = cx - hw;
-    let x1 = cx + hw;
-    let y0 = cy - hh;
-    let y1 = cy + hh;
-    let arm = sc(3.6).max(3);
-    let thick = sc(1.2).max(1);
-
-    for t in 0..thick {
-        // Góc trên trái & trên phải
-        draw_h_line(buf, bw, bh, x0, x0 + arm + 1, y0 + t, col);
-        draw_v_divider(buf, bw, bh, x0 + t, y0, y0 + arm + 1, col);
-        draw_h_line(buf, bw, bh, x1 - arm, x1 + 1, y0 + t, col);
-        draw_v_divider(buf, bw, bh, x1 - t, y0, y0 + arm + 1, col);
-
-        // Góc dưới trái & dưới phải
-        draw_h_line(buf, bw, bh, x0, x0 + arm + 1, y1 - t, col);
-        draw_v_divider(buf, bw, bh, x0 + t, y1 - arm, y1 + 1, col);
-        draw_h_line(buf, bw, bh, x1 - arm, x1 + 1, y1 - t, col);
-        draw_v_divider(buf, bw, bh, x1 - t, y1 - arm, y1 + 1, col);
-
-        // 3 dòng chữ ngang ở giữa
-        let lx0 = cx - sc(4.0).max(3);
-        let lx1 = cx + sc(4.0).max(3);
-        let lx1_short = cx + sc(2.0).max(2);
-        draw_h_line(buf, bw, bh, lx0, lx1 + 1, cy - sc(3.0) + t, col);
-        draw_h_line(buf, bw, bh, lx0, lx1 + 1, cy + t, col);
-        draw_h_line(buf, bw, bh, lx0, lx1_short + 1, cy + sc(3.0) + t, col);
-    }
-}
-
 /// Làm mờ nền kính thực (Frosted Glass Box Blur 2 lượt O(1)) giới hạn đúng trong góc bo `corner_radius`.
 pub fn blur_rect_bgra(
     buf: &mut [u8],
@@ -683,40 +583,6 @@ pub fn blur_rect_bgra(
     }
 }
 
-/// Khung nét đứt mảnh tinh tế chuẩn macOS (`Cmd + Shift + 5`).
-#[allow(dead_code)]
-pub fn draw_dashed_rect(
-    buf: &mut [u8],
-    bw: i32,
-    bh: i32,
-    rect: RECT,
-    dash_len: i32,
-    gap_len: i32,
-    light_col: Rgba,
-    dark_col: Rgba,
-) {
-    let step = (dash_len + gap_len).max(2);
-    let stride = (bw as usize) * 4;
-
-    let mut put = |x: i32, y: i32, is_dash: bool| {
-        if x >= 0 && x < bw && y >= 0 && y < bh {
-            let off = (y as usize) * stride + (x as usize) * 4;
-            blend_pixel(&mut buf[off..off + 4], if is_dash { light_col } else { dark_col }, 1.0);
-        }
-    };
-
-    for x in rect.left..=rect.right {
-        let on = ((x - rect.left).rem_euclid(step)) < dash_len;
-        put(x, rect.top, on);
-        put(x, rect.bottom.saturating_sub(1), on);
-    }
-    for y in rect.top..=rect.bottom {
-        let on = ((y - rect.top).rem_euclid(step)) < dash_len;
-        put(rect.left, y, on);
-        put(rect.right.saturating_sub(1), y, on);
-    }
-}
-
 /// Khung nét đứt có độ dày theo DPI (`thickness` px) dành cho viền Chụp thông minh / Vùng chọn.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_dashed_rect_thick(
@@ -807,7 +673,6 @@ pub fn draw_huawei_l_corners(
 }
 
 /// Vẽ cụm 6 chấm tròn tay nắm kéo (`⋮⋮` — `2 cột × 3 hàng`) khử răng cưa SDF tinh tế.
-#[allow(dead_code)]
 pub fn draw_drag_grip_dots(
     buf: &mut [u8],
     bw: i32,
@@ -840,109 +705,6 @@ pub fn draw_drag_grip_dots(
                         let cov = (0.5 - dist).clamp(0.0, 1.0);
                         let off = row_off + (x as usize) * 4;
                         blend_pixel(&mut buf[off..off + 4], col, cov);
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Kết xuất ảnh thu nhỏ (Thumbnail) bo góc tròn khử răng cưa SDF + lấy mẫu trung bình vùng (Box Downsample) sắc nét.
-#[allow(dead_code)]
-#[allow(clippy::too_many_arguments)]
-pub fn blit_rounded_thumbnail_bgra(
-    buf: &mut [u8],
-    bw: i32,
-    bh: i32,
-    dst_rect: RECT,
-    radius: f32,
-    src_bgra: &[u8],
-    src_w: u32,
-    src_h: u32,
-    well_bg: Rgba,
-    stroke_col: Rgba,
-) {
-    fill_round_rect_aa(
-        buf,
-        bw,
-        bh,
-        dst_rect,
-        radius,
-        well_bg,
-        Some((1.0, stroke_col)),
-    );
-    let dw = dst_rect.right - dst_rect.left;
-    let dh = dst_rect.bottom - dst_rect.top;
-    if dw <= 4 || dh <= 4 || src_w == 0 || src_h == 0 || src_bgra.len() < (src_w as usize * src_h as usize * 4) {
-        return;
-    }
-
-    // Căn tỉ lệ `cover` vừa khít khung thumbnail nhưng không méo hình
-    let dst_aspect = (dw as f32) / (dh as f32);
-    let src_aspect = (src_w as f32) / (src_h as f32);
-    let (crop_x, crop_y, crop_w, crop_h) = if src_aspect > dst_aspect {
-        let cw = (src_h as f32) * dst_aspect;
-        (((src_w as f32) - cw) * 0.5, 0.0, cw, src_h as f32)
-    } else {
-        let ch = (src_w as f32) / dst_aspect;
-        (0.0, ((src_h as f32) - ch) * 0.5, src_w as f32, ch)
-    };
-
-    let half_w = (dw as f32) * 0.5;
-    let half_h = (dh as f32) * 0.5;
-    let cx = (dst_rect.left as f32) + half_w;
-    let cy = (dst_rect.top as f32) + half_h;
-    let r = radius.clamp(0.0, half_w.min(half_h));
-
-    let x0 = dst_rect.left.max(0);
-    let y0 = dst_rect.top.max(0);
-    let x1 = dst_rect.right.min(bw);
-    let y1 = dst_rect.bottom.min(bh);
-    let dst_stride = (bw as usize) * 4;
-    let src_stride = (src_w as usize) * 4;
-
-    for y in y0..y1 {
-        let py = (y as f32) + 0.5;
-        let v0 = crop_y + ((y - dst_rect.top) as f32 / (dh as f32)) * crop_h;
-        let v1 = crop_y + ((y - dst_rect.top + 1) as f32 / (dh as f32)) * crop_h;
-        let sy0 = (v0.floor() as u32).min(src_h - 1);
-        let sy1 = (v1.ceil() as u32).clamp(sy0 + 1, src_h).min(sy0 + 6);
-        let row_off = (y as usize) * dst_stride;
-
-        for x in x0..x1 {
-            let px = (x as f32) + 0.5;
-            let d = sdf_round_rect(px, py, cx, cy, half_w, half_h, r);
-            if d < 0.5 {
-                let inner_cov = (0.5 - (d + 1.0)).clamp(0.0, 1.0);
-                if inner_cov > 0.01 {
-                    let u0 = crop_x + ((x - dst_rect.left) as f32 / (dw as f32)) * crop_w;
-                    let u1 = crop_x + ((x - dst_rect.left + 1) as f32 / (dw as f32)) * crop_w;
-                    let sx0 = (u0.floor() as u32).min(src_w - 1);
-                    let sx1 = (u1.ceil() as u32).clamp(sx0 + 1, src_w).min(sx0 + 6);
-
-                    let mut sr = 0u32;
-                    let mut sg = 0u32;
-                    let mut sb = 0u32;
-                    let mut cnt = 0u32;
-                    for sy in sy0..sy1 {
-                        let srow = (sy as usize) * src_stride;
-                        for sx in sx0..sx1 {
-                            let soff = srow + (sx as usize) * 4;
-                            sb += src_bgra[soff] as u32;
-                            sg += src_bgra[soff + 1] as u32;
-                            sr += src_bgra[soff + 2] as u32;
-                            cnt += 1;
-                        }
-                    }
-                    if cnt > 0 {
-                        let col = Rgba(
-                            (sr / cnt) as u8,
-                            (sg / cnt) as u8,
-                            (sb / cnt) as u8,
-                            255,
-                        );
-                        let off = row_off + (x as usize) * 4;
-                        blend_pixel(&mut buf[off..off + 4], col, inner_cov);
                     }
                 }
             }

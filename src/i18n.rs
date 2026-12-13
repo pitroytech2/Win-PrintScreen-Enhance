@@ -81,7 +81,6 @@ pub fn detect_windows_ui_lang() -> UiLang {
 #[derive(Debug, Clone, Copy)]
 pub struct Tr(pub UiLang);
 
-#[allow(dead_code)]
 impl Tr {
     // ── Điều hướng & Khung cửa sổ Cài đặt ──
     pub fn tab_hotkeys(self) -> &'static str {
@@ -102,13 +101,6 @@ impl Tr {
         match self.0 {
             UiLang::Vi => "Sau khi chụp / quay",
             UiLang::En => "After capture / rec",
-        }
-    }
-
-    pub fn tab_appearance(self) -> &'static str {
-        match self.0 {
-            UiLang::Vi => "Giao diện",
-            UiLang::En => "Appearance",
         }
     }
 
@@ -319,6 +311,13 @@ impl Tr {
         match self.0 {
             UiLang::Vi => "Chế độ chụp ảnh mặc định",
             UiLang::En => "Default screenshot mode",
+        }
+    }
+
+    pub fn row_capture_show_cursor(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Chụp kèm con trỏ chuột khi chụp ảnh",
+            UiLang::En => "Include mouse cursor in screenshots",
         }
     }
 
@@ -561,14 +560,7 @@ impl Tr {
         }
     }
 
-    // ── Tab 4: Giao diện / Appearance ──
-    pub fn row_app_theme(self) -> &'static str {
-        match self.0 {
-            UiLang::Vi => "Chế độ màu",
-            UiLang::En => "App theme",
-        }
-    }
-
+    // ── Chế độ màu Sáng/Tối & Giao diện khung chụp ──
     pub fn theme_mode_system(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Theo Windows",
@@ -632,24 +624,17 @@ impl Tr {
         }
     }
 
-    pub fn sec_smart_border(self) -> &'static str {
-        match self.0 {
-            UiLang::Vi => "Viền Chụp thông minh",
-            UiLang::En => "Smart Select border",
-        }
-    }
-
     pub fn sec_app_during_capture(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Khi chọn vùng chụp & quay",
-            UiLang::En => "During capture & recording",
+            UiLang::Vi => "Giao diện khung chọn khi chụp & quay",
+            UiLang::En => "Selection appearance during capture & recording",
         }
     }
 
     pub fn sec_app_after_capture(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Sau khi chọn vùng chụp",
-            UiLang::En => "After capture",
+            UiLang::Vi => "Giao diện khung chọn sau khi chụp",
+            UiLang::En => "Post-capture toolbar appearance",
         }
     }
 
@@ -796,27 +781,6 @@ impl Tr {
     }
 
     // ── Cập nhật thủ công (Manual Self-Updater) ──
-    pub fn sec_software_update(self) -> &'static str {
-        match self.0 {
-            UiLang::Vi => "Cập nhật phần mềm",
-            UiLang::En => "Software update",
-        }
-    }
-
-    pub fn row_current_version(self, ver: &str) -> String {
-        match self.0 {
-            UiLang::Vi => format!("Phiên bản hiện tại: v{}", ver),
-            UiLang::En => format!("Current version: v{}", ver),
-        }
-    }
-
-    pub fn upd_sub_idle(self) -> &'static str {
-        match self.0 {
-            UiLang::Vi => "Chỉ kiểm tra khi nhấn nút · Tự tải và thay thế tệp hiện tại nếu có bản mới",
-            UiLang::En => "Manual check only · Auto-downloads and replaces current file if newer",
-        }
-    }
-
     pub fn upd_sub_checking(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Đang kiểm tra bản mới trên GitHub...",
@@ -1141,6 +1105,20 @@ impl Tr {
         }
     }
 
+    pub fn tip_cycle_theme_mode(self, mode_label: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Chế độ màu: {} · Nhấp để đổi Sáng / Tối / Theo Windows", mode_label),
+            UiLang::En => format!("Theme: {} · Click to switch Light / Dark / System", mode_label),
+        }
+    }
+
+    pub fn status_theme_switched(self, mode_label: &str) -> String {
+        match self.0 {
+            UiLang::Vi => format!("Chế độ màu: {}.", mode_label),
+            UiLang::En => format!("App theme: {}.", mode_label),
+        }
+    }
+
     // ── Nhãn nút & Tooltip trên Lớp phủ Chụp / Quay (Overlay) ──
     pub fn tip_drag_bar(self) -> &'static str {
         match self.0 {
@@ -1271,6 +1249,126 @@ impl Tr {
         match self.0 {
             UiLang::Vi => "Chụp lại (Chuột phải)",
             UiLang::En => "Retake (Right-click)",
+        }
+    }
+
+    pub fn tip_annotate_highlight(self, mode: u8) -> &'static str {
+        match (self.0, mode) {
+            (UiLang::Vi, 1) => "Đang bật Khoanh khung · Nhấp lần nữa để chuyển sang Khoanh tự do (Phím R)",
+            (UiLang::Vi, 2) => "Đang bật Khoanh tự do · Nhấp lần nữa để về Khoanh khung (Phím R)",
+            (UiLang::Vi, _) => "Khoanh vùng nhấn mạnh · Nhấp để bật Khoanh khung / Khoanh tự do (Phím R)",
+            (UiLang::En, 1) => "Shape highlight active · Click again for Freehand draw (Press R)",
+            (UiLang::En, 2) => "Freehand highlight active · Click again for Shape highlight (Press R)",
+            (UiLang::En, _) => "Highlight region · Click for Shape / Freehand mode (Press R)",
+        }
+    }
+
+    pub fn tip_annotate_thinking(self, active: bool) -> &'static str {
+        match (self.0, active) {
+            (UiLang::Vi, false) => "Chèn ghi chú đám mây Thinking Box (Phím B)",
+            (UiLang::Vi, true) => "Đang bật Thinking Box · Nhấn từ điểm đầu nhọn cần chú thích rồi kéo lên/xuống để tạo hộp chữ",
+            (UiLang::En, false) => "Insert Thinking Box callout note (Press B)",
+            (UiLang::En, true) => "Thinking Box active · Press at target tip and drag up/down to place cloud",
+        }
+    }
+
+    pub fn tip_undo_annotation(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Lùi / Hoàn tác thao tác khoanh & ghi chú (Ctrl + Z)",
+            UiLang::En => "Undo annotation action (Ctrl + Z)",
+        }
+    }
+
+    pub fn tip_redo_annotation(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Tiến / Làm lại thao tác vừa hoàn tác (Ctrl + Shift + Z)",
+            UiLang::En => "Redo annotation action (Ctrl + Shift + Z)",
+        }
+    }
+
+    pub fn gate_no_annotations_to_undo(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Chưa có thao tác nào để hoàn tác.",
+            UiLang::En => "Nothing to undo.",
+        }
+    }
+
+    pub fn gate_no_annotations_to_redo(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Chưa có thao tác nào để làm lại.",
+            UiLang::En => "Nothing to redo.",
+        }
+    }
+
+    pub fn ov_btn_highlight(self, is_freehand: bool) -> &'static str {
+        match (self.0, is_freehand) {
+            (UiLang::Vi, false) => "Khoanh",
+            (UiLang::Vi, true) => "Tự do",
+            (UiLang::En, false) => "Box",
+            (UiLang::En, true) => "Free",
+        }
+    }
+
+    pub fn ov_btn_thinking(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Ghi chú",
+            UiLang::En => "Note",
+        }
+    }
+
+    pub fn ov_thinking_placeholder(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Nhập ghi chú...",
+            UiLang::En => "Type note...",
+        }
+    }
+
+    pub fn ov_shape_rect(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khung vuông",
+            UiLang::En => "Rectangle",
+        }
+    }
+
+    pub fn ov_shape_ellipse(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khung tròn",
+            UiLang::En => "Ellipse",
+        }
+    }
+
+    pub fn ov_shape_freehand(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khoanh tự do",
+            UiLang::En => "Freehand draw",
+        }
+    }
+
+    pub fn tip_delete_selected_annot(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Xóa ghi chú đang chọn (Delete / Backspace)",
+            UiLang::En => "Delete selected annotation (Delete / Backspace)",
+        }
+    }
+
+    pub fn menu_annot_edit_text(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Sửa nội dung chữ\tNhấp đúp",
+            UiLang::En => "Edit text\tDouble-click",
+        }
+    }
+
+    pub fn menu_annot_delete_item(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Xóa ghi chú này\tDelete",
+            UiLang::En => "Delete annotation\tDelete",
+        }
+    }
+
+    pub fn menu_annot_delete_all(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Xóa toàn bộ ghi chú",
+            UiLang::En => "Clear all annotations",
         }
     }
 
@@ -1519,7 +1617,6 @@ mod tests {
                 t.tab_hotkeys(),
                 t.tab_when_capturing(),
                 t.tab_after_capture(),
-                t.tab_appearance(),
                 t.tab_general(),
                 t.btn_quit_app(),
                 t.btn_reset_defaults(),
@@ -1551,7 +1648,6 @@ mod tests {
                 t.row_record_show_cursor(),
                 t.row_save_folder(),
                 t.row_video_save_folder(),
-                t.row_app_theme(),
                 t.row_top_bar_style(),
                 t.row_smart_border_color(),
                 t.row_video_border_color(),

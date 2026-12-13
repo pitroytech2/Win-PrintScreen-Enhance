@@ -43,10 +43,8 @@ pub struct TopBarGateInput {
     pub video_mode: bool,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct TopBarUiGates {
-    pub drag_grip: ControlGate,
     pub seg_snip: ControlGate,
     pub seg_record: ControlGate,
     pub video_full_screen: ControlGate,
@@ -62,7 +60,6 @@ pub fn compute_top_bar_gates(inp: TopBarGateInput) -> TopBarUiGates {
     if inp.handoff_busy {
         let msg = t.gate_processing();
         return TopBarUiGates {
-            drag_grip: ControlGate::locked(msg),
             seg_snip: ControlGate::locked(msg),
             seg_record: ControlGate::locked(msg),
             video_full_screen: ControlGate::locked(msg),
@@ -75,7 +72,6 @@ pub fn compute_top_bar_gates(inp: TopBarGateInput) -> TopBarUiGates {
     }
 
     TopBarUiGates {
-        drag_grip: ControlGate::open(t.tip_drag_bar()),
         seg_snip: if inp.video_mode {
             ControlGate::open(t.tip_switch_to_snip())
         } else {
@@ -121,14 +117,13 @@ pub struct HubRuntimeState {
     pub snipping_tool_available: bool,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct HubUiGates {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub is_dirty_vs_saved: bool,
     pub nav_tab_hotkeys: ControlGate,
     pub nav_tab_when_capturing: ControlGate,
     pub nav_tab_after_capture: ControlGate,
-    pub nav_tab_appearance: ControlGate,
     pub nav_tab_general: ControlGate,
     pub nav_tab_about: ControlGate,
     pub btn_quit_app: ControlGate,
@@ -139,8 +134,9 @@ pub struct HubUiGates {
     pub tgl_ctrl_click_multi_win: ControlGate,
     pub btn_hk_slots: [ControlGate; 6],
 
-    // Tab 2: Khi chụp / quay
+    // Tab 2: Khi chụp / quay (gồm cả Giao diện khung chọn khi chụp & quay)
     pub combo_default_mode: ControlGate,
+    pub tgl_capture_show_cursor: ControlGate,
     pub tgl_flow_copy_only: ControlGate,
     pub tgl_flow_copy_and_adjust: ControlGate,
     pub seg_corner_transparent: ControlGate,
@@ -163,8 +159,7 @@ pub struct HubUiGates {
     pub btn_pick_video_save_dir: ControlGate,
     pub btn_open_video_save_dir: ControlGate,
 
-    // Tab 4: Giao diện / Appearance
-    pub combo_theme_mode: ControlGate,
+    // Giao diện khung chọn & thanh hậu kỳ (gộp vào Tab 2 & Tab 3)
     pub combo_top_bar_style: ControlGate,
     pub seg_theme_win11: ControlGate,
     pub seg_theme_mac: ControlGate,
@@ -181,7 +176,7 @@ pub struct HubUiGates {
     pub tgl_smart_border_glow: ControlGate,
     pub slider_smart_glow_size: ControlGate,
 
-    // Tab 5: Chung / General & Tab 6: Giới thiệu / About
+    // Tab 4: Chung & Tab 5: Giới thiệu + Đáy Sidebar (Kiểm tra cập nhật & Đổi Sáng/Tối)
     pub combo_language: ControlGate,
     pub tgl_start_with_windows: ControlGate,
     pub tgl_start_minimized: ControlGate,
@@ -192,6 +187,7 @@ pub struct HubUiGates {
     pub btn_open_releases: ControlGate,
     pub btn_report_issue: ControlGate,
     pub btn_check_update: ControlGate,
+    pub btn_cycle_theme_mode: ControlGate,
 
     // Footer
     pub btn_reset_defaults: ControlGate,
@@ -331,6 +327,12 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         ControlGate::open(t.tip_check_update())
     };
 
+    let btn_cycle_theme_mode = if let Some(r) = busy_reason {
+        ControlGate::locked(r)
+    } else {
+        ControlGate::open(t.tip_cycle_theme_mode(state.draft_config.theme_mode.label(lang)))
+    };
+
     let slider_smart_glow_size = if let Some(r) = busy_reason {
         ControlGate::locked(r)
     } else if !state.draft_config.smart_border_glow {
@@ -344,7 +346,6 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         nav_tab_hotkeys: nav_gate(),
         nav_tab_when_capturing: nav_gate(),
         nav_tab_after_capture: nav_gate(),
-        nav_tab_appearance: nav_gate(),
         nav_tab_general: nav_gate(),
         nav_tab_about: nav_gate(),
         btn_quit_app,
@@ -353,6 +354,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         tgl_ctrl_click_multi_win: hk_toggle_gate(),
         btn_hk_slots,
         combo_default_mode: gate_open_or_busy(),
+        tgl_capture_show_cursor: gate_open_or_busy(),
         tgl_flow_copy_only: gate_open_or_busy(),
         tgl_flow_copy_and_adjust: gate_open_or_busy(),
         seg_corner_transparent: gate_open_or_busy(),
@@ -372,7 +374,6 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         btn_open_save_dir,
         btn_pick_video_save_dir,
         btn_open_video_save_dir,
-        combo_theme_mode: gate_open_or_busy(),
         combo_top_bar_style: gate_open_or_busy(),
         seg_theme_win11: gate_open_or_busy(),
         seg_theme_mac: gate_open_or_busy(),
@@ -398,6 +399,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         btn_open_releases: nav_gate(),
         btn_report_issue: nav_gate(),
         btn_check_update,
+        btn_cycle_theme_mode,
         btn_reset_defaults,
     }
 }
@@ -408,12 +410,19 @@ pub struct OverlayGateInput {
     pub has_valid_selection: bool,
     pub snipping_tool_available: bool,
     pub handoff_busy: bool,
+    /// `0`: Tắt · `1`: Khoanh khung (Chữ nhật / Elip) · `2`: Khoanh tự do
+    pub highlight_mode: u8,
+    pub thinking_tool_active: bool,
+    pub undo_count: usize,
+    pub redo_count: usize,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct OverlayUiGates {
-    pub post_drag_grip: ControlGate,
+    pub act_annotate_highlight: ControlGate,
+    pub act_annotate_thinking: ControlGate,
+    pub act_undo_annotation: ControlGate,
+    pub act_redo_annotation: ControlGate,
     pub act_open_snip_ocr: ControlGate,
     pub act_copy_only: ControlGate,
     pub act_save_png: ControlGate,
@@ -426,7 +435,10 @@ pub fn compute_overlay_ui_gates(inp: OverlayGateInput) -> OverlayUiGates {
     if inp.handoff_busy {
         let msg = t.gate_processing();
         return OverlayUiGates {
-            post_drag_grip: ControlGate::locked(msg),
+            act_annotate_highlight: ControlGate::locked(msg),
+            act_annotate_thinking: ControlGate::locked(msg),
+            act_undo_annotation: ControlGate::locked(msg),
+            act_redo_annotation: ControlGate::locked(msg),
             act_open_snip_ocr: ControlGate::locked(msg),
             act_copy_only: ControlGate::locked(msg),
             act_save_png: ControlGate::locked(msg),
@@ -438,7 +450,10 @@ pub fn compute_overlay_ui_gates(inp: OverlayGateInput) -> OverlayUiGates {
     if !inp.has_valid_selection {
         let msg = t.gate_no_selection();
         return OverlayUiGates {
-            post_drag_grip: ControlGate::open(""),
+            act_annotate_highlight: ControlGate::locked(msg),
+            act_annotate_thinking: ControlGate::locked(msg),
+            act_undo_annotation: ControlGate::locked(msg),
+            act_redo_annotation: ControlGate::locked(msg),
             act_open_snip_ocr: ControlGate::locked(msg),
             act_copy_only: ControlGate::locked(msg),
             act_save_png: ControlGate::locked(msg),
@@ -446,6 +461,30 @@ pub fn compute_overlay_ui_gates(inp: OverlayGateInput) -> OverlayUiGates {
             act_cancel: ControlGate::open(t.tip_close_esc()),
         };
     }
+
+    let act_annotate_highlight = if inp.highlight_mode > 0 {
+        ControlGate::open_highlighted(t.tip_annotate_highlight(inp.highlight_mode))
+    } else {
+        ControlGate::open(t.tip_annotate_highlight(0))
+    };
+
+    let act_annotate_thinking = if inp.thinking_tool_active {
+        ControlGate::open_highlighted(t.tip_annotate_thinking(true))
+    } else {
+        ControlGate::open(t.tip_annotate_thinking(false))
+    };
+
+    let act_undo_annotation = if inp.undo_count > 0 {
+        ControlGate::open(t.tip_undo_annotation())
+    } else {
+        ControlGate::locked(t.gate_no_annotations_to_undo())
+    };
+
+    let act_redo_annotation = if inp.redo_count > 0 {
+        ControlGate::open(t.tip_redo_annotation())
+    } else {
+        ControlGate::locked(t.gate_no_annotations_to_redo())
+    };
 
     let act_open_snip_ocr = if inp.snipping_tool_available {
         ControlGate::open_highlighted(t.tip_open_snip_enter_theme())
@@ -460,7 +499,10 @@ pub fn compute_overlay_ui_gates(inp: OverlayGateInput) -> OverlayUiGates {
     };
 
     OverlayUiGates {
-        post_drag_grip: ControlGate::open(t.tip_drag_bar()),
+        act_annotate_highlight,
+        act_annotate_thinking,
+        act_undo_annotation,
+        act_redo_annotation,
         act_open_snip_ocr,
         act_copy_only,
         act_save_png: ControlGate::open(t.tip_save_png_ctrl_s()),
@@ -538,8 +580,12 @@ mod tests {
         assert!(!g_clean.btn_reset_defaults.enabled);
         assert_eq!(st.draft_config.smart_border_glow_size, 40);
         assert!(st.draft_config.ctrl_click_multi_window);
+        assert!(!st.draft_config.capture_show_cursor);
         assert!(st.draft_config.record_show_cursor);
         assert!(g_clean.tgl_ctrl_click_multi_win.enabled);
+        assert!(g_clean.tgl_capture_show_cursor.enabled);
+        assert!(g_clean.btn_cycle_theme_mode.enabled);
+        assert!(!g_clean.btn_cycle_theme_mode.tooltip.is_empty());
         assert!(st.draft_config.auto_open_video_trim);
         assert!(!st.draft_config.auto_open_snipping_tool);
         assert_ne!(st.draft_config.save_directory, st.draft_config.video_save_directory);
@@ -650,9 +696,33 @@ mod tests {
             has_valid_selection: true,
             snipping_tool_available: false,
             handoff_busy: false,
+            highlight_mode: 0,
+            thinking_tool_active: false,
+            undo_count: 0,
+            redo_count: 0,
         });
         assert!(!g.act_open_snip_ocr.enabled);
         assert!(g.act_copy_only.enabled);
         assert!(g.act_copy_only.highlight_recommended);
+        assert!(g.act_annotate_highlight.enabled);
+        assert!(g.act_annotate_thinking.enabled);
+        assert!(!g.act_undo_annotation.enabled);
+        assert!(!g.act_undo_annotation.tooltip.is_empty());
+        assert!(!g.act_redo_annotation.enabled);
+        assert!(!g.act_redo_annotation.tooltip.is_empty());
+
+        let g_with_ann = compute_overlay_ui_gates(OverlayGateInput {
+            lang: UiLang::Vi,
+            has_valid_selection: true,
+            snipping_tool_available: true,
+            handoff_busy: false,
+            highlight_mode: 2,
+            thinking_tool_active: false,
+            undo_count: 2,
+            redo_count: 1,
+        });
+        assert!(g_with_ann.act_annotate_highlight.highlight_recommended);
+        assert!(g_with_ann.act_undo_annotation.enabled);
+        assert!(g_with_ann.act_redo_annotation.enabled);
     }
 }

@@ -16,20 +16,33 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT,
-    VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
+    GetAsyncKeyState, ReleaseCapture, SetCapture, SetFocus, VK_BACK, VK_CONTROL, VK_DELETE,
+    VK_DOWN, VK_ESCAPE, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetSystemMetrics,
-    GetWindowLongPtrW, KillTimer, LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow,
-    SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, CREATESTRUCTW, CS_DBLCLKS, CS_HREDRAW,
-    CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_NO, IDC_SIZEALL,
-    IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
-    WM_CREATE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    AppendMenuW, CallWindowProcW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DestroyWindow, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW,
+    GetWindowTextW, KillTimer, LoadCursorW, RegisterClassExW, SendMessageW, SetCursor,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TrackPopupMenu, CREATESTRUCTW, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, ES_AUTOVSCROLL,
+    ES_MULTILINE, GWLP_USERDATA, GWLP_WNDPROC, HWND_TOPMOST, IDC_ARROW, IDC_CROSS, IDC_HAND,
+    IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
+    MF_SEPARATOR, MF_STRING, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, TPM_LEFTALIGN, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN, WINDOW_STYLE, WM_CHAR, WM_CLEAR, WM_CREATE,
+    WM_CUT, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_PASTE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW, WNDPROC,
+    WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+};
+
+use crate::annotations::{
+    compute_thinking_body_from_tip_drag, draw_freehand_wave_glyph,
+    draw_thinking_cloud_button_glyph, draw_trash_delete_glyph, map_crlf_utf16_sel_to_lf_bytes,
+    measure_thinking_box_min_height, render_annotations_cached_onto_bgra,
+    render_annotations_onto_bgra, smooth_freehand_points, AnnotResizeHandle, AnnotationHitKind,
+    AnnotationItem, AnnotationRenderCache, AnnotationTool, HighlightShape, ThinkingEditVisual,
+    HIGHLIGHT_COLOR_PRESETS, THINKING_CLOUD_STYLES,
 };
 
 use crate::config::{
@@ -64,6 +77,10 @@ const DRAG_THRESHOLD_PX: i32 = 4;
 const TIMER_GLOW_PULSE: usize = 801;
 const TIMER_RECORD_SWITCH: usize = 802;
 const TIMER_TOOLTIP_ANIM: usize = 803;
+const TIMER_CARET_BLINK: usize = 804;
+const TIMER_CLIPBOARD_SYNC: usize = 805;
+const EM_GETSEL_MSG: u32 = 0x00B0;
+const EM_SETSEL_MSG: u32 = 0x00B1;
 const TOOLTIP_INITIAL_DELAY_MS: u64 = 380;
 const TOOLTIP_RESHOW_DELAY_MS: u64 = 95;
 pub const WM_APP_OVERLAY_FINISHED: u32 = 0x8010;
@@ -78,7 +95,6 @@ pub enum ResizeHandle {
     BottomLeft,
     Bottom,
     BottomRight,
-    InsideMove,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +107,13 @@ pub enum OverlayPhase {
     AdjustingSelection,
     DraggingPostBar,
     MovingOrResizing(ResizeHandle),
+    DrawingHighlight,
+    DrawingFreehand,
+    DrawingThinkingCloud,
+    InteractingAnnotation {
+        idx: usize,
+        kind: AnnotationHitKind,
+    },
     HandingOff,
 }
 
@@ -121,6 +144,10 @@ struct ModeMenuItemBox {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PostBarBtnId {
+    ToggleToolHighlight,
+    ToggleToolThinking,
+    UndoAnnotation,
+    RedoAnnotation,
     OpenSnipOcr,
     FinishDefault,
     CopyOnly,
@@ -131,6 +158,22 @@ enum PostBarBtnId {
     ToggleSysAudio,
     ToggleMicAudio,
     SwitchToPhoto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AnnotSubAction {
+    SelectHighlightShape(HighlightShape),
+    SelectHighlightFreehand,
+    SelectHighlightColor(u32),
+    SelectThinkingStyle(usize),
+    DeleteSelectedAnnotation,
+}
+
+#[derive(Debug, Clone)]
+struct AnnotSubBtnBox {
+    action: AnnotSubAction,
+    rect: RECT,
+    selected: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +199,7 @@ enum TooltipAnchorId {
     TopGrip,
     PostBtn(usize),
     PostGrip,
+    AnnotSubBtn(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -184,6 +228,7 @@ struct PostBarBtnBox {
     visual: PostBtnVisual,
     glyph: &'static str,
     text: &'static str,
+    is_active_toggle: bool,
 }
 
 pub struct CaptureOutcome {
@@ -315,8 +360,35 @@ pub struct OverlaySession {
     post_dim_rect: RECT,
     post_divider_x: i32,
     post_divider2_x: i32,
+    post_divider3_x: i32,
     post_buttons: Vec<PostBarBtnBox>,
     hovered_post_idx: Option<usize>,
+
+    // Hệ thống Ghi chú nhanh (`Khoanh khung` / `Khoanh tự do` + Đám mây `Thinking Box` + Lịch sử Tiến/Lùi)
+    annot_tool: AnnotationTool,
+    highlight_shape: HighlightShape,
+    highlight_rgb: u32,
+    thinking_style_idx: usize,
+    annotations: Vec<AnnotationItem>,
+    undo_stack: Vec<Vec<AnnotationItem>>,
+    redo_stack: Vec<Vec<AnnotationItem>>,
+    pending_pre_action_snapshot: Option<Vec<AnnotationItem>>,
+    selected_annot_idx: Option<usize>,
+    editing_annot_idx: Option<usize>,
+    annot_drag_origin_rect: RECT,
+    annot_drag_origin_tail: POINT,
+    annot_drag_origin_pts: Vec<POINT>,
+    annot_subbar_rect: RECT,
+    annot_sub_divider_x: i32,
+    annot_sub_divider2_x: i32,
+    annot_sub_buttons: Vec<AnnotSubBtnBox>,
+    hovered_annot_sub_idx: Option<usize>,
+    annot_cache: AnnotationRenderCache,
+    text_edit_hwnd: HWND,
+    orig_edit_wndproc: isize,
+    caret_visible: bool,
+    edit_sel_range: (usize, usize),
+    clipboard_sync_pending: bool,
 
     video_mode: bool,
     seg_anim_pos: f32,
@@ -389,6 +461,9 @@ impl OverlaySession {
                 vy,
                 SRCCOPY | CAPTUREBLT,
             );
+            if config.capture_show_cursor {
+                crate::screen_recorder::draw_live_cursor_onto_dc(hdc_mem, vx, vy);
+            }
             SelectObject(hdc_mem, old_obj);
 
             let mut dim_dib = DibBuffer::new(hdc_screen, vw, vh)?;
@@ -498,8 +573,33 @@ impl OverlaySession {
                 post_dim_rect: RECT::default(),
                 post_divider_x: 0,
                 post_divider2_x: 0,
+                post_divider3_x: 0,
                 post_buttons: Vec::new(),
                 hovered_post_idx: None,
+                annot_tool: AnnotationTool::None,
+                highlight_shape: HighlightShape::RoundedRect,
+                highlight_rgb: HIGHLIGHT_COLOR_PRESETS[0],
+                thinking_style_idx: 0,
+                annotations: Vec::new(),
+                undo_stack: Vec::new(),
+                redo_stack: Vec::new(),
+                pending_pre_action_snapshot: None,
+                selected_annot_idx: None,
+                editing_annot_idx: None,
+                annot_drag_origin_rect: RECT::default(),
+                annot_drag_origin_tail: POINT::default(),
+                annot_drag_origin_pts: Vec::new(),
+                annot_subbar_rect: RECT::default(),
+                annot_sub_divider_x: 0,
+                annot_sub_divider2_x: 0,
+                annot_sub_buttons: Vec::new(),
+                hovered_annot_sub_idx: None,
+                annot_cache: AnnotationRenderCache::new(),
+                text_edit_hwnd: HWND::default(),
+                orig_edit_wndproc: 0,
+                caret_visible: true,
+                edit_sel_range: (0, 0),
+                clipboard_sync_pending: false,
                 video_mode: initial_video,
                 seg_anim_pos: initial_seg_pos,
                 seg_anim_target: initial_seg_pos,
@@ -836,10 +936,21 @@ impl OverlaySession {
         self.post_dim_rect = RECT::default();
         self.post_divider_x = 0;
         self.post_divider2_x = 0;
+        self.post_divider3_x = 0;
+        self.annot_subbar_rect = RECT::default();
+        self.annot_sub_divider_x = 0;
+        self.annot_sub_divider2_x = 0;
+        self.annot_sub_buttons.clear();
+        self.hovered_annot_sub_idx = None;
 
         if !matches!(
             self.phase,
-            OverlayPhase::AdjustingSelection | OverlayPhase::DraggingPostBar
+            OverlayPhase::AdjustingSelection
+                | OverlayPhase::DraggingPostBar
+                | OverlayPhase::DrawingHighlight
+                | OverlayPhase::DrawingFreehand
+                | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::InteractingAnnotation { .. }
         ) {
             self.hovered_post_idx = None;
             return;
@@ -856,7 +967,6 @@ impl OverlaySession {
         let (sel_mon, mut s) =
             query_monitor_local_and_scale(center_screen, self.vx, self.vy, self.vw, self.vh);
         let mon_w = (sel_mon.right - sel_mon.left).max(640);
-        // Nếu màn hình rất hẹp (<= 1152px logic), tự thu nhẹ hệ số thanh nút 10% để không bao giờ tràn mép
         if ((mon_w as f32) / s) < 1024.0 {
             s *= 0.9;
         }
@@ -865,11 +975,19 @@ impl OverlaySession {
         let grip_w = sc(16);
 
         let t = Tr(self.lang);
+        let hl_mode = self.annot_tool.highlight_mode_code();
+        let hl_active = hl_mode > 0;
+        let is_freehand = hl_mode == 2;
+        let thk_active = self.annot_tool == AnnotationTool::ThinkingCloud;
         let gates: OverlayUiGates = compute_overlay_ui_gates(OverlayGateInput {
             lang: self.lang,
             has_valid_selection: true,
             snipping_tool_available: self.snipping_tool_available,
             handoff_busy: false,
+            highlight_mode: hl_mode,
+            thinking_tool_active: thk_active,
+            undo_count: self.undo_stack.len(),
+            redo_count: self.redo_stack.len(),
         });
 
         // Chế độ Quay màn hình (`video_mode`): Thanh chuẩn bị quay chuẩn Windows 11 kèm bật/tắt Tiếng máy & Mic!
@@ -962,6 +1080,7 @@ impl OverlaySession {
                 visual: PostBtnVisual::Win11RecordStartPill,
                 glyph: "",
                 text: start_lbl,
+                is_active_toggle: false,
             });
             x += start_pill_w + div_gap;
             self.post_divider_x = x;
@@ -990,6 +1109,7 @@ impl OverlaySession {
                 visual: PostBtnVisual::Win11AudioToggle { active: sys_on },
                 glyph: if sys_on { "\u{E767}" } else { "\u{E74F}" },
                 text: "",
+                is_active_toggle: sys_on,
             });
             x += icon_w + gap;
 
@@ -1006,6 +1126,7 @@ impl OverlaySession {
                 visual: PostBtnVisual::Win11AudioToggle { active: mic_on },
                 glyph: if mic_on { "\u{E720}" } else { "\u{F781}" },
                 text: "",
+                is_active_toggle: mic_on,
             });
             x += icon_w + gap;
 
@@ -1021,6 +1142,7 @@ impl OverlaySession {
                 visual: PostBtnVisual::Win11IconBtn,
                 glyph: "\u{E722}",
                 text: "",
+                is_active_toggle: false,
             });
             x += icon_w + gap;
 
@@ -1036,6 +1158,7 @@ impl OverlaySession {
                 visual: PostBtnVisual::Win11IconBtn,
                 glyph: "\u{E714}",
                 text: "",
+                is_active_toggle: false,
             });
             x += icon_w + div_gap;
 
@@ -1051,6 +1174,7 @@ impl OverlaySession {
                 visual: PostBtnVisual::Win11IconBtn,
                 glyph: "\u{E711}",
                 text: "",
+                is_active_toggle: false,
             });
             self.update_hover_states();
             return;
@@ -1058,7 +1182,6 @@ impl OverlaySession {
 
         match self.post_theme {
             PostCaptureTheme::Win11Fluent => {
-                // Chuẩn Microsoft Fluent 2 `CommandBarFlyout`: đồng bộ 100% thiết kế với Thanh chụp đỉnh màn hình!
                 let pad_x = sc(6);
                 let pad_y = sc(5);
                 let btn_h = sc(34);
@@ -1081,6 +1204,10 @@ impl OverlaySession {
                 let total_w = sc(4)
                     + grip_w
                     + sc(4)
+                    + icon_w * 4
+                    + gap * 3
+                    + div_gap * 2
+                    + 1
                     + icon_w * 3
                     + gap * 2
                     + div_gap * 2
@@ -1110,6 +1237,52 @@ impl OverlaySession {
                 };
                 let mut x = self.post_grip_rect.right + sc(4);
 
+                for (id, gl, gate, act) in [
+                    (
+                        PostBarBtnId::ToggleToolHighlight,
+                        "\u{F407}",
+                        gates.act_annotate_highlight,
+                        hl_active,
+                    ),
+                    (
+                        PostBarBtnId::ToggleToolThinking,
+                        "\u{E8BD}",
+                        gates.act_annotate_thinking,
+                        thk_active,
+                    ),
+                    (
+                        PostBarBtnId::UndoAnnotation,
+                        "\u{E7A7}",
+                        gates.act_undo_annotation,
+                        false,
+                    ),
+                    (
+                        PostBarBtnId::RedoAnnotation,
+                        "\u{E7A6}",
+                        gates.act_redo_annotation,
+                        false,
+                    ),
+                ] {
+                    self.post_buttons.push(PostBarBtnBox {
+                        id,
+                        rect: RECT {
+                            left: x,
+                            top: y0,
+                            right: x + icon_w,
+                            bottom: y1,
+                        },
+                        gate,
+                        visual: PostBtnVisual::Win11IconBtn,
+                        glyph: gl,
+                        text: "",
+                        is_active_toggle: act,
+                    });
+                    x += icon_w + gap;
+                }
+                x = x - gap + div_gap;
+                self.post_divider3_x = x;
+                x += 1 + div_gap;
+
                 for (id, gl, gate) in [
                     (PostBarBtnId::CopyOnly, "\u{E8C8}", gates.act_copy_only),
                     (PostBarBtnId::SavePng, "\u{E896}", gates.act_save_png),
@@ -1127,6 +1300,7 @@ impl OverlaySession {
                         visual: PostBtnVisual::Win11IconBtn,
                         glyph: gl,
                         text: "",
+                        is_active_toggle: false,
                     });
                     x += icon_w + gap;
                 }
@@ -1146,6 +1320,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::Win11AccentPill,
                     glyph: "\u{F406}",
                     text: "Snipping Tool",
+                    is_active_toggle: false,
                 });
                 x += snip_pill_w + div_gap;
                 self.post_divider2_x = x;
@@ -1163,6 +1338,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::Win11IconBtn,
                     glyph: "\u{E711}",
                     text: "",
+                    is_active_toggle: false,
                 });
             }
 
@@ -1170,17 +1346,22 @@ impl OverlaySession {
                 let pad_x = sc(8);
                 let pad_y = sc(6);
                 let btn_h = sc(30);
+                let icon_w = sc(30);
                 let bar_h = btn_h + pad_y * 2;
                 let gap = sc(4);
                 let div_gap = sc(7);
+                let lbl_hl = t.ov_btn_highlight(is_freehand);
+                let lbl_thk = t.ov_btn_thinking();
                 let lbl_copy = t.ov_btn_copy();
                 let lbl_save = t.ov_btn_save();
                 let lbl_retake = t.ov_btn_retake();
 
-                let (w_copy, w_save, w_redo, w_open) = unsafe {
+                let (w_hl, w_thk, w_copy, w_save, w_redo, w_open) = unsafe {
                     let hdc = GetDC(self.hwnd);
                     let f_txt = make_fluent_text_font(sc(13), FW_NORMAL.0 as i32);
                     let old = SelectObject(hdc, f_txt);
+                    let hl = measure_text_px(hdc, lbl_hl) + sc(32);
+                    let tk = measure_text_px(hdc, lbl_thk) + sc(32);
                     let c = measure_text_px(hdc, lbl_copy) + sc(34);
                     let sv = measure_text_px(hdc, lbl_save) + sc(34);
                     let rd = measure_text_px(hdc, lbl_retake) + sc(34);
@@ -1188,12 +1369,20 @@ impl OverlaySession {
                     SelectObject(hdc, old);
                     let _ = DeleteObject(f_txt);
                     let _ = ReleaseDC(self.hwnd, hdc);
-                    (c, sv, rd, op)
+                    (hl, tk, c, sv, rd, op)
                 };
                 let close_d = sc(28);
                 let total_w = sc(6)
                     + grip_w
                     + sc(4)
+                    + w_hl
+                    + gap
+                    + w_thk
+                    + gap
+                    + icon_w * 2
+                    + gap
+                    + div_gap * 2
+                    + 1
                     + w_copy
                     + gap
                     + w_save
@@ -1226,6 +1415,72 @@ impl OverlaySession {
                 let mut x = self.post_grip_rect.right + sc(4);
 
                 self.post_buttons.push(PostBarBtnBox {
+                    id: PostBarBtnId::ToggleToolHighlight,
+                    rect: RECT {
+                        left: x,
+                        top: y0,
+                        right: x + w_hl,
+                        bottom: y1,
+                    },
+                    gate: gates.act_annotate_highlight,
+                    visual: PostBtnVisual::MacGhostText,
+                    glyph: "\u{F407}",
+                    text: lbl_hl,
+                    is_active_toggle: hl_active,
+                });
+                x += w_hl + gap;
+
+                self.post_buttons.push(PostBarBtnBox {
+                    id: PostBarBtnId::ToggleToolThinking,
+                    rect: RECT {
+                        left: x,
+                        top: y0,
+                        right: x + w_thk,
+                        bottom: y1,
+                    },
+                    gate: gates.act_annotate_thinking,
+                    visual: PostBtnVisual::MacGhostText,
+                    glyph: "\u{E8BD}",
+                    text: lbl_thk,
+                    is_active_toggle: thk_active,
+                });
+                x += w_thk + gap;
+
+                self.post_buttons.push(PostBarBtnBox {
+                    id: PostBarBtnId::UndoAnnotation,
+                    rect: RECT {
+                        left: x,
+                        top: y0,
+                        right: x + icon_w,
+                        bottom: y1,
+                    },
+                    gate: gates.act_undo_annotation,
+                    visual: PostBtnVisual::MacGhostText,
+                    glyph: "\u{E7A7}",
+                    text: "",
+                    is_active_toggle: false,
+                });
+                x += icon_w + gap;
+
+                self.post_buttons.push(PostBarBtnBox {
+                    id: PostBarBtnId::RedoAnnotation,
+                    rect: RECT {
+                        left: x,
+                        top: y0,
+                        right: x + icon_w,
+                        bottom: y1,
+                    },
+                    gate: gates.act_redo_annotation,
+                    visual: PostBtnVisual::MacGhostText,
+                    glyph: "\u{E7A6}",
+                    text: "",
+                    is_active_toggle: false,
+                });
+                x += icon_w + div_gap;
+                self.post_divider3_x = x;
+                x += 1 + div_gap;
+
+                self.post_buttons.push(PostBarBtnBox {
                     id: PostBarBtnId::CopyOnly,
                     rect: RECT {
                         left: x,
@@ -1237,6 +1492,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::MacGhostText,
                     glyph: "\u{E8C8}",
                     text: lbl_copy,
+                    is_active_toggle: false,
                 });
                 x += w_copy + gap;
 
@@ -1252,6 +1508,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::MacGhostText,
                     glyph: "\u{E896}",
                     text: lbl_save,
+                    is_active_toggle: false,
                 });
                 x += w_save + gap;
 
@@ -1267,6 +1524,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::MacGhostText,
                     glyph: "\u{E722}",
                     text: lbl_retake,
+                    is_active_toggle: false,
                 });
                 x += w_redo + div_gap;
                 self.post_divider_x = x;
@@ -1284,6 +1542,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::MacFrostedPrimary,
                     glyph: "\u{F406}",
                     text: "Snipping Tool",
+                    is_active_toggle: false,
                 });
                 x += w_open + gap;
 
@@ -1300,6 +1559,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::MacCircleClose,
                     glyph: "\u{E711}",
                     text: "",
+                    is_active_toggle: false,
                 });
             }
 
@@ -1311,7 +1571,7 @@ impl OverlaySession {
                 let close_d = sc(30);
                 let gap = sc(4);
                 let track_pad = sc(3);
-                let track_w = track_pad * 2 + circle_d * 3 + gap * 2;
+                let track_w = track_pad * 2 + circle_d * 7 + gap * 6;
 
                 let dim_str = format!("{}×{}", sel.right - sel.left, sel.bottom - sel.top);
                 let dim_w = unsafe {
@@ -1361,10 +1621,34 @@ impl OverlaySession {
                 };
 
                 let mut tx = x + track_pad;
-                for (id, gl, gate) in [
-                    (PostBarBtnId::CopyOnly, "\u{E8C8}", gates.act_copy_only),
-                    (PostBarBtnId::SavePng, "\u{E896}", gates.act_save_png),
-                    (PostBarBtnId::Reselect, "\u{E722}", gates.act_reselect),
+                for (id, gl, gate, act) in [
+                    (
+                        PostBarBtnId::ToggleToolHighlight,
+                        "\u{F407}",
+                        gates.act_annotate_highlight,
+                        hl_active,
+                    ),
+                    (
+                        PostBarBtnId::ToggleToolThinking,
+                        "\u{E8BD}",
+                        gates.act_annotate_thinking,
+                        thk_active,
+                    ),
+                    (
+                        PostBarBtnId::UndoAnnotation,
+                        "\u{E7A7}",
+                        gates.act_undo_annotation,
+                        false,
+                    ),
+                    (
+                        PostBarBtnId::RedoAnnotation,
+                        "\u{E7A6}",
+                        gates.act_redo_annotation,
+                        false,
+                    ),
+                    (PostBarBtnId::CopyOnly, "\u{E8C8}", gates.act_copy_only, false),
+                    (PostBarBtnId::SavePng, "\u{E896}", gates.act_save_png, false),
+                    (PostBarBtnId::Reselect, "\u{E722}", gates.act_reselect, false),
                 ] {
                     self.post_buttons.push(PostBarBtnBox {
                         id,
@@ -1378,6 +1662,7 @@ impl OverlaySession {
                         visual: PostBtnVisual::GnomeTrackCircle,
                         glyph: gl,
                         text: "",
+                        is_active_toggle: act,
                     });
                     tx += circle_d + gap;
                 }
@@ -1403,6 +1688,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::GnomeBlueShutter,
                     glyph: "\u{F406}",
                     text: "",
+                    is_active_toggle: false,
                 });
                 x += shutter_d + sc(6);
 
@@ -1418,6 +1704,7 @@ impl OverlaySession {
                     visual: PostBtnVisual::GnomeCircleClose,
                     glyph: "\u{E711}",
                     text: "",
+                    is_active_toggle: false,
                 });
             }
 
@@ -1447,6 +1734,10 @@ impl OverlaySession {
                     + grip_w
                     + sc(4)
                     + ocr_w
+                    + div_gap * 2
+                    + 1
+                    + icon_d * 4
+                    + gap * 3
                     + div_gap * 2
                     + 1
                     + icon_d * 4
@@ -1484,9 +1775,56 @@ impl OverlaySession {
                     visual: PostBtnVisual::HuaweiSoftOcrChip,
                     glyph: "\u{EE6F}",
                     text: lbl_ocr,
+                    is_active_toggle: false,
                 });
                 x += ocr_w + div_gap;
                 self.post_divider_x = x;
+                x += 1 + div_gap;
+
+                for (id, gl, gate, act) in [
+                    (
+                        PostBarBtnId::ToggleToolHighlight,
+                        "\u{F407}",
+                        gates.act_annotate_highlight,
+                        hl_active,
+                    ),
+                    (
+                        PostBarBtnId::ToggleToolThinking,
+                        "\u{E8BD}",
+                        gates.act_annotate_thinking,
+                        thk_active,
+                    ),
+                    (
+                        PostBarBtnId::UndoAnnotation,
+                        "\u{E7A7}",
+                        gates.act_undo_annotation,
+                        false,
+                    ),
+                    (
+                        PostBarBtnId::RedoAnnotation,
+                        "\u{E7A6}",
+                        gates.act_redo_annotation,
+                        false,
+                    ),
+                ] {
+                    self.post_buttons.push(PostBarBtnBox {
+                        id,
+                        rect: RECT {
+                            left: x,
+                            top: cy - icon_d / 2,
+                            right: x + icon_d,
+                            bottom: cy + icon_d / 2,
+                        },
+                        gate,
+                        visual: PostBtnVisual::HuaweiCircleIcon,
+                        glyph: gl,
+                        text: "",
+                        is_active_toggle: act,
+                    });
+                    x += icon_d + gap;
+                }
+                x = x - gap + div_gap;
+                self.post_divider3_x = x;
                 x += 1 + div_gap;
 
                 for (id, gl, gate) in [
@@ -1507,6 +1845,7 @@ impl OverlaySession {
                         visual: PostBtnVisual::HuaweiCircleIcon,
                         glyph: gl,
                         text: "",
+                        is_active_toggle: false,
                     });
                     x += icon_d + gap;
                 }
@@ -1530,11 +1869,190 @@ impl OverlaySession {
                     visual: PostBtnVisual::HuaweiSolidCapsule,
                     glyph: "",
                     text: lbl_done,
+                    is_active_toggle: false,
                 });
             }
         }
 
+        self.rebuild_annot_subbar_layout(&sel, &sel_mon);
         self.update_hover_states();
+    }
+
+    fn rebuild_annot_subbar_layout(&mut self, sel: &RECT, sel_mon: &RECT) {
+        self.annot_subbar_rect = RECT::default();
+        self.annot_sub_divider_x = 0;
+        self.annot_sub_divider2_x = 0;
+        self.annot_sub_buttons.clear();
+
+        if self.video_mode {
+            return;
+        }
+
+        let selected_is_thinking = self
+            .selected_annot_idx
+            .and_then(|idx| self.annotations.get(idx))
+            .map(|it| matches!(it, AnnotationItem::ThinkingCloud { .. }))
+            .unwrap_or(false);
+
+        let show_thinking_palette = if selected_is_thinking {
+            true
+        } else if self.annot_tool == AnnotationTool::ThinkingCloud {
+            true
+        } else if matches!(
+            self.annot_tool,
+            AnnotationTool::HighlightShape | AnnotationTool::HighlightFreehand
+        ) {
+            false
+        } else if self.selected_annot_idx.is_some() {
+            false
+        } else {
+            return;
+        };
+
+        let has_selected_item = self
+            .selected_annot_idx
+            .map(|i| i < self.annotations.len())
+            .unwrap_or(false);
+
+        let s = self.post_bar_scale;
+        let sc = |px: i32| ((px as f32) * s).round() as i32;
+        let sub_h = sc(32);
+        let pad_x = sc(8);
+        let dot_sz = sc(20);
+        let shape_w = sc(28);
+        let gap = sc(6);
+        let del_extra = if has_selected_item {
+            sc(5) + 1 + sc(5) + shape_w
+        } else {
+            0
+        };
+
+        let total_w = if show_thinking_palette {
+            pad_x * 2 + dot_sz * 4 + gap * 3 + del_extra
+        } else {
+            pad_x * 2 + shape_w * 3 + gap * 2 + sc(10) + 1 + dot_sz * 4 + gap * 3 + del_extra
+        };
+
+        let bar_cx = (self.post_bar_rect.left + self.post_bar_rect.right) / 2;
+        let min_x = sel_mon.left + sc(8);
+        let max_x = (sel_mon.right - total_w - sc(8)).max(min_x);
+        let sub_left = (bar_cx - total_w / 2).clamp(min_x, max_x);
+
+        let bar_is_above_sel = self.post_bar_rect.bottom <= sel.top + sc(4);
+        let sub_top = if !bar_is_above_sel
+            && self.post_bar_rect.bottom + sc(6) + sub_h <= sel_mon.bottom - sc(6)
+        {
+            self.post_bar_rect.bottom + sc(6)
+        } else {
+            (self.post_bar_rect.top - sc(6) - sub_h).max(sel_mon.top + sc(6))
+        };
+
+        self.annot_subbar_rect = RECT {
+            left: sub_left,
+            top: sub_top,
+            right: sub_left + total_w,
+            bottom: sub_top + sub_h,
+        };
+
+        let cy = sub_top + sub_h / 2;
+        let mut x = sub_left + pad_x;
+
+        if show_thinking_palette {
+            let active_style = self
+                .selected_annot_idx
+                .and_then(|idx| match self.annotations.get(idx) {
+                    Some(AnnotationItem::ThinkingCloud { style_idx, .. }) => Some(*style_idx),
+                    _ => None,
+                })
+                .unwrap_or(self.thinking_style_idx);
+
+            for i in 0..THINKING_CLOUD_STYLES.len() {
+                self.annot_sub_buttons.push(AnnotSubBtnBox {
+                    action: AnnotSubAction::SelectThinkingStyle(i),
+                    rect: RECT {
+                        left: x,
+                        top: cy - dot_sz / 2,
+                        right: x + dot_sz,
+                        bottom: cy + dot_sz / 2,
+                    },
+                    selected: active_style == i,
+                });
+                x += dot_sz + gap;
+            }
+        } else {
+            let selected_item = self.selected_annot_idx.and_then(|i| self.annotations.get(i));
+            let is_freehand_sel = match selected_item {
+                Some(AnnotationItem::FreehandStroke { .. }) => true,
+                Some(AnnotationItem::HighlightBox { .. }) => false,
+                _ => self.annot_tool == AnnotationTool::HighlightFreehand,
+            };
+            let active_shape = match selected_item {
+                Some(AnnotationItem::HighlightBox { shape, .. }) => *shape,
+                _ => self.highlight_shape,
+            };
+            let active_rgb = match selected_item {
+                Some(AnnotationItem::HighlightBox { rgb, .. }) => *rgb,
+                Some(AnnotationItem::FreehandStroke { rgb, .. }) => *rgb,
+                _ => self.highlight_rgb,
+            };
+
+            for sh in [HighlightShape::RoundedRect, HighlightShape::Ellipse] {
+                self.annot_sub_buttons.push(AnnotSubBtnBox {
+                    action: AnnotSubAction::SelectHighlightShape(sh),
+                    rect: RECT {
+                        left: x,
+                        top: cy - sc(12),
+                        right: x + shape_w,
+                        bottom: cy + sc(12),
+                    },
+                    selected: !is_freehand_sel && active_shape == sh,
+                });
+                x += shape_w + gap;
+            }
+            self.annot_sub_buttons.push(AnnotSubBtnBox {
+                action: AnnotSubAction::SelectHighlightFreehand,
+                rect: RECT {
+                    left: x,
+                    top: cy - sc(12),
+                    right: x + shape_w,
+                    bottom: cy + sc(12),
+                },
+                selected: is_freehand_sel,
+            });
+            x += shape_w + sc(5);
+            self.annot_sub_divider_x = x;
+            x += 1 + sc(5);
+
+            for rgb in HIGHLIGHT_COLOR_PRESETS {
+                self.annot_sub_buttons.push(AnnotSubBtnBox {
+                    action: AnnotSubAction::SelectHighlightColor(rgb),
+                    rect: RECT {
+                        left: x,
+                        top: cy - dot_sz / 2,
+                        right: x + dot_sz,
+                        bottom: cy + dot_sz / 2,
+                    },
+                    selected: active_rgb == rgb,
+                });
+                x += dot_sz + gap;
+            }
+        }
+
+        if has_selected_item {
+            x = x - gap + sc(5);
+            self.annot_sub_divider2_x = x;
+            x += 1 + sc(5);
+            self.annot_sub_buttons.push(AnnotSubBtnBox {
+                action: AnnotSubAction::DeleteSelectedAnnotation,
+                rect: RECT {
+                    left: x,
+                    top: cy - sc(12),
+                    right: x + shape_w,
+                    bottom: cy + sc(12),
+                },
+                selected: false,
+            });
+        }
     }
 
     fn place_post_bar_near_selection(
@@ -1587,6 +2105,313 @@ impl OverlaySession {
         (bar_left, bar_top.clamp(min_y, max_y))
     }
 
+    fn push_undo_snapshot(&mut self, prev: Vec<AnnotationItem>) {
+        if prev != self.annotations {
+            if self.undo_stack.len() >= 64 {
+                self.undo_stack.remove(0);
+            }
+            self.undo_stack.push(prev);
+            self.redo_stack.clear();
+        }
+    }
+
+    fn clear_all_annotations(&mut self) {
+        self.commit_active_thinking_edit();
+        self.annotations.clear();
+        self.annot_cache.clear();
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.pending_pre_action_snapshot = None;
+        self.annot_drag_origin_pts.clear();
+        self.selected_annot_idx = None;
+        self.editing_annot_idx = None;
+        self.edit_sel_range = (0, 0);
+        self.annot_tool = AnnotationTool::None;
+        self.annot_sub_buttons.clear();
+        self.annot_subbar_rect = RECT::default();
+        self.hovered_annot_sub_idx = None;
+    }
+
+    fn delete_annotation_at(&mut self, mut idx: usize) {
+        if let Some(eidx) = self.editing_annot_idx {
+            if eidx == idx {
+                self.editing_annot_idx = None;
+                self.edit_sel_range = (0, 0);
+                self.pending_pre_action_snapshot = None;
+                unsafe {
+                    let _ = KillTimer(self.hwnd, TIMER_CARET_BLINK);
+                    if !self.hwnd.0.is_null() {
+                        let _ = SetFocus(self.hwnd);
+                    }
+                }
+            } else {
+                let old_len = self.annotations.len();
+                self.commit_active_thinking_edit();
+                if self.annotations.len() < old_len && eidx < idx {
+                    idx = idx.saturating_sub(1);
+                }
+            }
+        }
+        if idx >= self.annotations.len() {
+            return;
+        }
+        let before = self.annotations.clone();
+        self.annotations.remove(idx);
+        self.annot_cache.clear();
+        self.selected_annot_idx = None;
+        self.push_undo_snapshot(before);
+        self.rebuild_post_bar_layout();
+        self.schedule_adjust_clipboard_sync();
+        self.invalidate_full();
+    }
+
+    fn delete_all_annotations_undoable(&mut self) {
+        self.commit_active_thinking_edit();
+        if self.annotations.is_empty() {
+            return;
+        }
+        let before = self.annotations.clone();
+        self.annotations.clear();
+        self.annot_cache.clear();
+        self.selected_annot_idx = None;
+        self.push_undo_snapshot(before);
+        self.rebuild_post_bar_layout();
+        self.schedule_adjust_clipboard_sync();
+        self.invalidate_full();
+    }
+
+    fn start_editing_thinking_cloud(&mut self, idx: usize, select_all: bool) {
+        if self.editing_annot_idx == Some(idx) && !select_all {
+            unsafe {
+                if !self.text_edit_hwnd.0.is_null() {
+                    let _ = SetFocus(self.text_edit_hwnd);
+                }
+            }
+            self.pull_text_from_edit_hwnd();
+            return;
+        }
+        if self.editing_annot_idx.is_some() && self.editing_annot_idx != Some(idx) {
+            self.commit_active_thinking_edit();
+        }
+        if idx >= self.annotations.len() {
+            return;
+        }
+        if self.pending_pre_action_snapshot.is_none() {
+            self.pending_pre_action_snapshot = Some(self.annotations.clone());
+        }
+        let Some(AnnotationItem::ThinkingCloud { text, .. }) = self.annotations.get(idx) else {
+            return;
+        };
+        let norm_len = text.len();
+        let initial_txt = text.replace('\n', "\r\n");
+        self.selected_annot_idx = Some(idx);
+        self.editing_annot_idx = Some(idx);
+        self.caret_visible = true;
+        self.edit_sel_range = if select_all {
+            (0, norm_len)
+        } else {
+            (norm_len, norm_len)
+        };
+        unsafe {
+            if !self.text_edit_hwnd.0.is_null() {
+                let wide: Vec<u16> = initial_txt
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = SetWindowTextW(self.text_edit_hwnd, PCWSTR(wide.as_ptr()));
+                let char_len = wide.len().saturating_sub(1);
+                if select_all && char_len > 0 {
+                    let _ = SendMessageW(
+                        self.text_edit_hwnd,
+                        EM_SETSEL_MSG,
+                        WPARAM(0),
+                        LPARAM(char_len as isize),
+                    );
+                } else {
+                    let _ = SendMessageW(
+                        self.text_edit_hwnd,
+                        EM_SETSEL_MSG,
+                        WPARAM(char_len),
+                        LPARAM(char_len as isize),
+                    );
+                }
+                let _ = SetFocus(self.text_edit_hwnd);
+            }
+            let _ = SetTimer(self.hwnd, TIMER_CARET_BLINK, 500, None);
+        }
+        self.rebuild_post_bar_layout();
+        self.invalidate_full();
+    }
+
+    fn pull_text_from_edit_hwnd(&mut self) {
+        let Some(eidx) = self.editing_annot_idx else {
+            return;
+        };
+        if self.text_edit_hwnd.0.is_null() {
+            return;
+        }
+        let (raw_txt, sel_s_u16, sel_e_u16) = unsafe {
+            let mut s_u32: u32 = 0;
+            let mut e_u32: u32 = 0;
+            let _ = SendMessageW(
+                self.text_edit_hwnd,
+                EM_GETSEL_MSG,
+                WPARAM(&mut s_u32 as *mut u32 as usize),
+                LPARAM(&mut e_u32 as *mut u32 as isize),
+            );
+            let len = GetWindowTextLengthW(self.text_edit_hwnd);
+            let txt = if len <= 0 {
+                String::new()
+            } else {
+                let mut buf = vec![0u16; (len as usize) + 2];
+                let copied = GetWindowTextW(self.text_edit_hwnd, &mut buf);
+                String::from_utf16_lossy(&buf[..(copied.max(0) as usize)])
+            };
+            (txt, s_u32 as usize, e_u32 as usize)
+        };
+        let (normalized, sb, eb) =
+            map_crlf_utf16_sel_to_lf_bytes(&raw_txt, sel_s_u16, sel_e_u16);
+        self.edit_sel_range = (sb, eb);
+
+        let scale = self.post_bar_scale;
+        let mut old_bounds = RECT::default();
+        let mut new_bounds = RECT::default();
+        if let Some(item) = self.annotations.get_mut(eidx) {
+            old_bounds = item.visual_bounds_local(scale);
+            if let AnnotationItem::ThinkingCloud {
+                body_local, text, ..
+            } = item
+            {
+                let text_changed = *text != normalized;
+                if text_changed {
+                    *text = normalized;
+                    let body_w = (body_local.right - body_local.left).max(60);
+                    let cur_h = (body_local.bottom - body_local.top).max(36);
+                    let needed_h = measure_thinking_box_min_height(text, body_w, scale);
+                    if needed_h > cur_h {
+                        body_local.bottom = (body_local.top + needed_h).min(self.vh - 4);
+                    }
+                }
+            }
+            new_bounds = item.visual_bounds_local(scale);
+        }
+        self.caret_visible = true;
+        let dirty = inflate_rect(union_rect(old_bounds, new_bounds), 16, self.vw, self.vh);
+        if dirty.right > dirty.left && dirty.bottom > dirty.top {
+            unsafe {
+                let _ = InvalidateRect(self.hwnd, Some(&dirty), false);
+            }
+        } else {
+            self.invalidate_full();
+        }
+    }
+
+    fn commit_active_thinking_edit(&mut self) {
+        if self.editing_annot_idx.is_none() {
+            return;
+        }
+        self.pull_text_from_edit_hwnd();
+        self.editing_annot_idx = None;
+        self.edit_sel_range = (0, 0);
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER_CARET_BLINK);
+            if !self.hwnd.0.is_null() {
+                let _ = SetFocus(self.hwnd);
+            }
+        }
+        // Không tự động xóa ngầm Thinking Box khi chữ còn trống!
+        // Nhờ đó người dùng thoải mái kéo góc chỉnh kích thước, đổi màu đám mây hoặc di chuyển hộp trước khi gõ chữ
+        // mà không bao giờ bị mất hộp đột ngột (khi muốn xóa đã có sẵn nút [×], Delete/Backspace, [🗑] hoặc chuột phải).
+        if let Some(prev) = self.pending_pre_action_snapshot.take() {
+            self.push_undo_snapshot(prev);
+        }
+        self.rebuild_post_bar_layout();
+        self.schedule_adjust_clipboard_sync();
+        self.invalidate_full();
+    }
+
+    fn handle_annot_sub_click(&mut self, action: AnnotSubAction) {
+        if action == AnnotSubAction::DeleteSelectedAnnotation {
+            if let Some(sidx) = self.selected_annot_idx {
+                self.delete_annotation_at(sidx);
+            }
+            return;
+        }
+        // Nếu đang gõ trong Thinking Box mà bấm đổi màu đám mây trên thanh phụ -> đổi màu trực tiếp và giữ nguyên con trỏ gõ chữ!
+        if let AnnotSubAction::SelectThinkingStyle(st_idx) = action {
+            self.thinking_style_idx = st_idx;
+            if let Some(sidx) = self.selected_annot_idx {
+                let before = self.annotations.clone();
+                if let Some(AnnotationItem::ThinkingCloud { style_idx, .. }) =
+                    self.annotations.get_mut(sidx)
+                {
+                    *style_idx = st_idx;
+                }
+                if self.editing_annot_idx != Some(sidx) {
+                    self.push_undo_snapshot(before);
+                }
+            }
+            if self.editing_annot_idx.is_some() {
+                unsafe {
+                    if !self.text_edit_hwnd.0.is_null() {
+                        let _ = SetFocus(self.text_edit_hwnd);
+                    }
+                }
+            }
+            self.rebuild_post_bar_layout();
+            self.schedule_adjust_clipboard_sync();
+            self.invalidate_full();
+            return;
+        }
+
+        self.commit_active_thinking_edit();
+        let before = self.annotations.clone();
+        match action {
+            AnnotSubAction::SelectHighlightShape(sh) => {
+                self.highlight_shape = sh;
+                self.annot_tool = AnnotationTool::HighlightShape;
+                if let Some(sidx) = self.selected_annot_idx {
+                    if let Some(AnnotationItem::HighlightBox { shape, .. }) =
+                        self.annotations.get_mut(sidx)
+                    {
+                        *shape = sh;
+                    }
+                }
+            }
+            AnnotSubAction::SelectHighlightFreehand => {
+                self.annot_tool = AnnotationTool::HighlightFreehand;
+                self.selected_annot_idx = None;
+            }
+            AnnotSubAction::SelectHighlightColor(rgb_val) => {
+                self.highlight_rgb = rgb_val;
+                if let Some(sidx) = self.selected_annot_idx {
+                    match self.annotations.get_mut(sidx) {
+                        Some(AnnotationItem::HighlightBox { rgb, .. })
+                        | Some(AnnotationItem::FreehandStroke { rgb, .. }) => {
+                            *rgb = rgb_val;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            AnnotSubAction::SelectThinkingStyle(st_idx) => {
+                self.thinking_style_idx = st_idx;
+                if let Some(sidx) = self.selected_annot_idx {
+                    if let Some(AnnotationItem::ThinkingCloud { style_idx, .. }) =
+                        self.annotations.get_mut(sidx)
+                    {
+                        *style_idx = st_idx;
+                    }
+                }
+            }
+            AnnotSubAction::DeleteSelectedAnnotation => {}
+        }
+        self.push_undo_snapshot(before);
+        self.rebuild_post_bar_layout();
+        self.schedule_adjust_clipboard_sync();
+        self.invalidate_full();
+    }
+
     fn is_top_bar_visible(&self) -> bool {
         if matches!(self.phase, OverlayPhase::Hovering | OverlayPhase::DraggingTopBar) {
             return true;
@@ -1608,6 +2433,10 @@ impl OverlaySession {
                     | OverlayPhase::DraggingRect
                     | OverlayPhase::DraggingFreeform
                     | OverlayPhase::MovingOrResizing(_)
+                    | OverlayPhase::DrawingHighlight
+                    | OverlayPhase::DrawingFreehand
+                    | OverlayPhase::DrawingThinkingCloud
+                    | OverlayPhase::InteractingAnnotation { .. }
                     | OverlayPhase::PendingPress
                     | OverlayPhase::HandingOff
             )
@@ -1681,6 +2510,40 @@ impl OverlaySession {
                     scale: s,
                     text: t.tip_drag_bar().to_string(),
                 });
+            } else if let Some(sidx) = self.hovered_annot_sub_idx {
+                if let Some(sb) = self.annot_sub_buttons.get(sidx) {
+                    let sub_tip = match sb.action {
+                        AnnotSubAction::SelectHighlightShape(HighlightShape::RoundedRect) => {
+                            Some(t.ov_shape_rect())
+                        }
+                        AnnotSubAction::SelectHighlightShape(HighlightShape::Ellipse) => {
+                            Some(t.ov_shape_ellipse())
+                        }
+                        AnnotSubAction::SelectHighlightFreehand => Some(t.ov_shape_freehand()),
+                        AnnotSubAction::DeleteSelectedAnnotation => {
+                            Some(t.tip_delete_selected_annot())
+                        }
+                        _ => None,
+                    };
+                    if let Some(txt) = sub_tip {
+                        let sub_bar = self.annot_subbar_rect;
+                        let sub_below = sub_bar.bottom + sc(36) < self.vh
+                            && sub_bar.top >= self.post_bar_rect.bottom;
+                        let sy = if sub_below {
+                            sub_bar.bottom + sc(6)
+                        } else {
+                            (sub_bar.top - sc(34)).max(sc(6))
+                        };
+                        return Some(TooltipVisualSpec {
+                            anchor: TooltipAnchorId::AnnotSubBtn(sidx),
+                            center_x: (sb.rect.left + sb.rect.right) / 2,
+                            top_y: sy,
+                            above_bar: !sub_below,
+                            scale: s,
+                            text: txt.to_string(),
+                        });
+                    }
+                }
             }
         }
 
@@ -1754,8 +2617,13 @@ impl OverlaySession {
 
         if self.phase == OverlayPhase::AdjustingSelection {
             self.hovered_post_idx = self.post_buttons.iter().position(|b| pt_in_rect(p, &b.rect));
+            self.hovered_annot_sub_idx = self
+                .annot_sub_buttons
+                .iter()
+                .position(|b| pt_in_rect(p, &b.rect));
         } else {
             self.hovered_post_idx = None;
+            self.hovered_annot_sub_idx = None;
         }
 
         self.sync_tooltip_target();
@@ -1817,6 +2685,7 @@ impl OverlaySession {
 
         if self.multi_window_snaps.is_empty() {
             self.stop_glow_timer();
+            self.clear_all_annotations();
             self.discard_unconfirmed_autosave();
             self.selection_local = None;
             self.selected_window_snap = None;
@@ -1851,7 +2720,8 @@ impl OverlaySession {
         let allow_phase =
             self.phase == OverlayPhase::Hovering || self.is_ctrl_multi_hover_active();
         let over_post_bar = self.phase == OverlayPhase::AdjustingSelection
-            && pt_in_rect(self.cursor_local, &self.post_bar_rect);
+            && (pt_in_rect(self.cursor_local, &self.post_bar_rect)
+                || pt_in_rect(self.cursor_local, &self.annot_subbar_rect));
 
         if !allow_phase
             || over_post_bar
@@ -1943,9 +2813,6 @@ impl OverlaySession {
         if near(sel.right, cy) || ((pt.x - sel.right).abs() <= edge_tol && pt.y > sel.top && pt.y < sel.bottom) {
             return Some(ResizeHandle::Right);
         }
-        if pt.x > sel.left && pt.x < sel.right && pt.y > sel.top && pt.y < sel.bottom {
-            return Some(ResizeHandle::InsideMove);
-        }
         None
     }
 
@@ -2023,7 +2890,16 @@ impl OverlaySession {
         }
 
         if self.phase == OverlayPhase::AdjustingSelection {
+            if !self.annot_sub_buttons.is_empty() && pt_in_rect(pt, &self.annot_subbar_rect) {
+                if let Some(sidx) = self.hovered_annot_sub_idx {
+                    let act = self.annot_sub_buttons[sidx].action;
+                    self.handle_annot_sub_click(act);
+                }
+                return;
+            }
+
             if pt_in_rect(pt, &self.post_bar_rect) {
+                self.commit_active_thinking_edit();
                 if let Some(pidx) = self.hovered_post_idx {
                     let btn = self.post_buttons[pidx].clone();
                     if btn.gate.enabled {
@@ -2044,6 +2920,82 @@ impl OverlaySession {
                 return;
             }
 
+            // Ưu tiên Hit-Test trên các đối tượng ghi chú đã vẽ (theo thứ tự Z từ trên xuống dưới):
+            // - Nhấp nút đỏ `[×]` góc trên-phải -> xóa ngay trong 1 cú nhấp!
+            // - Nhấp vào viền (`MoveBorder`) -> thoát chế độ gõ chữ, chọn cả hộp để nhấn `Delete`/`Backspace` xóa ngay hoặc kéo di chuyển!
+            // - Nhấp vào lòng chữ (`EditTextInterior`) -> kéo thì di chuyển hộp, nhấp tại chỗ thì vào chế độ gõ / `Ctrl+A` chọn chữ!
+            if !self.video_mode {
+                let mut hit_annot: Option<(usize, AnnotationHitKind)> = None;
+                for idx in (0..self.annotations.len()).rev() {
+                    let is_sel = self.selected_annot_idx == Some(idx);
+                    if let Some(kind) =
+                        self.annotations[idx].hit_test_with_selection(pt, self.post_bar_scale, is_sel)
+                    {
+                        hit_annot = Some((idx, kind));
+                        break;
+                    }
+                }
+
+                if let Some((idx, kind)) = hit_annot {
+                    if kind == AnnotationHitKind::DeleteBadge {
+                        self.delete_annotation_at(idx);
+                        return;
+                    }
+
+                    // Nếu đang gõ ở một Thinking Box KHÁC (`eidx != idx`) thì chốt hộp cũ trước;
+                    // Còn nếu đang gõ chính hộp này (`eidx == idx`):
+                    // - Bấm kéo Góc chỉnh cỡ (`Resize`) hoặc Đầu nhọn (`DragTailTip`) -> giữ nguyên chế độ gõ chữ để kéo xong gõ tiếp ngay!
+                    // - Bấm vào Viền (`MoveBorder`) -> thoát chế độ gõ để chọn khung (nhấn Delete/Backspace xóa hộp ngay, không bao giờ tự mất hộp!).
+                    if let Some(eidx) = self.editing_annot_idx {
+                        if eidx != idx || kind == AnnotationHitKind::MoveBorder {
+                            self.commit_active_thinking_edit();
+                        } else {
+                            self.pull_text_from_edit_hwnd();
+                        }
+                    }
+
+                    if idx < self.annotations.len() {
+                        if self.pending_pre_action_snapshot.is_none() {
+                            self.pending_pre_action_snapshot = Some(self.annotations.clone());
+                        }
+                        self.selected_annot_idx = Some(idx);
+                        match &self.annotations[idx] {
+                            AnnotationItem::HighlightBox { rect_local, .. } => {
+                                self.annot_drag_origin_rect = *rect_local;
+                                self.annot_drag_origin_tail = POINT::default();
+                                self.annot_drag_origin_pts.clear();
+                            }
+                            AnnotationItem::FreehandStroke { pts_local, .. } => {
+                                self.annot_drag_origin_rect = RECT::default();
+                                self.annot_drag_origin_tail = POINT::default();
+                                self.annot_drag_origin_pts = pts_local.clone();
+                            }
+                            AnnotationItem::ThinkingCloud {
+                                body_local,
+                                tail_local,
+                                ..
+                            } => {
+                                self.annot_drag_origin_rect = *body_local;
+                                self.annot_drag_origin_tail = *tail_local;
+                                self.annot_drag_origin_pts.clear();
+                            }
+                        }
+                        self.phase = OverlayPhase::InteractingAnnotation { idx, kind };
+                        unsafe {
+                            SetCapture(self.hwnd);
+                        }
+                        self.rebuild_post_bar_layout();
+                        self.invalidate_full();
+                        return;
+                    }
+                }
+            }
+
+            // Nếu đang gõ chữ trong một Thinking Box mà bấm ra vùng trống bên ngoài -> chốt chữ trước khi vẽ mới!
+            if self.editing_annot_idx.is_some() {
+                self.commit_active_thinking_edit();
+            }
+
             // Giữ `Ctrl + Click` trong lúc đang chọn để cộng thêm / bỏ bớt cửa sổ (chỉ khi bật công tắc và ở Smart Select / Cửa sổ)!
             if is_vk_down(VK_CONTROL.0 as i32) && self.can_ctrl_multi_select_windows() {
                 self.refresh_hover_at_cursor();
@@ -2056,28 +3008,101 @@ impl OverlaySession {
                 return;
             }
 
+            // Ưu tiên kéo 4 góc / cạnh khung vùng chọn (cố định phần ruột vùng chọn, không di chuyển cả khung khi rê vào trong!)
             if self.freeform_pts.is_empty() {
                 if let Some(handle) = self.hit_test_selection_handles(pt) {
+                    self.selected_annot_idx = None;
                     self.drag_start_sel = self.selection_local.unwrap_or_default();
                     self.phase = OverlayPhase::MovingOrResizing(handle);
                     unsafe {
                         SetCapture(self.hwnd);
                     }
-                    self.invalidate_full();
-                    return;
-                }
-            } else if let Some(sel) = self.selection_local {
-                if pt_in_rect(pt, &sel) {
-                    self.drag_start_sel = sel;
-                    self.phase = OverlayPhase::MovingOrResizing(ResizeHandle::InsideMove);
-                    unsafe {
-                        SetCapture(self.hwnd);
-                    }
+                    self.rebuild_post_bar_layout();
                     self.invalidate_full();
                     return;
                 }
             }
 
+            if !self.video_mode {
+                // Chế độ 1 (mặc định ngay sau khi chụp): Khoanh khung chữ nhật bo góc / elip!
+                if self.annot_tool == AnnotationTool::HighlightShape {
+                    self.pending_pre_action_snapshot = Some(self.annotations.clone());
+                    self.selected_annot_idx = None;
+                    self.annotations.push(AnnotationItem::HighlightBox {
+                        rect_local: RECT {
+                            left: pt.x,
+                            top: pt.y,
+                            right: pt.x,
+                            bottom: pt.y,
+                        },
+                        shape: self.highlight_shape,
+                        rgb: self.highlight_rgb,
+                    });
+                    self.phase = OverlayPhase::DrawingHighlight;
+                    unsafe {
+                        SetCapture(self.hwnd);
+                    }
+                    self.rebuild_post_bar_layout();
+                    self.invalidate_full();
+                    return;
+                }
+
+                // Chế độ 2 (nhấn nút Khoanh lần nữa): Khoanh tự do theo nét kéo chuột!
+                if self.annot_tool == AnnotationTool::HighlightFreehand {
+                    self.pending_pre_action_snapshot = Some(self.annotations.clone());
+                    self.selected_annot_idx = None;
+                    self.annotations.push(AnnotationItem::FreehandStroke {
+                        pts_local: vec![pt],
+                        rgb: self.highlight_rgb,
+                    });
+                    self.phase = OverlayPhase::DrawingFreehand;
+                    unsafe {
+                        SetCapture(self.hwnd);
+                    }
+                    self.rebuild_post_bar_layout();
+                    self.invalidate_full();
+                    return;
+                }
+
+                // Công cụ `Thinking Box`: điểm nhấn chuột `pt` cố định là ĐẦU NHỌN chỉ vào đối tượng,
+                // kéo chuột lên trên sẽ tạo đám mây phía trên và kéo xuống dưới sẽ tạo đám mây phía dưới!
+                if self.annot_tool == AnnotationTool::ThinkingCloud {
+                    self.pending_pre_action_snapshot = Some(self.annotations.clone());
+                    self.selected_annot_idx = None;
+                    let clamp_bounds = self.selection_local.unwrap_or(self.active_mon_local);
+                    let body_local = compute_thinking_body_from_tip_drag(
+                        pt,
+                        pt,
+                        clamp_bounds,
+                        self.post_bar_scale,
+                    );
+                    self.annotations.push(AnnotationItem::ThinkingCloud {
+                        body_local,
+                        tail_local: pt,
+                        style_idx: self.thinking_style_idx,
+                        text: String::new(),
+                    });
+                    self.phase = OverlayPhase::DrawingThinkingCloud;
+                    unsafe {
+                        SetCapture(self.hwnd);
+                    }
+                    self.rebuild_post_bar_layout();
+                    self.invalidate_full();
+                    return;
+                }
+            }
+
+            self.selected_annot_idx = None;
+            // Nếu nhấp bên trong vùng chọn khi đã chủ động tắt công cụ ghi chú: giữ cố định vùng chọn (không di chuyển, không xóa vùng chọn)!
+            if let Some(sel) = self.selection_local {
+                if pt_in_rect(pt, &sel) {
+                    self.rebuild_post_bar_layout();
+                    self.invalidate_full();
+                    return;
+                }
+            }
+
+            self.clear_all_annotations();
             self.discard_unconfirmed_autosave();
             self.selection_local = None;
             self.selected_window_snap = None;
@@ -2107,6 +3132,11 @@ impl OverlaySession {
                 self.seg_anim_target = 0.0;
                 self.color_picker_active = false;
                 self.instant_ocr_mode = false;
+                if self.phase == OverlayPhase::AdjustingSelection
+                    && self.annot_tool == AnnotationTool::None
+                {
+                    self.annot_tool = AnnotationTool::HighlightShape;
+                }
                 self.rebuild_top_bar_layout();
                 self.rebuild_post_bar_layout();
                 if self.phase == OverlayPhase::AdjustingSelection {
@@ -2121,6 +3151,7 @@ impl OverlaySession {
                 self.invalidate_full();
             }
             TopBarBtnId::SegRecord => {
+                self.clear_all_annotations();
                 self.discard_unconfirmed_autosave();
                 self.video_mode = true;
                 self.seg_anim_target = 1.0;
@@ -2202,7 +3233,12 @@ impl OverlaySession {
         }
         if matches!(
             self.phase,
-            OverlayPhase::AdjustingSelection | OverlayPhase::DraggingPostBar
+            OverlayPhase::AdjustingSelection
+                | OverlayPhase::DraggingPostBar
+                | OverlayPhase::DrawingHighlight
+                | OverlayPhase::DrawingFreehand
+                | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::InteractingAnnotation { .. }
         ) {
             let mut pb_dirty = inflate_rect(self.post_bar_rect, pad_bar, self.vw, self.vh);
             pb_dirty.bottom = (self.post_bar_rect.bottom + ((56.0 * s).round() as i32)).min(self.vh);
@@ -2210,12 +3246,42 @@ impl OverlaySession {
             pb_dirty.left = (self.post_bar_rect.left - ((140.0 * s).round() as i32)).max(0);
             pb_dirty.right = (self.post_bar_rect.right + ((140.0 * s).round() as i32)).min(self.vw);
             u = union_rect(u, pb_dirty);
+            if !self.annot_sub_buttons.is_empty() {
+                u = union_rect(
+                    u,
+                    inflate_rect(self.annot_subbar_rect, pad_bar, self.vw, self.vh),
+                );
+            }
+        }
+        for it in &self.annotations {
+            let ab = it.visual_bounds_local(self.post_bar_scale);
+            u = union_rect(u, inflate_rect(ab, 16, self.vw, self.vh));
         }
         u
     }
 
+    fn active_dragging_annot_bounds(&self) -> Option<RECT> {
+        let s = self.post_bar_scale;
+        match self.phase {
+            OverlayPhase::DrawingHighlight
+            | OverlayPhase::DrawingFreehand
+            | OverlayPhase::DrawingThinkingCloud => {
+                self.annotations.last().map(|it| it.visual_bounds_local(s))
+            }
+            OverlayPhase::InteractingAnnotation { idx, .. } => {
+                self.annotations.get(idx).map(|it| it.visual_bounds_local(s))
+            }
+            _ => None,
+        }
+    }
+
     fn on_mouse_move(&mut self, pt: POINT) {
-        let old_dirty = self.compute_current_dirty_box();
+        let prev_annot_vb = self.active_dragging_annot_bounds();
+        let old_dirty = if prev_annot_vb.is_some() {
+            RECT::default()
+        } else {
+            self.compute_current_dirty_box()
+        };
         let clamped = POINT {
             x: pt.x.clamp(0, self.vw - 1),
             y: pt.y.clamp(0, self.vh - 1),
@@ -2322,6 +3388,174 @@ impl OverlaySession {
             OverlayPhase::MovingOrResizing(handle) => {
                 self.apply_move_or_resize(handle, clamped);
             }
+            OverlayPhase::DrawingHighlight => {
+                let mut end_x = clamped.x;
+                let mut end_y = clamped.y;
+                if is_vk_down(VK_SHIFT.0 as i32) {
+                    let dx = end_x - self.press_local.x;
+                    let dy = end_y - self.press_local.y;
+                    let side = dx.abs().max(dy.abs());
+                    end_x = (self.press_local.x + if dx < 0 { -side } else { side }).clamp(0, self.vw);
+                    end_y = (self.press_local.y + if dy < 0 { -side } else { side }).clamp(0, self.vh);
+                }
+                let nr = normalize_rect(
+                    self.press_local.x,
+                    self.press_local.y,
+                    end_x,
+                    end_y,
+                    self.vw,
+                    self.vh,
+                );
+                if let Some(AnnotationItem::HighlightBox { rect_local, .. }) =
+                    self.annotations.last_mut()
+                {
+                    *rect_local = nr;
+                }
+            }
+            OverlayPhase::DrawingFreehand => {
+                if let Some(AnnotationItem::FreehandStroke { pts_local, .. }) =
+                    self.annotations.last_mut()
+                {
+                    let add = match pts_local.last() {
+                        Some(last) => {
+                            let dx = clamped.x - last.x;
+                            let dy = clamped.y - last.y;
+                            dx * dx + dy * dy >= 4
+                        }
+                        None => true,
+                    };
+                    if add {
+                        pts_local.push(clamped);
+                    }
+                }
+            }
+            OverlayPhase::DrawingThinkingCloud => {
+                let clamp_bounds = self.selection_local.unwrap_or(self.active_mon_local);
+                let next_body = compute_thinking_body_from_tip_drag(
+                    self.press_local,
+                    clamped,
+                    clamp_bounds,
+                    self.post_bar_scale,
+                );
+                if let Some(AnnotationItem::ThinkingCloud {
+                    body_local,
+                    tail_local,
+                    ..
+                }) = self.annotations.last_mut()
+                {
+                    *tail_local = self.press_local;
+                    *body_local = next_body;
+                }
+            }
+            OverlayPhase::InteractingAnnotation { idx, kind } => {
+                let dx = clamped.x - self.press_local.x;
+                let dy = clamped.y - self.press_local.y;
+                let s = self.post_bar_scale;
+                let orig_rc = self.annot_drag_origin_rect;
+                let orig_tail = self.annot_drag_origin_tail;
+                if let Some(item) = self.annotations.get_mut(idx) {
+                    match (item, kind) {
+                        (
+                            AnnotationItem::HighlightBox { rect_local, .. },
+                            AnnotationHitKind::MoveBorder,
+                        ) => {
+                            *rect_local = RECT {
+                                left: orig_rc.left + dx,
+                                top: orig_rc.top + dy,
+                                right: orig_rc.right + dx,
+                                bottom: orig_rc.bottom + dy,
+                            };
+                        }
+                        (
+                            AnnotationItem::FreehandStroke { pts_local, .. },
+                            AnnotationHitKind::MoveBorder,
+                        ) => {
+                            if pts_local.len() == self.annot_drag_origin_pts.len() {
+                                for (dst, src) in
+                                    pts_local.iter_mut().zip(self.annot_drag_origin_pts.iter())
+                                {
+                                    dst.x = src.x + dx;
+                                    dst.y = src.y + dy;
+                                }
+                            }
+                        }
+                        (
+                            AnnotationItem::HighlightBox { rect_local, .. },
+                            AnnotationHitKind::Resize(rh),
+                        ) => {
+                            let min_sz = ((16.0 * s).round() as i32).max(12);
+                            *rect_local = apply_annot_rect_resize(
+                                orig_rc,
+                                rh,
+                                dx,
+                                dy,
+                                min_sz,
+                                min_sz,
+                                self.vw,
+                                self.vh,
+                            );
+                        }
+                        (
+                            AnnotationItem::ThinkingCloud {
+                                body_local,
+                                tail_local,
+                                ..
+                            },
+                            AnnotationHitKind::MoveBorder | AnnotationHitKind::EditTextInterior,
+                        ) => {
+                            *body_local = RECT {
+                                left: orig_rc.left + dx,
+                                top: orig_rc.top + dy,
+                                right: orig_rc.right + dx,
+                                bottom: orig_rc.bottom + dy,
+                            };
+                            *tail_local = POINT {
+                                x: orig_tail.x + dx,
+                                y: orig_tail.y + dy,
+                            };
+                        }
+                        (
+                            AnnotationItem::ThinkingCloud {
+                                body_local, text, ..
+                            },
+                            AnnotationHitKind::Resize(rh),
+                        ) => {
+                            let min_w = ((76.0 * s).round() as i32).max(64);
+                            let draft_w = match rh {
+                                AnnotResizeHandle::TopLeft
+                                | AnnotResizeHandle::BottomLeft
+                                | AnnotResizeHandle::Left => {
+                                    (orig_rc.right - (orig_rc.left + dx)).max(min_w)
+                                }
+                                AnnotResizeHandle::BottomRight | AnnotResizeHandle::Right => {
+                                    ((orig_rc.right + dx) - orig_rc.left).max(min_w)
+                                }
+                                AnnotResizeHandle::Top | AnnotResizeHandle::Bottom => {
+                                    (orig_rc.right - orig_rc.left).max(min_w)
+                                }
+                            };
+                            let min_h = measure_thinking_box_min_height(text, draft_w, s);
+                            *body_local = apply_annot_rect_resize(
+                                orig_rc,
+                                rh,
+                                dx,
+                                dy,
+                                min_w,
+                                min_h,
+                                self.vw,
+                                self.vh,
+                            );
+                        }
+                        (
+                            AnnotationItem::ThinkingCloud { tail_local, .. },
+                            AnnotationHitKind::DragTailTip,
+                        ) => {
+                            *tail_local = clamped;
+                        }
+                        _ => {}
+                    }
+                }
+            }
             OverlayPhase::AdjustingSelection => {
                 if self.is_ctrl_multi_hover_active() {
                     self.wheel_layer_offset = 0;
@@ -2335,6 +3569,18 @@ impl OverlaySession {
                 self.update_hover_states();
             }
             OverlayPhase::HandingOff => {}
+        }
+
+        // Tối ưu vùng bẩn cục bộ khi đang vẽ / kéo Ô khoanh hoặc Thinking Box:
+        // Chỉ Invalidate đúng hộp bao nhỏ của đối tượng đang kéo (~0.14 MB) thay vì toàn bộ vùng chụp 4K (33 MB)!
+        if let (Some(prev_ab), Some(next_ab)) = (prev_annot_vb, self.active_dragging_annot_bounds()) {
+            let local_dirty = inflate_rect(union_rect(prev_ab, next_ab), 20, self.vw, self.vh);
+            if local_dirty.right > local_dirty.left && local_dirty.bottom > local_dirty.top {
+                unsafe {
+                    let _ = InvalidateRect(self.hwnd, Some(&local_dirty), false);
+                }
+            }
+            return;
         }
 
         let new_dirty = self.compute_current_dirty_box();
@@ -2384,43 +3630,7 @@ impl OverlaySession {
         let dx = pt.x - self.press_local.x;
         let dy = pt.y - self.press_local.y;
 
-        if !self.freeform_pts.is_empty() && handle == ResizeHandle::InsideMove {
-            let w = s.right - s.left;
-            let h = s.bottom - s.top;
-            let nx = (s.left + dx).clamp(0, (self.vw - w).max(0));
-            let ny = (s.top + dy).clamp(0, (self.vh - h).max(0));
-            let real_dx = nx - s.left;
-            let real_dy = ny - s.top;
-            if real_dx != 0 || real_dy != 0 {
-                for p in &mut self.freeform_pts {
-                    p.x += real_dx;
-                    p.y += real_dy;
-                }
-                self.drag_start_sel = RECT {
-                    left: nx,
-                    top: ny,
-                    right: nx + w,
-                    bottom: ny + h,
-                };
-                self.press_local = pt;
-                self.selection_local = Some(self.drag_start_sel);
-            }
-            return;
-        }
-
         let next = match handle {
-            ResizeHandle::InsideMove => {
-                let w = s.right - s.left;
-                let h = s.bottom - s.top;
-                let nx = (s.left + dx).clamp(0, (self.vw - w).max(0));
-                let ny = (s.top + dy).clamp(0, (self.vh - h).max(0));
-                RECT {
-                    left: nx,
-                    top: ny,
-                    right: nx + w,
-                    bottom: ny + h,
-                }
-            }
             ResizeHandle::TopLeft => normalize_rect(s.left + dx, s.top + dy, s.right, s.bottom, self.vw, self.vh),
             ResizeHandle::Top => normalize_rect(s.left, s.top + dy, s.right, s.bottom, self.vw, self.vh),
             ResizeHandle::TopRight => normalize_rect(s.left, s.top + dy, s.right + dx, s.bottom, self.vw, self.vh),
@@ -2529,8 +3739,123 @@ impl OverlaySession {
                 }
                 self.phase = OverlayPhase::AdjustingSelection;
                 self.rebuild_post_bar_layout();
-                if !self.video_mode {
-                    self.sync_adjust_clipboard_and_autosave();
+                self.schedule_adjust_clipboard_sync();
+            }
+            OverlayPhase::DrawingHighlight => {
+                let keep = match self.annotations.last() {
+                    Some(AnnotationItem::HighlightBox { rect_local, .. }) => {
+                        (rect_local.right - rect_local.left) >= 6
+                            && (rect_local.bottom - rect_local.top) >= 6
+                    }
+                    _ => false,
+                };
+                if keep {
+                    self.selected_annot_idx = Some(self.annotations.len().saturating_sub(1));
+                    if let Some(prev) = self.pending_pre_action_snapshot.take() {
+                        self.push_undo_snapshot(prev);
+                    }
+                } else {
+                    self.annotations.pop();
+                    self.pending_pre_action_snapshot = None;
+                }
+                self.phase = OverlayPhase::AdjustingSelection;
+                self.rebuild_post_bar_layout();
+                if keep {
+                    self.schedule_adjust_clipboard_sync();
+                }
+            }
+            OverlayPhase::DrawingFreehand => {
+                let keep = match self.annotations.last() {
+                    Some(AnnotationItem::FreehandStroke { pts_local, .. }) => {
+                        if pts_local.len() < 2 {
+                            false
+                        } else if let Some(b) = bounds_of_points(pts_local) {
+                            (b.right - b.left) >= 5 || (b.bottom - b.top) >= 5
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                };
+                if keep {
+                    if let Some(AnnotationItem::FreehandStroke { pts_local, .. }) =
+                        self.annotations.last_mut()
+                    {
+                        *pts_local = smooth_freehand_points(pts_local);
+                    }
+                    self.selected_annot_idx = Some(self.annotations.len().saturating_sub(1));
+                    if let Some(prev) = self.pending_pre_action_snapshot.take() {
+                        self.push_undo_snapshot(prev);
+                    }
+                } else {
+                    self.annotations.pop();
+                    self.pending_pre_action_snapshot = None;
+                }
+                self.phase = OverlayPhase::AdjustingSelection;
+                self.rebuild_post_bar_layout();
+                if keep {
+                    self.schedule_adjust_clipboard_sync();
+                }
+            }
+            OverlayPhase::DrawingThinkingCloud => {
+                let clamp_bounds = self.selection_local.unwrap_or(self.active_mon_local);
+                let final_body = compute_thinking_body_from_tip_drag(
+                    self.press_local,
+                    self.cursor_local,
+                    clamp_bounds,
+                    self.post_bar_scale,
+                );
+                if let Some(AnnotationItem::ThinkingCloud {
+                    body_local,
+                    tail_local,
+                    ..
+                }) = self.annotations.last_mut()
+                {
+                    *tail_local = self.press_local;
+                    *body_local = final_body;
+                }
+                let new_idx = self.annotations.len().saturating_sub(1);
+                self.phase = OverlayPhase::AdjustingSelection;
+                // Giữ nguyên `pending_pre_action_snapshot` để khi gõ xong chữ sẽ gom trọn thao tác tạo + chữ thành 1 bước Undo gọn!
+                self.start_editing_thinking_cloud(new_idx, false);
+            }
+            OverlayPhase::InteractingAnnotation { idx, kind } => {
+                let moved_px = (self.cursor_local.x - self.press_local.x).abs()
+                    + (self.cursor_local.y - self.press_local.y).abs();
+                self.phase = OverlayPhase::AdjustingSelection;
+                if kind == AnnotationHitKind::EditTextInterior
+                    && moved_px <= 3
+                    && matches!(
+                        self.annotations.get(idx),
+                        Some(AnnotationItem::ThinkingCloud { .. })
+                    )
+                {
+                    if self.editing_annot_idx != Some(idx) {
+                        self.pending_pre_action_snapshot = None;
+                    }
+                    self.start_editing_thinking_cloud(idx, false);
+                } else if self.editing_annot_idx == Some(idx) {
+                    // Vừa kéo thay đổi kích thước (`Resize`) hoặc chỉnh đuôi (`DragTailTip`) của Thinking Box đang gõ:
+                    // Trả lại tiêu điểm bàn phím cho `text_edit_hwnd` ngay để người dùng gõ chữ tiếp liền mạch!
+                    unsafe {
+                        if !self.text_edit_hwnd.0.is_null() {
+                            let _ = SetFocus(self.text_edit_hwnd);
+                        }
+                    }
+                    self.rebuild_post_bar_layout();
+                    if moved_px > 0 {
+                        self.schedule_adjust_clipboard_sync();
+                    }
+                } else {
+                    if let Some(prev) = self.pending_pre_action_snapshot.take() {
+                        if moved_px > 0 {
+                            self.push_undo_snapshot(prev);
+                        }
+                    }
+                    self.rebuild_post_bar_layout();
+                    if moved_px > 0 {
+                        self.schedule_adjust_clipboard_sync();
+                    }
                 }
             }
             _ => {}
@@ -2557,7 +3882,7 @@ impl OverlaySession {
             sel.bottom - sel.top,
         )?;
 
-        if self.freeform_pts.len() >= 3 {
+        let (out_w, out_h, mut out_bgra, pad_x, pad_y) = if self.freeform_pts.len() >= 3 {
             apply_freeform_polygon_mask(
                 &mut bgra,
                 sel.left,
@@ -2566,7 +3891,7 @@ impl OverlaySession {
                 ch,
                 &self.freeform_pts,
             );
-            Some((cw, ch, bgra))
+            (cw, ch, bgra, 0, 0)
         } else if !self.multi_window_snaps.is_empty() {
             let specs: Vec<MultiWindowSliceSpec> = self
                 .multi_window_snaps
@@ -2592,7 +3917,7 @@ impl OverlaySession {
             } else {
                 self.config.window_corner_bg
             };
-            Some(process_multi_window_bgra(
+            let (ow, oh, ob) = process_multi_window_bgra(
                 cw,
                 ch,
                 bgra,
@@ -2600,10 +3925,17 @@ impl OverlaySession {
                 max_dpi,
                 bg_mode,
                 self.config.window_shadow,
-            ))
+            );
+            let (px, py) = if ow > cw && oh > ch {
+                let s = max_dpi.clamp(1.0, 3.0);
+                ((24.0 * s).round() as i32, (16.0 * s).round() as i32)
+            } else {
+                (0, 0)
+            };
+            (ow, oh, ob, px, py)
         } else if let Some((snap_rc, dpi_scale, corner_r)) = self.selected_window_snap {
             if sel == snap_rc {
-                Some(process_snapped_window_bgra(
+                let (ow, oh, ob) = process_snapped_window_bgra(
                     cw,
                     ch,
                     bgra,
@@ -2611,13 +3943,36 @@ impl OverlaySession {
                     dpi_scale,
                     self.config.window_corner_bg,
                     self.config.window_shadow,
-                ))
+                );
+                let (px, py) = if ow > cw && oh > ch {
+                    let s = dpi_scale.clamp(1.0, 3.0);
+                    ((24.0 * s).round() as i32, (16.0 * s).round() as i32)
+                } else {
+                    (0, 0)
+                };
+                (ow, oh, ob, px, py)
             } else {
-                Some((cw, ch, bgra))
+                (cw, ch, bgra, 0, 0)
             }
         } else {
-            Some((cw, ch, bgra))
+            (cw, ch, bgra, 0, 0)
+        };
+
+        if !self.annotations.is_empty() {
+            render_annotations_onto_bgra(
+                &mut out_bgra,
+                out_w as i32,
+                out_h as i32,
+                &self.annotations,
+                -sel.left + pad_x,
+                -sel.top + pad_y,
+                self.post_bar_scale,
+                None,
+                None,
+            );
         }
+
+        Some((out_w, out_h, out_bgra))
     }
 
     fn discard_unconfirmed_autosave(&mut self) {
@@ -2626,7 +3981,40 @@ impl OverlaySession {
         }
     }
 
+    fn schedule_adjust_clipboard_sync(&mut self) {
+        if self.video_mode || self.closing || !self.has_valid_selection() {
+            return;
+        }
+        self.clipboard_sync_pending = true;
+        unsafe {
+            if !self.hwnd.0.is_null() {
+                let _ = SetTimer(self.hwnd, TIMER_CLIPBOARD_SYNC, 200, None);
+            }
+        }
+    }
+
+    fn flush_pending_adjust_clipboard_sync(&mut self) {
+        if !self.clipboard_sync_pending {
+            return;
+        }
+        self.clipboard_sync_pending = false;
+        unsafe {
+            if !self.hwnd.0.is_null() {
+                let _ = KillTimer(self.hwnd, TIMER_CLIPBOARD_SYNC);
+            }
+        }
+        if !self.video_mode && !self.closing && self.has_valid_selection() {
+            self.sync_adjust_clipboard_and_autosave();
+        }
+    }
+
     fn sync_adjust_clipboard_and_autosave(&mut self) {
+        self.clipboard_sync_pending = false;
+        unsafe {
+            if !self.hwnd.0.is_null() {
+                let _ = KillTimer(self.hwnd, TIMER_CLIPBOARD_SYNC);
+            }
+        }
         if let Some((cw, ch, bgra)) = self.extract_final_selection_bgra() {
             let copied = copy_bgra_to_clipboard(self.hwnd, cw, ch, &bgra).is_ok();
             let mut saved_fname: Option<String> = None;
@@ -2665,6 +4053,10 @@ impl OverlaySession {
     fn enter_frozen_adjust_phase(&mut self) {
         self.phase = OverlayPhase::AdjustingSelection;
         self.glow_phase = 0.0;
+        if !self.video_mode {
+            // Mặc định bật sẵn nút `Khoanh khung` trên thanh hậu kỳ để người dùng khoanh ngay không cần bấm thêm nút!
+            self.annot_tool = AnnotationTool::HighlightShape;
+        }
         self.rebuild_post_bar_layout();
         if !self.video_mode {
             // Đúng chuẩn "Chép vào Clipboard và hiện thanh chỉnh sửa":
@@ -2715,10 +4107,58 @@ impl OverlaySession {
 
     fn execute_post_action(&mut self, btn_id: PostBarBtnId) {
         match btn_id {
+            PostBarBtnId::ToggleToolHighlight => {
+                self.commit_active_thinking_edit();
+                // Luân chuyển 2 chế độ Khoanh: đang ở Khoanh khung -> nhấn lần nữa sang Khoanh tự do (và ngược lại)!
+                self.annot_tool = match self.annot_tool {
+                    AnnotationTool::HighlightShape => AnnotationTool::HighlightFreehand,
+                    _ => AnnotationTool::HighlightShape,
+                };
+                self.selected_annot_idx = None;
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+            }
+            PostBarBtnId::ToggleToolThinking => {
+                self.commit_active_thinking_edit();
+                self.annot_tool = if self.annot_tool == AnnotationTool::ThinkingCloud {
+                    AnnotationTool::HighlightShape
+                } else {
+                    AnnotationTool::ThinkingCloud
+                };
+                self.selected_annot_idx = None;
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+            }
+            PostBarBtnId::UndoAnnotation => {
+                self.commit_active_thinking_edit();
+                if let Some(prev) = self.undo_stack.pop() {
+                    let cur = std::mem::replace(&mut self.annotations, prev);
+                    self.redo_stack.push(cur);
+                    self.annot_cache.clear();
+                    self.selected_annot_idx = None;
+                    self.rebuild_post_bar_layout();
+                    self.schedule_adjust_clipboard_sync();
+                    self.invalidate_full();
+                }
+            }
+            PostBarBtnId::RedoAnnotation => {
+                self.commit_active_thinking_edit();
+                if let Some(next) = self.redo_stack.pop() {
+                    let cur = std::mem::replace(&mut self.annotations, next);
+                    self.undo_stack.push(cur);
+                    self.annot_cache.clear();
+                    self.selected_annot_idx = None;
+                    self.rebuild_post_bar_layout();
+                    self.schedule_adjust_clipboard_sync();
+                    self.invalidate_full();
+                }
+            }
             PostBarBtnId::FinishDefault => {
+                self.commit_active_thinking_edit();
                 self.execute_default_confirm();
             }
             PostBarBtnId::Cancel => {
+                self.clear_all_annotations();
                 self.discard_unconfirmed_autosave();
                 self.close_overlay();
             }
@@ -2743,6 +4183,7 @@ impl OverlaySession {
             PostBarBtnId::SwitchToPhoto => {
                 self.video_mode = false;
                 self.seg_anim_target = 0.0;
+                self.annot_tool = AnnotationTool::HighlightShape;
                 self.rebuild_top_bar_layout();
                 self.rebuild_post_bar_layout();
                 self.sync_adjust_clipboard_and_autosave();
@@ -2780,6 +4221,7 @@ impl OverlaySession {
             }
             PostBarBtnId::Reselect => {
                 self.stop_glow_timer();
+                self.clear_all_annotations();
                 self.discard_unconfirmed_autosave();
                 self.selection_local = None;
                 self.selected_window_snap = None;
@@ -2792,6 +4234,7 @@ impl OverlaySession {
                 self.invalidate_full();
             }
             PostBarBtnId::CopyOnly | PostBarBtnId::SavePng | PostBarBtnId::OpenSnipOcr => {
+                self.commit_active_thinking_edit();
                 if !self.has_valid_selection() {
                     return;
                 }
@@ -2878,7 +4321,102 @@ impl OverlaySession {
         }
     }
 
-    fn on_rbutton_up(&mut self) {
+    fn show_annotation_context_menu(&mut self, mut idx: usize, pt_local: POINT) {
+        if let Some(eidx) = self.editing_annot_idx {
+            if eidx == idx {
+                self.pull_text_from_edit_hwnd();
+                self.editing_annot_idx = None;
+                self.edit_sel_range = (0, 0);
+                unsafe {
+                    let _ = KillTimer(self.hwnd, TIMER_CARET_BLINK);
+                    if !self.hwnd.0.is_null() {
+                        let _ = SetFocus(self.hwnd);
+                    }
+                }
+                if let Some(prev) = self.pending_pre_action_snapshot.take() {
+                    self.push_undo_snapshot(prev);
+                }
+            } else {
+                let old_len = self.annotations.len();
+                self.commit_active_thinking_edit();
+                if self.annotations.len() < old_len && eidx < idx {
+                    idx = idx.saturating_sub(1);
+                }
+            }
+        }
+        if idx >= self.annotations.len() {
+            return;
+        }
+
+        self.selected_annot_idx = Some(idx);
+        self.rebuild_post_bar_layout();
+        self.invalidate_full();
+
+        let is_thinking = matches!(
+            self.annotations.get(idx),
+            Some(AnnotationItem::ThinkingCloud { .. })
+        );
+        let has_multiple = self.annotations.len() > 1;
+        let t = Tr(self.lang);
+
+        let cmd = unsafe {
+            let Ok(hmenu) = CreatePopupMenu() else {
+                return;
+            };
+            if is_thinking {
+                let edit_w: Vec<u16> = t
+                    .menu_annot_edit_text()
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = AppendMenuW(hmenu, MF_STRING, 1, PCWSTR(edit_w.as_ptr()));
+            }
+            let del_w: Vec<u16> = t
+                .menu_annot_delete_item()
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let _ = AppendMenuW(hmenu, MF_STRING, 2, PCWSTR(del_w.as_ptr()));
+
+            if has_multiple {
+                let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
+                let clear_w: Vec<u16> = t
+                    .menu_annot_delete_all()
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = AppendMenuW(hmenu, MF_STRING, 3, PCWSTR(clear_w.as_ptr()));
+            }
+
+            let _ = SetForegroundWindow(self.hwnd);
+            let picked = TrackPopupMenu(
+                hmenu,
+                TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+                self.vx + pt_local.x,
+                self.vy + pt_local.y,
+                0,
+                self.hwnd,
+                None,
+            );
+            let _ = DestroyMenu(hmenu);
+            picked.0
+        };
+
+        match cmd {
+            1 => self.start_editing_thinking_cloud(idx, true),
+            2 => self.delete_annotation_at(idx),
+            3 => self.delete_all_annotations_undoable(),
+            _ => {
+                self.invalidate_full();
+            }
+        }
+    }
+
+    fn on_rbutton_up(&mut self, pt: POINT) {
+        self.cursor_local = POINT {
+            x: pt.x.clamp(0, self.vw - 1),
+            y: pt.y.clamp(0, self.vh - 1),
+        };
         unsafe {
             let _ = ReleaseCapture();
         }
@@ -2896,12 +4434,62 @@ impl OverlaySession {
             return;
         }
         match self.phase {
+            OverlayPhase::DrawingHighlight
+            | OverlayPhase::DrawingFreehand
+            | OverlayPhase::DrawingThinkingCloud => {
+                self.annotations.pop();
+                self.annot_cache.clear();
+                self.pending_pre_action_snapshot = None;
+                self.phase = OverlayPhase::AdjustingSelection;
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+            }
+            OverlayPhase::InteractingAnnotation { .. } => {
+                if let Some(prev) = self.pending_pre_action_snapshot.take() {
+                    self.annotations = prev;
+                    self.annot_cache.clear();
+                }
+                self.phase = OverlayPhase::AdjustingSelection;
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+            }
+            OverlayPhase::AdjustingSelection => {
+                // Nếu chuột phải trúng vào viền hoặc thân của một Thinking Box / Ô khoanh / Khoanh tự do:
+                // Mở ngay Menu ngữ cảnh (Sửa chữ / Xóa ghi chú này / Xóa toàn bộ ghi chú) thay vì hủy vùng chụp!
+                if !self.video_mode {
+                    let hit_idx = (0..self.annotations.len()).rev().find(|&idx| {
+                        self.annotations[idx]
+                            .hit_test_for_context_menu(self.cursor_local, self.post_bar_scale)
+                    });
+                    if let Some(idx) = hit_idx {
+                        let p = self.cursor_local;
+                        self.show_annotation_context_menu(idx, p);
+                        return;
+                    }
+                    if self.editing_annot_idx.is_some() {
+                        self.commit_active_thinking_edit();
+                        return;
+                    }
+                }
+                self.stop_glow_timer();
+                self.clear_all_annotations();
+                self.discard_unconfirmed_autosave();
+                self.selection_local = None;
+                self.selected_window_snap = None;
+                self.multi_window_snaps.clear();
+                self.freeform_pts.clear();
+                self.post_buttons.clear();
+                self.phase = OverlayPhase::Hovering;
+                self.refresh_hover_at_cursor();
+                self.update_hover_states();
+                self.invalidate_full();
+            }
             OverlayPhase::DraggingRect
             | OverlayPhase::DraggingFreeform
             | OverlayPhase::PendingPress
-            | OverlayPhase::AdjustingSelection
             | OverlayPhase::DraggingPostBar => {
                 self.stop_glow_timer();
+                self.clear_all_annotations();
                 self.discard_unconfirmed_autosave();
                 self.selection_local = None;
                 self.selected_window_snap = None;
@@ -2925,11 +4513,39 @@ impl OverlaySession {
     }
 
     fn on_key_down(&mut self, vk: u32) {
+        if self.editing_annot_idx.is_some() {
+            // Phòng trường hợp tiêu điểm tạm rơi về cửa sổ cha `self.hwnd` trong lúc đang sửa Thinking Box:
+            // Chuyển tiếp `Ctrl + A`, `Enter`, `Escape` và trả ngay Focus về `text_edit_hwnd`!
+            if vk == VK_ESCAPE.0 as u32 {
+                self.commit_active_thinking_edit();
+                return;
+            }
+            if vk == VK_RETURN.0 as u32 && !is_vk_down(VK_SHIFT.0 as i32) {
+                self.commit_active_thinking_edit();
+                return;
+            }
+            unsafe {
+                if !self.text_edit_hwnd.0.is_null() {
+                    let _ = SetFocus(self.text_edit_hwnd);
+                    if vk == 0x41 && is_vk_down(VK_CONTROL.0 as i32) {
+                        let _ = SendMessageW(
+                            self.text_edit_hwnd,
+                            EM_SETSEL_MSG,
+                            WPARAM(0),
+                            LPARAM(-1),
+                        );
+                        self.pull_text_from_edit_hwnd();
+                    }
+                }
+            }
+            return;
+        }
         if vk == VK_ESCAPE.0 as u32 {
             if self.mode_menu_open {
                 self.mode_menu_open = false;
                 self.invalidate_full();
             } else {
+                self.clear_all_annotations();
                 self.discard_unconfirmed_autosave();
                 self.close_overlay();
             }
@@ -2944,8 +4560,27 @@ impl OverlaySession {
             }
             return;
         }
+        let ctrl_down = is_vk_down(VK_CONTROL.0 as i32);
+        // Phím `R` / `B` khi đang tinh chỉnh ảnh: bật/tắt nhanh `Khoanh vùng` và `Thinking Box`;
+        // Phím `Delete` hoặc `Backspace` khi đã chọn một Thinking Box / Ô khoanh: xóa ngay đối tượng đó!
+        if !ctrl_down && !self.video_mode && self.phase == OverlayPhase::AdjustingSelection {
+            if vk == 0x52 {
+                self.execute_post_action(PostBarBtnId::ToggleToolHighlight);
+                return;
+            }
+            if vk == 0x42 {
+                self.execute_post_action(PostBarBtnId::ToggleToolThinking);
+                return;
+            }
+            if vk == VK_DELETE.0 as u32 || vk == VK_BACK.0 as u32 {
+                if let Some(sidx) = self.selected_annot_idx {
+                    self.delete_annotation_at(sidx);
+                    return;
+                }
+            }
+        }
         // Phím `T` (0x54): Xoay vòng nóng giữa các bộ Theme hậu kỳ ngay lúc đang căn chỉnh ảnh!
-        if vk == 0x54 && !self.video_mode && self.phase == OverlayPhase::AdjustingSelection {
+        if !ctrl_down && vk == 0x54 && !self.video_mode && self.phase == OverlayPhase::AdjustingSelection {
             self.post_theme = self.post_theme.next_cycle();
             self.rebuild_post_bar_layout();
             self.invalidate_full();
@@ -2955,7 +4590,19 @@ impl OverlaySession {
             self.execute_default_confirm();
             return;
         }
-        if !self.video_mode && is_vk_down(VK_CONTROL.0 as i32) && self.has_valid_selection() {
+        if !self.video_mode && ctrl_down && self.has_valid_selection() {
+            if vk == 0x5A {
+                if is_vk_down(VK_SHIFT.0 as i32) {
+                    self.execute_post_action(PostBarBtnId::RedoAnnotation);
+                } else {
+                    self.execute_post_action(PostBarBtnId::UndoAnnotation);
+                }
+                return;
+            }
+            if vk == 0x59 && !is_vk_down(VK_SHIFT.0 as i32) {
+                self.execute_post_action(PostBarBtnId::RedoAnnotation);
+                return;
+            }
             if vk == 0x43 {
                 self.execute_post_action(PostBarBtnId::CopyOnly);
                 return;
@@ -2966,62 +4613,50 @@ impl OverlaySession {
             }
         }
 
-        if self.phase == OverlayPhase::AdjustingSelection && self.freeform_pts.is_empty() {
-            if let Some(mut r) = self.selection_local {
-                let step = if is_vk_down(VK_SHIFT.0 as i32) { 10 } else { 1 };
-                let resize_edge = is_vk_down(VK_CONTROL.0 as i32);
-                let mut moved = true;
-                match vk {
-                    x if x == VK_LEFT.0 as u32 => {
-                        if resize_edge {
-                            r.right = (r.right - step).max(r.left + 2);
-                        } else {
-                            let d = step.min(r.left);
-                            r.left -= d;
-                            r.right -= d;
-                        }
+        if self.phase == OverlayPhase::AdjustingSelection {
+            let step = if is_vk_down(VK_SHIFT.0 as i32) { 10 } else { 1 };
+            // Nếu đang chọn một đối tượng ghi chú: phím mũi tên tinh chỉnh vị trí ghi chú đó từng pixel!
+            if !is_vk_down(VK_CONTROL.0 as i32) {
+                if let Some(sidx) = self.selected_annot_idx {
+                    let (dx, dy) = match vk {
+                        x if x == VK_LEFT.0 as u32 => (-step, 0),
+                        x if x == VK_RIGHT.0 as u32 => (step, 0),
+                        x if x == VK_UP.0 as u32 => (0, -step),
+                        x if x == VK_DOWN.0 as u32 => (0, step),
+                        _ => (0, 0),
+                    };
+                    if (dx != 0 || dy != 0) && sidx < self.annotations.len() {
+                        let before = self.annotations.clone();
+                        self.annotations[sidx].translate(dx, dy);
+                        self.push_undo_snapshot(before);
+                        self.rebuild_post_bar_layout();
+                        self.schedule_adjust_clipboard_sync();
+                        self.invalidate_full();
+                        return;
                     }
-                    x if x == VK_RIGHT.0 as u32 => {
-                        if resize_edge {
-                            r.right = (r.right + step).min(self.vw);
-                        } else {
-                            let d = step.min(self.vw - r.right);
-                            r.left += d;
-                            r.right += d;
-                        }
-                    }
-                    x if x == VK_UP.0 as u32 => {
-                        if resize_edge {
-                            r.bottom = (r.bottom - step).max(r.top + 2);
-                        } else {
-                            let d = step.min(r.top);
-                            r.top -= d;
-                            r.bottom -= d;
-                        }
-                    }
-                    x if x == VK_DOWN.0 as u32 => {
-                        if resize_edge {
-                            r.bottom = (r.bottom + step).min(self.vh);
-                        } else {
-                            let d = step.min(self.vh - r.bottom);
-                            r.top += d;
-                            r.bottom += d;
-                        }
-                    }
-                    _ => moved = false,
                 }
-                if moved {
-                    if let Some((snap_rc, _, _)) = self.selected_window_snap {
-                        if r != snap_rc {
-                            self.selected_window_snap = None;
+            } else if self.freeform_pts.is_empty() {
+                // Giữ `Ctrl + Mũi tên` để co giãn biên vùng chọn (giữ cố định góc trên-trái, không dịch chuyển cả vùng chọn)
+                if let Some(mut r) = self.selection_local {
+                    let mut resized = true;
+                    match vk {
+                        x if x == VK_LEFT.0 as u32 => r.right = (r.right - step).max(r.left + 2),
+                        x if x == VK_RIGHT.0 as u32 => r.right = (r.right + step).min(self.vw),
+                        x if x == VK_UP.0 as u32 => r.bottom = (r.bottom - step).max(r.top + 2),
+                        x if x == VK_DOWN.0 as u32 => r.bottom = (r.bottom + step).min(self.vh),
+                        _ => resized = false,
+                    }
+                    if resized {
+                        if let Some((snap_rc, _, _)) = self.selected_window_snap {
+                            if r != snap_rc {
+                                self.selected_window_snap = None;
+                            }
                         }
+                        self.selection_local = Some(r);
+                        self.rebuild_post_bar_layout();
+                        self.schedule_adjust_clipboard_sync();
+                        self.invalidate_full();
                     }
-                    self.selection_local = Some(r);
-                    self.rebuild_post_bar_layout();
-                    if !self.video_mode {
-                        self.sync_adjust_clipboard_and_autosave();
-                    }
-                    self.invalidate_full();
                 }
             }
         }
@@ -3088,11 +4723,29 @@ impl OverlaySession {
                             }
                             OverlayPhase::PendingPress
                             | OverlayPhase::DraggingRect
-                            | OverlayPhase::DraggingFreeform => IDC_CROSS,
+                            | OverlayPhase::DraggingFreeform
+                            | OverlayPhase::DrawingHighlight
+                            | OverlayPhase::DrawingFreehand
+                            | OverlayPhase::DrawingThinkingCloud => IDC_CROSS,
+                            OverlayPhase::InteractingAnnotation { kind, .. } => match kind {
+                                AnnotationHitKind::DeleteBadge => IDC_HAND,
+                                AnnotationHitKind::MoveBorder
+                                | AnnotationHitKind::EditTextInterior => IDC_SIZEALL,
+                                AnnotationHitKind::Resize(rh) => annot_resize_to_cursor(rh),
+                                AnnotationHitKind::DragTailTip => IDC_HAND,
+                            },
                             OverlayPhase::HandingOff => IDC_ARROW,
                             OverlayPhase::MovingOrResizing(h) => handle_to_cursor(h),
                             OverlayPhase::AdjustingSelection => {
-                                if pt_in_rect(self.cursor_local, &self.post_bar_rect) {
+                                if !self.annot_sub_buttons.is_empty()
+                                    && pt_in_rect(self.cursor_local, &self.annot_subbar_rect)
+                                {
+                                    if self.hovered_annot_sub_idx.is_some() {
+                                        IDC_HAND
+                                    } else {
+                                        IDC_ARROW
+                                    }
+                                } else if pt_in_rect(self.cursor_local, &self.post_bar_rect) {
                                     if let Some(idx) = self.hovered_post_idx {
                                         if self.post_buttons[idx].gate.enabled {
                                             IDC_HAND
@@ -3102,22 +4755,54 @@ impl OverlaySession {
                                     } else {
                                         IDC_SIZEALL
                                     }
-                                } else if self.freeform_pts.is_empty() {
-                                    if let Some(h) =
-                                        self.hit_test_selection_handles(self.cursor_local)
-                                    {
-                                        handle_to_cursor(h)
-                                    } else {
-                                        IDC_CROSS
+                                } else if !self.video_mode
+                                    && (0..self.annotations.len()).rev().any(|idx| {
+                                        self.annotations[idx]
+                                            .hit_test_with_selection(
+                                                self.cursor_local,
+                                                self.post_bar_scale,
+                                                self.selected_annot_idx == Some(idx),
+                                            )
+                                            .is_some()
+                                    })
+                                {
+                                    let (hit_idx, hit_k) = (0..self.annotations.len())
+                                        .rev()
+                                        .find_map(|idx| {
+                                            self.annotations[idx]
+                                                .hit_test_with_selection(
+                                                    self.cursor_local,
+                                                    self.post_bar_scale,
+                                                    self.selected_annot_idx == Some(idx),
+                                                )
+                                                .map(|k| (idx, k))
+                                        })
+                                        .unwrap();
+                                    match hit_k {
+                                        AnnotationHitKind::DeleteBadge => IDC_HAND,
+                                        AnnotationHitKind::Resize(rh) => annot_resize_to_cursor(rh),
+                                        AnnotationHitKind::DragTailTip => IDC_HAND,
+                                        AnnotationHitKind::EditTextInterior => {
+                                            if self.editing_annot_idx == Some(hit_idx) {
+                                                IDC_IBEAM
+                                            } else {
+                                                IDC_HAND
+                                            }
+                                        }
+                                        AnnotationHitKind::MoveBorder => IDC_SIZEALL,
                                     }
-                                } else if let Some(sel) = self.selection_local {
-                                    if pt_in_rect(self.cursor_local, &sel) {
-                                        IDC_SIZEALL
-                                    } else {
-                                        IDC_CROSS
-                                    }
-                                } else {
+                                } else if self.freeform_pts.is_empty()
+                                    && self.hit_test_selection_handles(self.cursor_local).is_some()
+                                {
+                                    handle_to_cursor(
+                                        self.hit_test_selection_handles(self.cursor_local).unwrap(),
+                                    )
+                                } else if !self.video_mode
+                                    && self.annot_tool != AnnotationTool::None
+                                {
                                     IDC_CROSS
+                                } else {
+                                    IDC_ARROW
                                 }
                             }
                             OverlayPhase::DraggingTopBar | OverlayPhase::DraggingPostBar => {
@@ -3153,7 +4838,12 @@ impl OverlaySession {
             return;
         }
         self.closing = true;
+        self.clipboard_sync_pending = false;
         self.stop_glow_timer();
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER_CARET_BLINK);
+            let _ = KillTimer(self.hwnd, TIMER_CLIPBOARD_SYNC);
+        }
         crate::hotkey_hook::HotkeyManager::set_active_overlay_hwnd(None);
         unsafe {
             let _ = ReleaseCapture();
@@ -3302,7 +4992,42 @@ impl OverlaySession {
             OverlayPhase::AdjustingSelection
                 | OverlayPhase::DraggingPostBar
                 | OverlayPhase::MovingOrResizing(_)
+                | OverlayPhase::DrawingHighlight
+                | OverlayPhase::DrawingFreehand
+                | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::InteractingAnnotation { .. }
         );
+
+        // Kết xuất trực tiếp các đối tượng Ghi chú qua bộ đệm `AnnotationRenderCache` cắt theo `clip`:
+        // Không tính lại SDF cho các đối tượng tĩnh -> tốc độ kéo vẽ & nhấp nháy đạt > 240 FPS trên màn hình 4K!
+        if !self.video_mode && !self.annotations.is_empty() {
+            let ph_txt = Tr(self.lang).ov_thinking_placeholder();
+            let edit_vis = self.editing_annot_idx.map(|idx| ThinkingEditVisual {
+                edit_idx: idx,
+                caret_on: self.caret_visible,
+                sel_byte_start: self.edit_sel_range.0,
+                sel_byte_end: self.edit_sel_range.1,
+                placeholder: ph_txt,
+            });
+            let vw = self.vw;
+            let vh = self.vh;
+            let scale = self.post_bar_scale;
+            let sel_idx = self.selected_annot_idx;
+            let buf = self.back_dib.as_mut_slice();
+            render_annotations_cached_onto_bgra(
+                &mut self.annot_cache,
+                buf,
+                vw,
+                vh,
+                clip,
+                &self.annotations,
+                0,
+                0,
+                scale,
+                sel_idx,
+                edit_vis,
+            );
+        }
 
         // Khung viền & Nhãn kích thước cửa sổ khi đang rê chuột bắt cửa sổ (`Hovering` hoặc `Ctrl + Hover` đa cửa sổ):
         if ((self.phase == OverlayPhase::Hovering && self.selection_local.is_none())
@@ -3589,7 +5314,16 @@ impl OverlaySession {
             }
         } else if let Some(r) = spotlight_rect {
             if is_adjusting {
-                self.draw_themed_selection_frame_and_handles(r);
+                // Cắt nhanh: nếu vùng bẩn `clip` nằm trọn sâu bên trong lòng vùng chọn (ví dụ đang kéo Ô khoanh / gõ Thinking Box),
+                // không cần vẽ lại viền Glow 4K bên ngoài khung `r`!
+                let inner_pad = ((16.0 * self.post_bar_scale).round() as i32).max(14);
+                let strictly_inside_sel = clip.left > r.left + inner_pad
+                    && clip.right < r.right - inner_pad
+                    && clip.top > r.top + inner_pad
+                    && clip.bottom < r.bottom - inner_pad;
+                if !strictly_inside_sel {
+                    self.draw_themed_selection_frame_and_handles(r);
+                }
             } else if self.selection_local.is_some() {
                 // Đang kéo chuột quét vùng chụp / quay: áp dụng đồng nhất màu viền Chụp/Quay + Nét liền/Nét đứt + Glow!
                 let s = self.top_bar_scale;
@@ -3646,10 +5380,26 @@ impl OverlaySession {
 
         if matches!(
             self.phase,
-            OverlayPhase::AdjustingSelection | OverlayPhase::DraggingPostBar
+            OverlayPhase::AdjustingSelection
+                | OverlayPhase::DraggingPostBar
+                | OverlayPhase::DrawingHighlight
+                | OverlayPhase::DrawingFreehand
+                | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::InteractingAnnotation { .. }
         ) && !self.post_buttons.is_empty()
         {
-            self.draw_themed_post_bar(hdc_back);
+            let pb_reach = inflate_rect(self.post_bar_rect, 28, self.vw, self.vh);
+            let pb_vis = intersect_rect(&clip, &pb_reach);
+            if pb_vis.right > pb_vis.left && pb_vis.bottom > pb_vis.top {
+                self.draw_themed_post_bar(hdc_back);
+            }
+            if !self.annot_sub_buttons.is_empty() {
+                let sb_reach = inflate_rect(self.annot_subbar_rect, 24, self.vw, self.vh);
+                let sb_vis = intersect_rect(&clip, &sb_reach);
+                if sb_vis.right > sb_vis.left && sb_vis.bottom > sb_vis.top {
+                    self.draw_annot_subbar();
+                }
+            }
         }
 
         // Kết xuất Tooltip độ trễ tự nhiên + hiệu ứng mờ dần (Fade-in / Fade-out) mượt chuẩn Windows 11!
@@ -4041,6 +5791,9 @@ impl OverlaySession {
 
                     let div_y0 = bar.top + sc(11);
                     let div_y1 = bar.bottom - sc(11);
+                    if self.post_divider3_x > 0 {
+                        draw_v_divider(buf, vw, vh, self.post_divider3_x, div_y0, div_y1, th.divider);
+                    }
                     draw_v_divider(buf, vw, vh, self.post_divider_x, div_y0, div_y1, th.divider);
                     draw_v_divider(buf, vw, vh, self.post_divider2_x, div_y0, div_y1, th.divider);
 
@@ -4048,7 +5801,34 @@ impl OverlaySession {
                         let is_hov = self.hovered_post_idx == Some(idx);
                         match b.visual {
                             PostBtnVisual::Win11IconBtn => {
-                                if is_hov && b.gate.enabled {
+                                if b.is_active_toggle {
+                                    fill_round_rect_aa(
+                                        buf,
+                                        vw,
+                                        vh,
+                                        b.rect,
+                                        r5,
+                                        th.card_bg,
+                                        Some((1.0, th.card_stroke)),
+                                    );
+                                    let iw = sc(14);
+                                    let ih = sc(3).max(2);
+                                    let bcx = (b.rect.left + b.rect.right) / 2;
+                                    fill_round_rect_aa(
+                                        buf,
+                                        vw,
+                                        vh,
+                                        RECT {
+                                            left: bcx - iw / 2,
+                                            top: b.rect.bottom - ih - 1,
+                                            right: bcx + iw / 2,
+                                            bottom: b.rect.bottom - 1,
+                                        },
+                                        1.5 * s,
+                                        th.accent_indicator,
+                                        None,
+                                    );
+                                } else if is_hov && b.gate.enabled {
                                     fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
                                 }
                             }
@@ -4102,9 +5882,31 @@ impl OverlaySession {
                             } else {
                                 th.text_primary
                             };
-                            SelectObject(hdc, f_icon);
-                            SetTextColor(hdc, fg.to_colorref());
-                            draw_centered_glyph(hdc, b.glyph, b.rect);
+                            if b.id == PostBarBtnId::ToggleToolThinking {
+                                draw_thinking_cloud_button_glyph(
+                                    self.back_dib.as_mut_slice(),
+                                    vw,
+                                    vh,
+                                    b.rect,
+                                    s,
+                                    fg,
+                                );
+                            } else if b.id == PostBarBtnId::ToggleToolHighlight
+                                && self.annot_tool == AnnotationTool::HighlightFreehand
+                            {
+                                draw_freehand_wave_glyph(
+                                    self.back_dib.as_mut_slice(),
+                                    vw,
+                                    vh,
+                                    b.rect,
+                                    s,
+                                    fg,
+                                );
+                            } else {
+                                SelectObject(hdc, f_icon);
+                                SetTextColor(hdc, fg.to_colorref());
+                                draw_centered_glyph(hdc, b.glyph, b.rect);
+                            }
                         }
                         PostBtnVisual::Win11AccentPill => {
                             let fg = if !b.gate.enabled {
@@ -4163,6 +5965,17 @@ impl OverlaySession {
                         Some((1.0, Rgba::rgba(255, 255, 255, 34))),
                     );
 
+                    if self.post_divider3_x > 0 {
+                        draw_v_divider(
+                            buf,
+                            vw,
+                            vh,
+                            self.post_divider3_x,
+                            bar.top + sc(10),
+                            bar.bottom - sc(10),
+                            Rgba::rgba(255, 255, 255, 32),
+                        );
+                    }
                     draw_v_divider(
                         buf,
                         vw,
@@ -4177,7 +5990,17 @@ impl OverlaySession {
                         let is_hov = self.hovered_post_idx == Some(idx);
                         match b.visual {
                             PostBtnVisual::MacGhostText => {
-                                if is_hov && b.gate.enabled {
+                                if b.is_active_toggle {
+                                    fill_round_rect_aa(
+                                        buf,
+                                        vw,
+                                        vh,
+                                        b.rect,
+                                        6.0 * s,
+                                        Rgba::rgba(255, 255, 255, 44),
+                                        Some((1.0, Rgba::rgba(255, 255, 255, 62))),
+                                    );
+                                } else if is_hov && b.gate.enabled {
                                     fill_round_rect_aa(
                                         buf,
                                         vw,
@@ -4244,29 +6067,67 @@ impl OverlaySession {
 
                     match b.visual {
                         PostBtnVisual::MacGhostText | PostBtnVisual::MacFrostedPrimary => {
-                            let ic = RECT {
-                                left: b.rect.left + sc(8),
-                                top: b.rect.top,
-                                right: b.rect.left + sc(25),
-                                bottom: b.rect.bottom,
-                            };
-                            SelectObject(hdc, f_icon);
-                            draw_centered_glyph(hdc, b.glyph, ic);
-                            SelectObject(hdc, f_txt);
-                            let mut tr = RECT {
-                                left: b.rect.left + sc(27),
-                                top: b.rect.top,
-                                right: b.rect.right - sc(6),
-                                bottom: b.rect.bottom,
-                            };
-                            let mut wide: Vec<u16> =
-                                b.text.encode_utf16().chain(std::iter::once(0)).collect();
-                            DrawTextW(
-                                hdc,
-                                &mut wide,
-                                &mut tr,
-                                DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
-                            );
+                            if b.text.is_empty() {
+                                if b.id == PostBarBtnId::ToggleToolThinking {
+                                    draw_thinking_cloud_button_glyph(
+                                        self.back_dib.as_mut_slice(),
+                                        vw,
+                                        vh,
+                                        b.rect,
+                                        s,
+                                        fg,
+                                    );
+                                } else {
+                                    SelectObject(hdc, f_icon);
+                                    draw_centered_glyph(hdc, b.glyph, b.rect);
+                                }
+                            } else {
+                                let ic = RECT {
+                                    left: b.rect.left + sc(8),
+                                    top: b.rect.top,
+                                    right: b.rect.left + sc(25),
+                                    bottom: b.rect.bottom,
+                                };
+                                if b.id == PostBarBtnId::ToggleToolThinking {
+                                    draw_thinking_cloud_button_glyph(
+                                        self.back_dib.as_mut_slice(),
+                                        vw,
+                                        vh,
+                                        ic,
+                                        s * 0.92,
+                                        fg,
+                                    );
+                                } else if b.id == PostBarBtnId::ToggleToolHighlight
+                                    && self.annot_tool == AnnotationTool::HighlightFreehand
+                                {
+                                    draw_freehand_wave_glyph(
+                                        self.back_dib.as_mut_slice(),
+                                        vw,
+                                        vh,
+                                        ic,
+                                        s * 0.92,
+                                        fg,
+                                    );
+                                } else {
+                                    SelectObject(hdc, f_icon);
+                                    draw_centered_glyph(hdc, b.glyph, ic);
+                                }
+                                SelectObject(hdc, f_txt);
+                                let mut tr = RECT {
+                                    left: b.rect.left + sc(27),
+                                    top: b.rect.top,
+                                    right: b.rect.right - sc(6),
+                                    bottom: b.rect.bottom,
+                                };
+                                let mut wide: Vec<u16> =
+                                    b.text.encode_utf16().chain(std::iter::once(0)).collect();
+                                DrawTextW(
+                                    hdc,
+                                    &mut wide,
+                                    &mut tr,
+                                    DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+                                );
+                            }
                         }
                         PostBtnVisual::MacCircleClose => {
                             SelectObject(hdc, f_icon);
@@ -4313,7 +6174,17 @@ impl OverlaySession {
                         let br = ((b.rect.bottom - b.rect.top) as f32) * 0.5;
                         match b.visual {
                             PostBtnVisual::GnomeTrackCircle | PostBtnVisual::GnomeCircleClose => {
-                                if is_hov && b.gate.enabled {
+                                if b.is_active_toggle {
+                                    fill_round_rect_aa(
+                                        buf,
+                                        vw,
+                                        vh,
+                                        b.rect,
+                                        br,
+                                        Rgba::rgb(53, 132, 228),
+                                        None,
+                                    );
+                                } else if is_hov && b.gate.enabled {
                                     fill_round_rect_aa(
                                         buf,
                                         vw,
@@ -4378,8 +6249,30 @@ impl OverlaySession {
                     } else {
                         Rgba::rgb(248, 248, 250)
                     };
-                    SetTextColor(hdc, fg.to_colorref());
-                    draw_centered_glyph(hdc, b.glyph, b.rect);
+                    if b.id == PostBarBtnId::ToggleToolThinking {
+                        draw_thinking_cloud_button_glyph(
+                            self.back_dib.as_mut_slice(),
+                            vw,
+                            vh,
+                            b.rect,
+                            s,
+                            fg,
+                        );
+                    } else if b.id == PostBarBtnId::ToggleToolHighlight
+                        && self.annot_tool == AnnotationTool::HighlightFreehand
+                    {
+                        draw_freehand_wave_glyph(
+                            self.back_dib.as_mut_slice(),
+                            vw,
+                            vh,
+                            b.rect,
+                            s,
+                            fg,
+                        );
+                    } else {
+                        SetTextColor(hdc, fg.to_colorref());
+                        draw_centered_glyph(hdc, b.glyph, b.rect);
+                    }
                 }
                 SelectObject(hdc, old_f);
                 let _ = DeleteObject(f_dim);
@@ -4411,6 +6304,17 @@ impl OverlaySession {
                         bar.bottom - sc(11),
                         Rgba::rgba(0, 0, 0, 24),
                     );
+                    if self.post_divider3_x > 0 {
+                        draw_v_divider(
+                            buf,
+                            vw,
+                            vh,
+                            self.post_divider3_x,
+                            bar.top + sc(11),
+                            bar.bottom - sc(11),
+                            Rgba::rgba(0, 0, 0, 24),
+                        );
+                    }
 
                     for (idx, b) in self.post_buttons.iter().enumerate() {
                         let is_hov = self.hovered_post_idx == Some(idx);
@@ -4427,7 +6331,17 @@ impl OverlaySession {
                                 fill_round_rect_aa(buf, vw, vh, b.rect, br, fill, None);
                             }
                             PostBtnVisual::HuaweiCircleIcon => {
-                                if is_hov && b.gate.enabled {
+                                if b.is_active_toggle {
+                                    fill_round_rect_aa(
+                                        buf,
+                                        vw,
+                                        vh,
+                                        b.rect,
+                                        br,
+                                        Rgba::rgba(10, 89, 247, 28),
+                                        Some((1.1, Rgba::rgba(10, 89, 247, 155))),
+                                    );
+                                } else if is_hov && b.gate.enabled {
                                     fill_round_rect_aa(
                                         buf,
                                         vw,
@@ -4503,9 +6417,38 @@ impl OverlaySession {
                             );
                         }
                         PostBtnVisual::HuaweiCircleIcon => {
-                            SelectObject(hdc, f_icon);
-                            SetTextColor(hdc, Rgba::rgb(28, 32, 38).to_colorref());
-                            draw_centered_glyph(hdc, b.glyph, b.rect);
+                            let fg = if !b.gate.enabled {
+                                Rgba::rgb(172, 178, 188)
+                            } else if b.is_active_toggle {
+                                Rgba::rgb(10, 89, 247)
+                            } else {
+                                Rgba::rgb(28, 32, 38)
+                            };
+                            if b.id == PostBarBtnId::ToggleToolThinking {
+                                draw_thinking_cloud_button_glyph(
+                                    self.back_dib.as_mut_slice(),
+                                    vw,
+                                    vh,
+                                    b.rect,
+                                    s,
+                                    fg,
+                                );
+                            } else if b.id == PostBarBtnId::ToggleToolHighlight
+                                && self.annot_tool == AnnotationTool::HighlightFreehand
+                            {
+                                draw_freehand_wave_glyph(
+                                    self.back_dib.as_mut_slice(),
+                                    vw,
+                                    vh,
+                                    b.rect,
+                                    s,
+                                    fg,
+                                );
+                            } else {
+                                SelectObject(hdc, f_icon);
+                                SetTextColor(hdc, fg.to_colorref());
+                                draw_centered_glyph(hdc, b.glyph, b.rect);
+                            }
                         }
                         PostBtnVisual::HuaweiSolidCapsule => {
                             SelectObject(hdc, f_txt);
@@ -4527,6 +6470,246 @@ impl OverlaySession {
                 SelectObject(hdc, old_f);
                 let _ = DeleteObject(f_txt);
                 let _ = DeleteObject(f_icon);
+            }
+        }
+    }
+
+    /// Thanh phụ chọn nhanh Hình dáng (`Khung chữ nhật` / `Khung elip`) & Bảng màu cho `Khoanh vùng` và `Thinking Box`.
+    fn draw_annot_subbar(&mut self) {
+        if self.video_mode || self.annot_sub_buttons.is_empty() {
+            return;
+        }
+        let s = self.post_bar_scale;
+        let sc = |px: i32| ((px as f32) * s).round() as i32;
+        let vw = self.vw;
+        let vh = self.vh;
+        let th = self.theme;
+        let sub_rc = self.annot_subbar_rect;
+        let rad = match self.post_theme {
+            PostCaptureTheme::Win11Fluent => 7.0 * s,
+            PostCaptureTheme::MacOs => 8.0 * s,
+            PostCaptureTheme::LinuxGnome | PostCaptureTheme::HuaweiHarmony => {
+                ((sub_rc.bottom - sub_rc.top) as f32) * 0.5
+            }
+        };
+        let (bg_col, stroke_col, div_col, icon_fg, hover_bg, active_card_bg) = match self.post_theme
+        {
+            PostCaptureTheme::Win11Fluent => (
+                th.flyout_bg,
+                th.flyout_stroke,
+                th.divider,
+                th.text_primary,
+                th.item_hover,
+                th.card_bg,
+            ),
+            PostCaptureTheme::MacOs | PostCaptureTheme::LinuxGnome => (
+                Rgba::rgba(32, 32, 36, 232),
+                Rgba::rgba(255, 255, 255, 32),
+                Rgba::rgba(255, 255, 255, 30),
+                Rgba::rgb(244, 244, 248),
+                Rgba::rgba(255, 255, 255, 24),
+                Rgba::rgba(255, 255, 255, 44),
+            ),
+            PostCaptureTheme::HuaweiHarmony => (
+                Rgba::rgba(250, 250, 252, 244),
+                Rgba::rgba(0, 0, 0, 22),
+                Rgba::rgba(0, 0, 0, 24),
+                Rgba::rgb(28, 32, 38),
+                Rgba::rgba(0, 0, 0, 14),
+                Rgba::rgba(10, 89, 247, 26),
+            ),
+        };
+
+        let buf = self.back_dib.as_mut_slice();
+        draw_soft_shadow(buf, vw, vh, sub_rc, rad, 12.0 * s, 3.0 * s, 40);
+        fill_round_rect_aa(buf, vw, vh, sub_rc, rad, bg_col, Some((1.0, stroke_col)));
+        if self.annot_sub_divider_x > 0 {
+            draw_v_divider(
+                buf,
+                vw,
+                vh,
+                self.annot_sub_divider_x,
+                sub_rc.top + sc(7),
+                sub_rc.bottom - sc(7),
+                div_col,
+            );
+        }
+        if self.annot_sub_divider2_x > 0 {
+            draw_v_divider(
+                buf,
+                vw,
+                vh,
+                self.annot_sub_divider2_x,
+                sub_rc.top + sc(7),
+                sub_rc.bottom - sc(7),
+                div_col,
+            );
+        }
+
+        for (idx, sb) in self.annot_sub_buttons.iter().enumerate() {
+            let is_hov = self.hovered_annot_sub_idx == Some(idx);
+            match sb.action {
+                AnnotSubAction::SelectHighlightShape(sh) => {
+                    let br = 5.0 * s;
+                    if sb.selected {
+                        fill_round_rect_aa(
+                            buf,
+                            vw,
+                            vh,
+                            sb.rect,
+                            br,
+                            active_card_bg,
+                            Some((1.1, th.accent_indicator)),
+                        );
+                    } else if is_hov {
+                        fill_round_rect_aa(buf, vw, vh, sb.rect, br, hover_bg, None);
+                    }
+                    let gx_pad = sc(6).max(4);
+                    let gy_pad = sc(5).max(4);
+                    let grc = RECT {
+                        left: sb.rect.left + gx_pad,
+                        top: sb.rect.top + gy_pad,
+                        right: sb.rect.right - gx_pad,
+                        bottom: sb.rect.bottom - gy_pad,
+                    };
+                    let shape_rad = match sh {
+                        HighlightShape::RoundedRect => 2.5 * s,
+                        HighlightShape::Ellipse => ((grc.bottom - grc.top) as f32) * 0.5,
+                    };
+                    fill_round_rect_aa(
+                        buf,
+                        vw,
+                        vh,
+                        grc,
+                        shape_rad,
+                        Rgba(0, 0, 0, 0),
+                        Some(((1.7 * s).max(1.3), icon_fg)),
+                    );
+                }
+                AnnotSubAction::SelectHighlightFreehand => {
+                    let br = 5.0 * s;
+                    if sb.selected {
+                        fill_round_rect_aa(
+                            buf,
+                            vw,
+                            vh,
+                            sb.rect,
+                            br,
+                            active_card_bg,
+                            Some((1.1, th.accent_indicator)),
+                        );
+                    } else if is_hov {
+                        fill_round_rect_aa(buf, vw, vh, sb.rect, br, hover_bg, None);
+                    }
+                    draw_freehand_wave_glyph(buf, vw, vh, sb.rect, s, icon_fg);
+                }
+                AnnotSubAction::SelectHighlightColor(rgb_hex) => {
+                    let cr = ((rgb_hex >> 16) & 0xFF) as u8;
+                    let cg = ((rgb_hex >> 8) & 0xFF) as u8;
+                    let cb = (rgb_hex & 0xFF) as u8;
+                    let inset = if sb.selected { sc(1) } else { sc(2) };
+                    let drc = RECT {
+                        left: sb.rect.left + inset,
+                        top: sb.rect.top + inset,
+                        right: sb.rect.right - inset,
+                        bottom: sb.rect.bottom - inset,
+                    };
+                    let dr = ((drc.bottom - drc.top) as f32) * 0.5;
+                    fill_round_rect_aa(
+                        buf,
+                        vw,
+                        vh,
+                        drc,
+                        dr,
+                        Rgba::rgb(cr, cg, cb),
+                        Some((1.0, Rgba::rgba(0, 0, 0, 42))),
+                    );
+                    if sb.selected {
+                        let ring_rc = RECT {
+                            left: sb.rect.left - sc(1),
+                            top: sb.rect.top - sc(1),
+                            right: sb.rect.right + sc(1),
+                            bottom: sb.rect.bottom + sc(1),
+                        };
+                        let rr = ((ring_rc.bottom - ring_rc.top) as f32) * 0.5;
+                        fill_round_rect_aa(
+                            buf,
+                            vw,
+                            vh,
+                            ring_rc,
+                            rr,
+                            Rgba(0, 0, 0, 0),
+                            Some(((1.8 * s).max(1.4), icon_fg)),
+                        );
+                    }
+                }
+                AnnotSubAction::SelectThinkingStyle(st_idx) => {
+                    let (fill_hex, border_hex, _) =
+                        THINKING_CLOUD_STYLES[st_idx.min(THINKING_CLOUD_STYLES.len() - 1)];
+                    let fill_c = Rgba::rgb(
+                        ((fill_hex >> 16) & 0xFF) as u8,
+                        ((fill_hex >> 8) & 0xFF) as u8,
+                        (fill_hex & 0xFF) as u8,
+                    );
+                    let border_c = Rgba::rgb(
+                        ((border_hex >> 16) & 0xFF) as u8,
+                        ((border_hex >> 8) & 0xFF) as u8,
+                        (border_hex & 0xFF) as u8,
+                    );
+                    let inset = if sb.selected { sc(1) } else { sc(2) };
+                    let drc = RECT {
+                        left: sb.rect.left + inset,
+                        top: sb.rect.top + inset,
+                        right: sb.rect.right - inset,
+                        bottom: sb.rect.bottom - inset,
+                    };
+                    let dr = ((drc.bottom - drc.top) as f32) * 0.5;
+                    fill_round_rect_aa(
+                        buf,
+                        vw,
+                        vh,
+                        drc,
+                        dr,
+                        fill_c,
+                        Some(((1.4 * s).max(1.1), border_c)),
+                    );
+                    if sb.selected {
+                        let ring_rc = RECT {
+                            left: sb.rect.left - sc(1),
+                            top: sb.rect.top - sc(1),
+                            right: sb.rect.right + sc(1),
+                            bottom: sb.rect.bottom + sc(1),
+                        };
+                        let rr = ((ring_rc.bottom - ring_rc.top) as f32) * 0.5;
+                        fill_round_rect_aa(
+                            buf,
+                            vw,
+                            vh,
+                            ring_rc,
+                            rr,
+                            Rgba(0, 0, 0, 0),
+                            Some(((1.8 * s).max(1.4), th.accent_indicator)),
+                        );
+                    }
+                }
+                AnnotSubAction::DeleteSelectedAnnotation => {
+                    let br = 5.0 * s;
+                    let del_fg = if is_hov {
+                        fill_round_rect_aa(
+                            buf,
+                            vw,
+                            vh,
+                            sb.rect,
+                            br,
+                            Rgba::rgba(239, 68, 68, 38),
+                            Some((1.0, Rgba::rgba(239, 68, 68, 120))),
+                        );
+                        Rgba::rgb(239, 68, 68)
+                    } else {
+                        Rgba::rgb(239, 68, 68)
+                    };
+                    draw_trash_delete_glyph(buf, vw, vh, sb.rect, s, del_fg);
+                }
             }
         }
     }
@@ -4990,6 +7173,38 @@ unsafe extern "system" fn overlay_wnd_proc(
         if !ptr.is_null() {
             (*ptr).hwnd = hwnd;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
+
+            // Tạo ô nhập Win32 `"EDIT"` ẩn ngoài khung nhìn để nhận 100% tổ hợp gõ Tiếng Việt IME (UniKey Telex / VNI)
+            // mà không lộ khung trắng thô trên lớp phủ đồ họa SDF đám mây `Thinking Box`!
+            let hinst = GetModuleHandleW(None).unwrap_or_default();
+            let edit_cls: Vec<u16> = "EDIT".encode_utf16().chain(std::iter::once(0)).collect();
+            let empty_txt: [u16; 1] = [0];
+            let edit_style = WINDOW_STYLE(
+                WS_CHILD.0 | WS_VISIBLE.0 | (ES_MULTILINE as u32) | (ES_AUTOVSCROLL as u32),
+            );
+            if let Ok(edit_hwnd) = CreateWindowExW(
+                Default::default(),
+                PCWSTR(edit_cls.as_ptr()),
+                PCWSTR(empty_txt.as_ptr()),
+                edit_style,
+                -3200,
+                -3200,
+                260,
+                90,
+                hwnd,
+                None,
+                hinst,
+                None,
+            ) {
+                SetWindowLongPtrW(edit_hwnd, GWLP_USERDATA, ptr as isize);
+                let orig = SetWindowLongPtrW(
+                    edit_hwnd,
+                    GWLP_WNDPROC,
+                    annot_edit_subclass_proc as *const () as isize,
+                );
+                (*ptr).text_edit_hwnd = edit_hwnd;
+                (*ptr).orig_edit_wndproc = orig;
+            }
         }
         return LRESULT(0);
     }
@@ -5066,28 +7281,50 @@ unsafe extern "system" fn overlay_wnd_proc(
                 persist_bar_positions_only(sess.config.top_bar_anchor, sess.config.post_bar_anchor);
                 sess.rebuild_post_bar_layout();
                 sess.invalidate_full();
+            } else if sess.phase == OverlayPhase::AdjustingSelection
+                && !sess.video_mode
+                && (0..sess.annotations.len()).rev().any(|idx| {
+                    matches!(sess.annotations[idx], AnnotationItem::ThinkingCloud { .. })
+                        && sess.annotations[idx]
+                            .hit_test_for_context_menu(pt, sess.post_bar_scale)
+                })
+            {
+                if let Some(cidx) = (0..sess.annotations.len()).rev().find(|&idx| {
+                    matches!(sess.annotations[idx], AnnotationItem::ThinkingCloud { .. })
+                        && sess.annotations[idx]
+                            .hit_test_for_context_menu(pt, sess.post_bar_scale)
+                }) {
+                    sess.start_editing_thinking_cloud(cidx, true);
+                }
             } else if sess.has_valid_selection()
                 && !sess.pointer_over_top_chrome(pt)
                 && !pt_in_rect(pt, &sess.post_bar_rect)
+                && !pt_in_rect(pt, &sess.annot_subbar_rect)
             {
+                sess.commit_active_thinking_edit();
                 sess.execute_default_confirm();
             }
             LRESULT(0)
         }
         WM_TIMER => {
             if wparam.0 == TIMER_GLOW_PULSE {
-                sess.glow_phase += 0.18;
-                if sess.glow_phase > std::f32::consts::TAU {
-                    sess.glow_phase -= std::f32::consts::TAU;
+                // Tạm nghỉ nhấp nháy Glow trong lúc người dùng đang nhấn kéo vẽ Ô khoanh / Thinking Box để dồn 100% băng thông cho nét vẽ!
+                if sess.phase == OverlayPhase::AdjustingSelection
+                    && sess.config.smart_border_glow
+                    && sess.config.smart_border_glow_size > 0
+                {
+                    sess.glow_phase += 0.18;
+                    if sess.glow_phase > std::f32::consts::TAU {
+                        sess.glow_phase -= std::f32::consts::TAU;
+                    }
+                    if let Some(sel) = sess.selection_local {
+                        let pad = ((38.0 * sess.post_bar_scale).round() as i32).max(32);
+                        let glow_dirty = inflate_rect(sel, pad, sess.vw, sess.vh);
+                        let _ = InvalidateRect(hwnd, Some(&glow_dirty), false);
+                    }
                 }
-                if let Some(sel) = sess.selection_local {
-                    let pad = ((40.0 * sess.post_bar_scale).round() as i32).max(36);
-                    let glow_dirty = union_rect(
-                        inflate_rect(sel, pad, sess.vw, sess.vh),
-                        inflate_rect(sess.post_bar_rect, pad, sess.vw, sess.vh),
-                    );
-                    let _ = InvalidateRect(hwnd, Some(&glow_dirty), false);
-                }
+            } else if wparam.0 == TIMER_CLIPBOARD_SYNC {
+                sess.flush_pending_adjust_clipboard_sync();
             } else if wparam.0 == TIMER_RECORD_SWITCH {
                 let diff = sess.seg_anim_target - sess.seg_anim_pos;
                 if diff.abs() <= 0.16 {
@@ -5139,12 +7376,31 @@ unsafe extern "system" fn overlay_wnd_proc(
                         let _ = InvalidateRect(hwnd, Some(&d), false);
                     }
                 }
+            } else if wparam.0 == TIMER_CARET_BLINK {
+                if let Some(eidx) = sess.editing_annot_idx {
+                    sess.caret_visible = !sess.caret_visible;
+                    if let Some(item) = sess.annotations.get(eidx) {
+                        let vb = inflate_rect(
+                            item.visual_bounds_local(sess.post_bar_scale),
+                            12,
+                            sess.vw,
+                            sess.vh,
+                        );
+                        let _ = InvalidateRect(hwnd, Some(&vb), false);
+                    }
+                } else {
+                    let _ = KillTimer(hwnd, TIMER_CARET_BLINK);
+                }
             }
             LRESULT(0)
         }
         WM_RBUTTONDOWN => LRESULT(0),
         WM_RBUTTONUP => {
-            sess.on_rbutton_up();
+            let pt = unpack_point(lparam);
+            sess.on_rbutton_up(pt);
+            if !sess.closing {
+                sess.update_cursor_shape();
+            }
             LRESULT(0)
         }
         WM_MOUSEWHEEL => {
@@ -5165,6 +7421,8 @@ unsafe extern "system" fn overlay_wnd_proc(
             let _ = KillTimer(hwnd, TIMER_GLOW_PULSE);
             let _ = KillTimer(hwnd, TIMER_RECORD_SWITCH);
             let _ = KillTimer(hwnd, TIMER_TOOLTIP_ANIM);
+            let _ = KillTimer(hwnd, TIMER_CARET_BLINK);
+            let _ = KillTimer(hwnd, TIMER_CLIPBOARD_SYNC);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             let boxed = Box::from_raw(ptr);
             let notify_hwnd = boxed.notify_hub_hwnd;
@@ -5190,6 +7448,72 @@ unsafe extern "system" fn overlay_wnd_proc(
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+unsafe extern "system" fn annot_edit_subclass_proc(
+    edit_hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let ptr = GetWindowLongPtrW(edit_hwnd, GWLP_USERDATA) as *mut OverlaySession;
+    if ptr.is_null() {
+        return DefWindowProcW(edit_hwnd, msg, wparam, lparam);
+    }
+    let sess = &mut *ptr;
+    let orig_proc: WNDPROC = if sess.orig_edit_wndproc != 0 {
+        std::mem::transmute::<isize, WNDPROC>(sess.orig_edit_wndproc)
+    } else {
+        None
+    };
+
+    if msg == WM_KEYDOWN {
+        let vk = wparam.0 as u32;
+        if vk == VK_ESCAPE.0 as u32 {
+            sess.commit_active_thinking_edit();
+            return LRESULT(0);
+        }
+        if vk == VK_RETURN.0 as u32 && !is_vk_down(VK_SHIFT.0 as i32) {
+            sess.commit_active_thinking_edit();
+            return LRESULT(0);
+        }
+        if vk == 0x41 && is_vk_down(VK_CONTROL.0 as i32) {
+            let _ = SendMessageW(edit_hwnd, EM_SETSEL_MSG, WPARAM(0), LPARAM(-1));
+            if !sess.closing {
+                sess.pull_text_from_edit_hwnd();
+            }
+            return LRESULT(0);
+        }
+    } else if msg == WM_CHAR {
+        let ch = wparam.0 as u32;
+        if ch == 0x1B || ch == 0x01 || (ch == 0x0D && !is_vk_down(VK_SHIFT.0 as i32)) {
+            return LRESULT(0);
+        }
+    }
+
+    let res = if orig_proc.is_some() {
+        CallWindowProcW(orig_proc, edit_hwnd, msg, wparam, lparam)
+    } else {
+        DefWindowProcW(edit_hwnd, msg, wparam, lparam)
+    };
+
+    if matches!(
+        msg,
+        WM_CHAR
+            | WM_KEYDOWN
+            | WM_KEYUP
+            | WM_PASTE
+            | WM_CUT
+            | WM_CLEAR
+            | 0x010E
+            | 0x010F
+            | 0x0286
+    ) && !sess.closing
+    {
+        sess.pull_text_from_edit_hwnd();
+    }
+
+    res
 }
 
 fn pt_in_rect(pt: POINT, r: &RECT) -> bool {
@@ -5266,13 +7590,72 @@ fn bounds_of_points(pts: &[POINT]) -> Option<RECT> {
     })
 }
 
+fn annot_resize_to_cursor(rh: AnnotResizeHandle) -> PCWSTR {
+    match rh {
+        AnnotResizeHandle::TopLeft | AnnotResizeHandle::BottomRight => IDC_SIZENWSE,
+        AnnotResizeHandle::BottomLeft => IDC_SIZENESW,
+        AnnotResizeHandle::Left | AnnotResizeHandle::Right => IDC_SIZEWE,
+        AnnotResizeHandle::Top | AnnotResizeHandle::Bottom => IDC_SIZENS,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_annot_rect_resize(
+    orig: RECT,
+    rh: AnnotResizeHandle,
+    dx: i32,
+    dy: i32,
+    min_w: i32,
+    min_h: i32,
+    max_vw: i32,
+    max_vh: i32,
+) -> RECT {
+    let mut l = orig.left;
+    let mut t = orig.top;
+    let mut r = orig.right;
+    let mut b = orig.bottom;
+
+    match rh {
+        AnnotResizeHandle::TopLeft => {
+            l = (orig.left + dx).clamp(4, (r - min_w).max(4));
+            t = (orig.top + dy).clamp(4, (b - min_h).max(4));
+        }
+        AnnotResizeHandle::BottomLeft => {
+            l = (orig.left + dx).clamp(4, (r - min_w).max(4));
+            b = (orig.bottom + dy).clamp(t + min_h, (max_vh - 4).max(t + min_h));
+        }
+        AnnotResizeHandle::BottomRight => {
+            r = (orig.right + dx).clamp(l + min_w, (max_vw - 4).max(l + min_w));
+            b = (orig.bottom + dy).clamp(t + min_h, (max_vh - 4).max(t + min_h));
+        }
+        AnnotResizeHandle::Left => {
+            l = (orig.left + dx).clamp(4, (r - min_w).max(4));
+        }
+        AnnotResizeHandle::Right => {
+            r = (orig.right + dx).clamp(l + min_w, (max_vw - 4).max(l + min_w));
+        }
+        AnnotResizeHandle::Top => {
+            t = (orig.top + dy).clamp(4, (b - min_h).max(4));
+        }
+        AnnotResizeHandle::Bottom => {
+            b = (orig.bottom + dy).clamp(t + min_h, (max_vh - 4).max(t + min_h));
+        }
+    }
+
+    RECT {
+        left: l,
+        top: t,
+        right: r,
+        bottom: b,
+    }
+}
+
 fn handle_to_cursor(h: ResizeHandle) -> PCWSTR {
     match h {
         ResizeHandle::TopLeft | ResizeHandle::BottomRight => IDC_SIZENWSE,
         ResizeHandle::TopRight | ResizeHandle::BottomLeft => IDC_SIZENESW,
         ResizeHandle::Top | ResizeHandle::Bottom => IDC_SIZENS,
         ResizeHandle::Left | ResizeHandle::Right => IDC_SIZEWE,
-        ResizeHandle::InsideMove => IDC_SIZEALL,
     }
 }
 

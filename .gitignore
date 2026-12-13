@@ -3,7 +3,6 @@
 /dist/
 /build/
 /backups/
-/image update/
 *.exe
 *.pdb
 *.ilk
