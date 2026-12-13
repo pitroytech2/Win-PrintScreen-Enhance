@@ -1851,12 +1851,16 @@ impl OverlaySession {
                 }
                 x += sc(6) - gap;
 
-                let finish_gate =
-                    if self.config.auto_open_snipping_tool && self.snipping_tool_available {
-                        ControlGate::open_highlighted(t.tip_open_snip_enter())
-                    } else {
-                        ControlGate::open_highlighted(t.tip_copy_and_close_enter())
-                    };
+                let finish_gate = if self
+                    .config
+                    .after_screenshot_action
+                    .auto_opens_snipping_tool()
+                    && self.snipping_tool_available
+                {
+                    ControlGate::open_highlighted(t.tip_open_snip_enter())
+                } else {
+                    ControlGate::open_highlighted(t.tip_copy_and_close_enter())
+                };
                 self.post_buttons.push(PostBarBtnBox {
                     id: PostBarBtnId::FinishDefault,
                     rect: RECT {
@@ -2881,7 +2885,7 @@ impl OverlaySession {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             }
             let title = t.ov_color_copied_title(&hex);
-            if self.config.send_win_notification {
+            if self.config.after_screenshot_action.sends_notification() {
                 spawn_background_text_toast(title.clone(), t.ov_color_copied_sub().to_string());
             }
             self.last_outcome = Some(CaptureOutcome { status_line: title });
@@ -4019,7 +4023,7 @@ impl OverlaySession {
             let copied = copy_bgra_to_clipboard(self.hwnd, cw, ch, &bgra).is_ok();
             let mut saved_fname: Option<String> = None;
 
-            if self.config.auto_save_file {
+            if self.config.after_screenshot_action.auto_saves_image() {
                 let target_res = match self.auto_saved_path.clone() {
                     Some(existing) => Ok(existing),
                     None => next_permanent_png_path(
@@ -4098,10 +4102,18 @@ impl OverlaySession {
             self.execute_post_action(PostBarBtnId::StartVideoRecord);
             return;
         }
-        if self.config.auto_open_snipping_tool && self.snipping_tool_available {
-            self.execute_post_action(PostBarBtnId::OpenSnipOcr);
-        } else {
-            self.execute_post_action(PostBarBtnId::CopyOnly);
+        match self.config.after_screenshot_action {
+            crate::config::AfterScreenshotAction::OpenSnippingToolNow
+                if self.snipping_tool_available =>
+            {
+                self.execute_post_action(PostBarBtnId::OpenSnipOcr);
+            }
+            crate::config::AfterScreenshotAction::CreateAndSaveImageNow => {
+                self.execute_post_action(PostBarBtnId::SavePng);
+            }
+            _ => {
+                self.execute_post_action(PostBarBtnId::CopyOnly);
+            }
         }
     }
 
@@ -4249,9 +4261,14 @@ impl OverlaySession {
                 if let Some((cw, ch, bgra)) = self.extract_final_selection_bgra() {
                     let bgra_arc = std::sync::Arc::new(bgra);
                     let want_copy = btn_id == PostBarBtnId::CopyOnly || self.config.auto_copy_clipboard;
-                    let save_permanent_png =
-                        btn_id == PostBarBtnId::SavePng || self.config.auto_save_file;
+                    let save_permanent_png = btn_id == PostBarBtnId::SavePng
+                        || self.config.after_screenshot_action.auto_saves_image();
                     let open_in_snipping_tool = btn_id == PostBarBtnId::OpenSnipOcr;
+                    let send_win_notification = self
+                        .config
+                        .after_screenshot_action
+                        .sends_notification()
+                        && !open_in_snipping_tool;
 
                     let already_written_on_disk = self.auto_saved_path.is_some();
                     let pre_allocated_save_path = if let Some(existing) = self.auto_saved_path.take() {
@@ -4268,8 +4285,7 @@ impl OverlaySession {
 
                     // Đẩy NGAY LẬP TỨC (0.01ms, chia sẻ Arc không sao chép) sang luồng MTA làm nóng sẵn
                     // TRƯỚC CẢ KHI chép Clipboard để thông báo Windows 11 bung ra song song trên nhân CPU khác!
-                    if save_permanent_png || open_in_snipping_tool || self.config.send_win_notification
-                    {
+                    if save_permanent_png || open_in_snipping_tool || send_win_notification {
                         spawn_background_mta_handoff(MtaHandoffJob {
                             enqueued_at: std::time::Instant::now(),
                             lang: self.lang,
@@ -4283,7 +4299,7 @@ impl OverlaySession {
                             pre_allocated_save_path: pre_allocated_save_path.clone(),
                             already_written_on_disk,
                             open_in_snipping_tool,
-                            send_win_notification: self.config.send_win_notification,
+                            send_win_notification,
                             snipping_tool_available: self.snipping_tool_available,
                         });
                     }

@@ -645,8 +645,8 @@ impl HudWindowState {
                 false
             };
 
-            let open_snip = self.config.auto_open_video_trim;
-            if open_snip || self.config.send_win_notification {
+            let open_snip = self.config.after_video_action.auto_opens_video_trim();
+            if open_snip {
                 spawn_background_mta_video_handoff(MtaVideoHandoffJob {
                     lang: self.lang,
                     vid_w: payload.vid_w,
@@ -656,8 +656,8 @@ impl HudWindowState {
                     final_mp4_path: final_path.clone(),
                     saved_permanently: payload.saved_permanently,
                     copied_to_clipboard: copied,
-                    open_in_snipping_tool: open_snip,
-                    send_win_notification: self.config.send_win_notification,
+                    open_in_snipping_tool: true,
+                    send_win_notification: false,
                 });
             }
 
@@ -1862,8 +1862,8 @@ fn run_mp4_recording_worker(
             };
         }
 
-        let (final_dest, saved_perm) = if config.auto_save_video_file {
-            match next_permanent_mp4_path(&config.video_save_directory, config.save_name_format) {
+        let (final_dest, saved_perm) = if config.after_video_action.auto_saves_video() {
+            match next_permanent_mp4_path(&config.video_save_directory, config.video_save_name_format) {
                 Ok(dest) => {
                     let mut moved = false;
                     for _ in 0..4 {

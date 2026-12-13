@@ -52,8 +52,9 @@ use crate::hotkey_hook::{
 };
 use crate::hub_window::{HubAppController, HUB_WINDOW_CLASS, WM_APP_QUIT_NOW};
 use crate::win_integration::{
-    ensure_aumid_and_protocol_registered, handle_toast_protocol_uri, prewarm_toast_mta_engine,
-    reconcile_autostart_on_launch,
+    ensure_aumid_and_protocol_registered, handle_shell_toast_xml_file, handle_toast_protocol_uri,
+    is_current_process_elevated, is_process_pid_elevated, prewarm_toast_mta_engine,
+    reconcile_autostart_on_launch, relaunch_self_as_administrator,
 };
 
 const SINGLE_INSTANCE_MUTEX_PREFIX: &str = "Local\\PitroySmartSnipSingleInstance_";
@@ -146,7 +147,27 @@ fn main() {
 
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-        // 1. Nhánh kích hoạt từ Thông báo Windows 11 (`smartsnip:ocr?file=...`): tắt xoay chuột ngay & dùng MTA cho WinRT `.get()`
+        // 1. Các nhánh trợ lý UWP Shell chạy ở `Medium Integrity` (`--toast-open`, `--shell-open`, `--shell-toast`):
+        // Tuyệt đối không bật UAC, tắt xoay chuột ngay & dùng MTA cho WinRT `.get()`!
+        if let Some(pos) = args.iter().position(|a| a == "--shell-open") {
+            dismiss_explorer_appstarting_cursor();
+            if let Some(file_str) = args.get(pos + 1) {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                let _ = crate::snipping_bridge::launch_in_snipping_tool(std::path::Path::new(file_str));
+                std::thread::sleep(std::time::Duration::from_millis(620));
+                CoUninitialize();
+            }
+            return;
+        }
+        if let Some(pos) = args.iter().position(|a| a == "--shell-toast") {
+            dismiss_explorer_appstarting_cursor();
+            if let (Some(xml_p), Some(tag_s)) = (args.get(pos + 1), args.get(pos + 2)) {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                handle_shell_toast_xml_file(xml_p, tag_s);
+                CoUninitialize();
+            }
+            return;
+        }
         if let Some(pos) = args.iter().position(|a| a == "--toast-open") {
             dismiss_explorer_appstarting_cursor();
             if let Some(uri) = args.get(pos + 1) {
@@ -168,12 +189,53 @@ fn main() {
         let arg_startup_bg = args
             .iter()
             .any(|a| a == "--startup" || a == "--tray" || a == "--silent");
+        let arg_already_retried_elev = args.iter().any(|a| a == "--elevated-relaunch");
         let post_update_old_pid = args
             .iter()
             .position(|a| a == "--post-update")
             .and_then(|pos| args.get(pos + 1))
             .and_then(|s| s.parse::<u32>().ok());
         let just_updated = post_update_old_pid.is_some();
+
+        // 1.5. Nếu đã có sẵn Daemon (quyền Admin) chạy ở CÙNG đường dẫn `.exe` dưới khay hệ thống:
+        // Đánh thức ngay cửa sổ Cài đặt (`WM_APP_SHOW_HUB` qua `ChangeWindowMessageFilterEx`) trong 0.5ms mà KHÔNG hỏi lại UAC!
+        if !just_updated && !is_current_process_elevated() {
+            let cls_wide: Vec<u16> = HUB_WINDOW_CLASS
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            if let Ok(existing_hwnd) = FindWindowW(PCWSTR(cls_wide.as_ptr()), None) {
+                if !existing_hwnd.0.is_null() {
+                    let mut existing_pid: u32 = 0;
+                    let _ = GetWindowThreadProcessId(existing_hwnd, Some(&mut existing_pid));
+                    if !is_running_from_different_exe_path(existing_pid)
+                        && is_process_pid_elevated(existing_pid)
+                    {
+                        dismiss_explorer_appstarting_cursor();
+                        if !arg_startup_bg {
+                            if existing_pid != 0 {
+                                let _ = AllowSetForegroundWindow(existing_pid);
+                            }
+                            let msg = if arg_capture_now {
+                                WM_APP_TRIGGER_CAPTURE
+                            } else {
+                                WM_APP_SHOW_HUB
+                            };
+                            let _ = PostMessageW(existing_hwnd, msg, WPARAM(0), LPARAM(0));
+                        }
+                        return;
+                    }
+                }
+            }
+
+            // Mặc định mở ứng dụng là chạy với quyền Administrator (giống CrystalDiskInfo)
+            // để bắt trọn phím tắt chụp/quay ngay cả bên trong các cửa sổ Admin (CrystalDiskInfo, Task Manager, Regedit...)!
+            if !arg_already_retried_elev {
+                dismiss_explorer_appstarting_cursor();
+                let _ = relaunch_self_as_administrator(&args[1..]);
+                return;
+            }
+        }
 
         // Nếu vừa tự thay thế tệp cập nhật mới: đợi tiến trình cũ nhả khóa và dọn sạch tệp `.old` trước khi giữ Mutex!
         if just_updated {
@@ -205,10 +267,12 @@ fn main() {
                 let mut existing_pid: u32 = 0;
                 let _ = GetWindowThreadProcessId(existing_hwnd, Some(&mut existing_pid));
 
-                // Kiểm tra xem người dùng có vừa di chuyển/chạy tệp `.exe` từ đường dẫn mới B khác với tiến trình cũ A đang chạy ngầm hay không:
-                let relocated_to_new_exe = is_running_from_different_exe_path(existing_pid);
+                // Kiểm tra xem người dùng có vừa di chuyển/chạy tệp `.exe` từ đường dẫn mới B khác với tiến trình cũ A đang chạy ngầm
+                // (hoặc tiến trình cũ đang chạy quyền thường cần nhường chỗ cho tiến trình quyền Admin mới):
+                let replace_existing = is_running_from_different_exe_path(existing_pid)
+                    || (is_current_process_elevated() && !is_process_pid_elevated(existing_pid));
 
-                if relocated_to_new_exe {
+                if replace_existing {
                     if let Some(h) = mutex_handle.take() {
                         let _ = CloseHandle(h);
                     }

@@ -1,8 +1,8 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
-## Win PrintScreen Enhance `v0.11.0` — HSM Gatekeeper 5 Tab Cuộn Mượt, Nút Đổi Sáng/Tối Cạnh Cập Nhật, Chụp Kèm Chuột & Ghi Chú Nhanh (`Khoanh Vùng` + `Thinking Box`)
+## Win PrintScreen Enhance `v1.0.0` — HSM Gatekeeper 5 Tab Tái Cấu Trúc Theo Luồng Người Dùng (`Phím tắt` · `Chụp ảnh` · `Quay phim` · `Giao diện` · `Chung`), Chế Độ Chọn 1 Hậu Kỳ & Cụm 3 Nút Đáy Sidebar (`[Cập nhật] [VI/EN] [◐/☀/🌙]`)
 
 **Cập nhật lần cuối:** `2026-12-13`
-**Kho mã nguồn & Phát hành:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v0.11.0` Local Staged)
+**Kho mã nguồn & Phát hành:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v1.0.0` Local Staged)
 **Tệp thực thi trung tâm:** [`src/main.rs`](../src/main.rs) · [`src/ui_gates.rs`](../src/ui_gates.rs) · [`src/screen_recorder.rs`](../src/screen_recorder.rs) · [`src/hotkey_hook.rs`](../src/hotkey_hook.rs) · [`src/capture_overlay.rs`](../src/capture_overlay.rs) · [`src/hub_window.rs`](../src/hub_window.rs) · [`src/updater.rs`](../src/updater.rs) · [`src/win_integration.rs`](../src/win_integration.rs)
 
 ---
@@ -11,19 +11,22 @@
 
 ```mermaid
 stateDiagram-v2
-    [*] --> StartupDispatch: Khởi chạy WinPrintScreenEnhance.exe (1 tiến trình duy nhất + Tự chữa PrintScreenKeyForSnippingEnabled = 1 nếu từng bị kẹt)
-    StartupDispatch --> ProtocolHandoffExit: Cờ --toast-open (Tắt xoay chuột + AllowSetForegroundWindow + Ủy quyền WM_COPYDATA sang Daemon bền vững để mở PNG/MP4 100% tin cậy)
-    StartupDispatch --> PostUpdateCleanup: Cờ --post-update <old_pid> (Chờ PID cũ thoát -> xóa .exe.old -> mở thẳng Tab Giới thiệu)
-    StartupDispatch --> SecondaryInstanceWake: Trùng Mutex Local\PitroySmartSnipSingleInstance_<Desktop> (Nếu khác đường dẫn .exe -> tự thay thế tiến trình cũ & cập nhật Run/Protocol sang đường dẫn mới; nếu cùng .exe -> bật WM_APP_SHOW_HUB)
-    StartupDispatch --> TrayBackground: start_minimized_to_tray == true hoặc cờ --startup / --tray (Tắt xoay chuột < 0.3ms + đối chiếu & tự chữa khóa Run/StartupApproved)
-    StartupDispatch --> HubVisible: Mở trực tiếp & start_minimized_to_tray == false (Đối chiếu & tự chữa khóa Run/StartupApproved)
+    [*] --> StartupDispatch: Khởi chạy WinPrintScreenEnhance.exe (Mặc định tự nâng quyền Administrator chuẩn UAC giống CrystalDiskInfo để bắt phím trên mọi cửa sổ Admin!)
+    StartupDispatch --> ProtocolHandoffExit: Cờ --toast-open / --shell-open (Chạy ở Medium Integrity 0ms không bật UAC -> Mở thẳng UWP Snipping Tool / Video Trim chuẩn xác)
+    StartupDispatch --> PostUpdateCleanup: Cờ --post-update <old_pid> (Chờ PID cũ thoát -> xóa .exe.old -> mở thẳng Tab Chung với quyền Admin)
+    StartupDispatch --> SecondaryInstanceWake: Đã có Daemon Admin chạy cùng .exe (Qua ChangeWindowMessageFilterEx MSGFLT_ALLOW mở ngay Cài đặt 0.5ms không hỏi lại UAC)
+    StartupDispatch --> RequestAdminElevation: Chưa có quyền Admin & chưa có Daemon cùng đường dẫn -> Gọi ShellExecuteExW("runas") nâng lên High Integrity (Administrator)
+    RequestAdminElevation --> TrayBackground: Người dùng xác nhận UAC -> Khởi chạy Daemon Admin dưới System Tray (Đối chiếu & tự chữa Task Scheduler HighestAvailable Autostart)
+    RequestAdminElevation --> HubVisible: Người dùng xác nhận UAC -> Mở Cửa sổ Cài đặt quyền Admin
+    StartupDispatch --> TrayBackground: Đã có sẵn quyền Admin (ví dụ Task Scheduler ONLOGON HighestAvailable khởi động cùng Windows 0 hộp thoại UAC!)
+    StartupDispatch --> HubVisible: Đã có sẵn quyền Admin & start_minimized_to_tray == false
 
-    PostUpdateCleanup --> HubVisible: Mở Tab 5 Giới thiệu kèm thông báo Đã cập nhật thành công
+    PostUpdateCleanup --> HubVisible: Mở Tab 5 Chung kèm thông báo Đã cập nhật thành công
 
     state RunningDaemon {
         TrayBackground: Chạy ngầm dưới System Tray (Menu: Chụp · Cài đặt · ✓ Khởi động cùng Win · ✓ Tạm dừng · Thoát)
         PausedStandby: Đang Tạm dừng (Gỡ WH_KEYBOARD_LL + UnregisterHotKey các phím riêng -> Trả ngay 0ms PrtScn & Win+Shift+S cho explorer.exe vốn luôn giữ nguyên đăng ký gốc)
-        HubVisible: Cửa sổ Cài đặt 5 Tab cuộn dọc mượt (Lưu kép tức thì Registry SchemaVersion=18 + config.json · Đáy Sidebar: [Kiểm tra cập nhật] + [Đổi Sáng/Tối])
+        HubVisible: Cửa sổ Cài đặt 5 Tab (+20% chiều cao hiển thị trọn vẹn · Lưu kép SchemaVersion=20 · Đáy Sidebar: [Cập nhật] + [VI/EN] + [◐/☀/🌙])
         HubRecordingHotkey: Đang ghi tổ hợp phím tắt riêng cho 1 trong 6 chế độ (Khóa chuyển Tab & điều khiển khác)
         HubModalDialogOpen: Đang mở hộp thoại hệ thống IFileOpenDialog / ChooseColorW (Khóa tái nhập)
         ManualUpdateBusy: Luồng wpe-manual-update (WinHTTP /releases/latest -> Tải luồng % -> Kiểm tra SHA-256 -> MoveFileExW)
@@ -34,13 +37,13 @@ stateDiagram-v2
         PausedStandby --> HubVisible: Bỏ tick "Tạm dừng" từ Tray
 
         TrayBackground --> HubVisible: Nhấp chuột trái vào Tray / Mở lại ứng dụng
-        HubVisible --> HubVisible: Bấm nút [◐/☀/🌙] cạnh Kiểm tra cập nhật (Xoay vòng Theo Windows -> Sáng -> Tối 0ms) / Cuộn chuột khung phải
+        HubVisible --> HubVisible: Bấm [VI/EN] hoặc [◐/☀/🌙] cạnh [Cập nhật] (Đồng bộ 2 chiều 0ms với Ngôn ngữ & Chế độ màu trong Tab Chung) / Cuộn chuột khung phải
         HubVisible --> TrayBackground: Bấm nút [X] tiêu đề (khi close_to_tray == true)
         HubVisible --> HubRecordingHotkey: Bấm ô phím tắt của 1 trong 6 chế độ chụp
         HubRecordingHotkey --> HubVisible: Nhấn tổ hợp hợp lệ / Delete xóa về Không dùng / Esc hủy
         HubVisible --> HubModalDialogOpen: Bấm "Chọn..." thư mục lưu hoặc "Màu khác..."
         HubModalDialogOpen --> HubVisible: Đóng hộp thoại hệ thống
-        HubVisible --> ManualUpdateBusy: Bấm "Kiểm tra cập nhật" (Đáy Sidebar trái)
+        HubVisible --> ManualUpdateBusy: Bấm "Cập nhật" (Đáy Sidebar trái)
         ManualUpdateBusy --> HubVisible: Đang ở bản mới nhất hoặc báo lỗi mạng/SHA-256
     }
 
@@ -158,13 +161,13 @@ Toàn bộ trạng thái `enabled`, `highlight_recommended` và `tooltip` (cả 
 
 | Phân nhóm / Điều khiển | Điều kiện **MỞ (`enabled = true`)** & Gợi ý thao tác | Điều kiện **KHÓA (`enabled = false`)** & Giải thích tự động (`disabledReason`) |
 |---|---|---|
-| **Sidebar (`5 Tab`):** `Hotkeys` · `WhenCapturing` · `AfterCapture` · `General` · `About` | `recording_slot.is_none() && !folder_dialog_open` | Đã gộp toàn bộ Tab *Giao diện* vào đúng ngữ cảnh `Khi chụp / quay` và `Sau khi chụp / quay`. Khóa chuyển Tab khi đang ghi tổ hợp phím mới (*"Nhấn Esc hủy ghi phím tắt trước khi chuyển mục"*) hoặc đang mở hộp thoại hệ thống. |
-| **Sidebar (Đáy trái — Cụm đôi gọn):** `BtnCheckUpdate` (`Kiểm tra cập nhật` thu gọn) + `BtnCycleThemeMode` (`[◐/☀/🌙]`) | `BtnCheckUpdate`: `!update_busy && busy_reason.is_none()`; `BtnCycleThemeMode`: `busy_reason.is_none()` — Gợi ý *"Chế độ màu: ... (Nhấp để đổi Sáng / Tối / Theo Windows)"* | Nút `Kiểm tra cập nhật` thu gọn bề ngang để đặt nút chuyển nhanh Sáng / Tối / Theo Windows ngay bên phải; tự khóa kèm giải thích khi đang tải cập nhật hoặc đang bận chụp/ghi phím. |
-| **Tab 1 (`Phím tắt`):** `TglInterceptPrtScn` · `TglInterceptWinShiftS` · `BtnRecordSlot[0..5]` · `TglCtrlClickMultiWin` (*Giữ Ctrl + Click chọn nhiều cửa sổ*, mặc định **Bật**) | `!app_paused && !overlay_active && !handoff_busy && !folder_dialog_open` (và các dòng khác khóa khi 1 dòng đang ghi phím) | Khi `app_paused == true`: khóa toàn cụm phím tắt kèm giải thích *"Đang tạm dừng — Bỏ chọn 'Tạm dừng' ở khay hệ thống để chỉnh phím tắt"*. |
-| **Tab 2 (`Khi chụp / quay` — Hỗ trợ cuộn dọc mượt):** `ComboDefaultSnipMode` · **`TglCaptureShowCursor` (*Hiển thị con trỏ chuột khi chụp ảnh*, mặc định Tắt)** · `SegCornerTransparent/White` & `SegShadowRemove/Keep` · `TglFlowCopyOnly` / `TglFlowCopyAndAdjust` · `TglRecordSysAudio`, `TglRecordMicAudio` & `TglRecordShowCursor` · **Thẻ Giao diện khi chọn vùng chụp & quay** (`ComboTopBarStyle`, `SwatchSmartColor[6]` + `BtnPickCustomSmartColor`, `SwatchVideoColor[6]` + `BtnPickCustomVideoColor`, `SegSmartBorderSolid/Dashed`, `TglSmartBorderGlow`, `SliderSmartGlowSize`) | `busy_reason.is_none()` (`SliderSmartGlowSize` yêu cầu thêm `draft_config.smart_border_glow == true`) | Gom trọn vẹn cả hành vi lẫn giao diện khung viền lúc đang chụp/quay về cùng 1 tab hợp lý; thanh trượt `SliderSmartGlowSize` tự khóa mờ khi công tắc `Glow` tắt kèm giải thích *"Hãy bật Hiệu ứng phát sáng viền (Glow) để chỉnh độ dày"*. |
-| **Tab 3 (`Sau khi chụp / quay` — Hỗ trợ cuộn dọc mượt):** Chung (`TglSendWinNotification` · `ComboSaveNameFormat`) + Riêng Chụp ảnh (`TglAutoOpenSnip` · `TglAutoSaveFile` · `BtnPickSaveDir` / `BtnOpenSaveDir`) + Riêng Quay phim (`TglAutoOpenVideoTrim` · `TglAutoSaveVideoFile` · `BtnPickVideoSaveDir` / `BtnOpenVideoSaveDir`) + **Thẻ Giao diện khung chọn sau khi chụp** (`SegTheme(4)` `[Windows 11 | macOS | Linux | Huawei]` + `SegPosResetEach/RememberLast`) | `busy_reason.is_none()` (`TglAutoOpenSnip` cần `snipping_tool_available`; `BtnOpenSaveDir` & `BtnOpenVideoSaveDir` kiểm tra độc lập `is_valid_save_dir_path`) | Gom trọn vẹn hành vi hậu kỳ, thư mục lưu tách biệt Ảnh/Video và giao diện thanh công cụ hiện ra sau khi chụp về cùng 1 tab. |
-| **Tab 4 (`Chung`):** `ComboLanguage` · `TglStartWithWindows` · `TglStartMinimized` · `TglCloseToTray` · `BtnOpenConfigJson` · `BtnOpenConfigRegistry` | `busy_reason.is_none()` | Tự đối chiếu và chữa lành khóa `HKCU\...\Run\WinPrintScreenEnhance` khi di chuyển tệp `.exe` Portable. |
-| **Tab 5 (`Giới thiệu`):** `BtnOpenGitHubRepo` · `BtnOpenGitHubReleases` · `BtnOpenGitHubIssues` (`InlineHyperlink`) | `recording_slot.is_none() && !folder_dialog_open` | Hiển thị dạng liên kết siêu văn bản gọn gàng, mở trực tiếp trình duyệt mặc định. |
+| **Sidebar (`5 Tab`):** `Hotkeys` (`Phím tắt`) · `Screenshot` (`Chụp ảnh`) · `ScreenRecord` (`Quay phim`) · `Appearance` (`Giao diện`) · `General` (`Chung`) | `recording_slot.is_none() && !folder_dialog_open` | Tách bạch 100% `Tính năng` (`Chụp ảnh`, `Quay phim`) và `Giao diện`, gộp thẻ *Giới thiệu* xuống cuối Tab `Chung`. Khóa chuyển Tab khi đang ghi tổ hợp phím mới (*"Nhấn Esc hủy ghi phím tắt trước khi chuyển mục"*) hoặc đang mở hộp thoại hệ thống. |
+| **Sidebar (Đáy trái — Cụm 3 nút ngang):** `BtnCheckUpdate` (`Cập nhật`, không icon) + `BtnCycleLanguage` (`[VI / EN]`) + `BtnCycleThemeMode` (`[◐/☀/🌙]`) | `BtnCheckUpdate`: `!update_busy && busy_reason.is_none()`; `BtnCycleLanguage` & `BtnCycleThemeMode`: `busy_reason.is_none()` — Đồng bộ 2 chiều tức thì với `ComboLanguage` và `ComboThemeMode` trong Tab `Chung` | Tự khóa kèm giải thích tiếng Việt/Anh rõ nguyên nhân khi đang tải cập nhật hoặc đang bận chụp/ghi phím. |
+| **Tab 1 (`Phím tắt`):** **[Trên]** `TglInterceptPrtScn` · `TglInterceptWinShiftS`; **[Dưới]** `BtnRecordSlot[0..5]` (6 phím tắt riêng từng chế độ) | `!app_paused && !overlay_active && !handoff_busy && !folder_dialog_open` (và các dòng khác khóa khi 1 dòng đang ghi phím) | Khi `app_paused == true`: khóa toàn cụm phím tắt kèm giải thích *"Đang tạm dừng — Bỏ chọn 'Tạm dừng' ở khay hệ thống để chỉnh phím tắt"*. |
+| **Tab 2 (`Chụp ảnh`):** **[Group 1]** `ComboDefaultSnipMode` + Gạt đôi `SegFlowInstant` (*Chụp ngay*) / `SegFlowToolbar` (*Hiện Thanh công cụ*); **[Group 2]** `TglCtrlClickMultiWin` · `TglCaptureShowCursor` · `SegCornerTransparent/White` · `SegShadowRemove/Keep`; **[Group 3 — Sau khi chụp ảnh xong]** `RadioAfterShot(4)` (`Nhấn thông báo để mở Snipping Tool` · `Mở ngay Snipping Tool` · `Chỉ lưu vào Clipboard` · `Tạo và lưu ảnh ngay`); **[Group 4 — Lưu trữ ảnh (.png)]** `ComboSaveNameFormat` + `BtnPickSaveDir` / `BtnOpenSaveDir` | `busy_reason.is_none()` (`RadioAfterShot(OpenSnippingToolNow)` yêu cầu `snipping_tool_available`; `BtnOpenSaveDir` kiểm tra `is_valid_save_dir_path`) | Tách riêng `Sau khi chụp ảnh xong` và `Lưu trữ ảnh (.png)` thành 2 group thoáng mắt; đồng nhất tên gọi `Thanh công cụ`. |
+| **Tab 3 (`Quay phim`):** **[Group 1 — Nguồn thu]** `TglRecordSysAudio` (**Bật**) · `TglRecordMicAudio` (**Bật**) · `TglRecordShowCursor` (**Bật**); **[Group 2 — Sau khi quay xong]** `RadioAfterVideo(2)` (`Mở trình cắt Video (Trim) ngay` · `Tạo và lưu video ngay`); **[Group 3 — Lưu trữ video (.mp4)]** `ComboVideoSaveNameFormat` + `BtnPickVideoSaveDir` / `BtnOpenVideoSaveDir` | `busy_reason.is_none()` (`BtnOpenVideoSaveDir` kiểm tra `is_valid_save_dir_path`) | Mặc định bật tất cả loại thu âm (`Loa máy` + `Microphone`); tách riêng `Sau khi quay xong` và `Lưu trữ video (.mp4)` thành 2 group rõ ràng. |
+| **Tab 4 (`Giao diện`):** **[Group 1 — Khung viền vùng chọn]** `SwatchSmartColor[6]` + `BtnPickCustomSmartColor` · `SwatchVideoColor[6]` + `BtnPickCustomVideoColor` · `SegSmartBorderSolid/Dashed` · `TglSmartBorderGlow` (+ xổ dòng `SliderSmartGlowSize` chỉ khi Glow đang Bật); **[Group 2 — Thanh công cụ]** `SegTheme(4)` (`Windows 11 / macOS / Linux / Huawei`) + `SegPosResetEach/RememberLast` | `busy_reason.is_none()` (`SliderSmartGlowSize` chỉ hiển thị & mở khi `draft_config.smart_border_glow == true`) | Đồng nhất tên gọi `Thanh công cụ`; tự thu gọn dòng thanh trượt Glow khi tắt Glow. |
+| **Tab 5 (`Chung`):** **[Group 1 — Khởi động & Khay]** `TglStartWithWindows` · `TglStartMinimized` · `TglCloseToTray`; **[Group 2 — Giao diện & Ngôn ngữ]** `ComboThemeMode` · `ComboLanguage`; **[Group 3 — Lưu cài đặt]** `BtnOpenConfigJson` · `BtnOpenConfigRegistry`; **[Group 4 — Giới thiệu]** `BtnOpenGitHubRepo` · `BtnOpenGitHubReleases` · `BtnOpenGitHubIssues` | `busy_reason.is_none()` (3 link GitHub mở khi `recording_slot.is_none() && !folder_dialog_open`) | Tách `Lưu cài đặt` và `Giới thiệu` thành 2 group riêng biệt; cửa sổ tăng +20% chiều cao hiển thị trọn vẹn mọi tab không cần cuộn. |
 | **Footer (Dưới phải):** `BtnResetDefaults` (`Khôi phục mặc định`) · `BtnQuitApp` (`Thoát ứng dụng`) | `BtnResetDefaults`: `busy_reason.is_none() && draft_config != factory_default()`; `BtnQuitApp`: `!overlay_active && !video_recording_active && !handoff_busy && !folder_dialog_open && !update_busy` | `BtnResetDefaults` tự khóa mờ (Dirty-Check) khi toàn bộ cấu hình đã khớp mặc định (*"Đang ở cấu hình mặc định"*). |
 
 ### 2.2. Lớp Phủ Chụp, Công Cụ Ghi Chú (`Khoanh Vùng` + `Thinking Box`) & Thanh Quay Nổi (`compute_top_bar_gates`, `compute_overlay_ui_gates`, `compute_recorder_hud_gates`)

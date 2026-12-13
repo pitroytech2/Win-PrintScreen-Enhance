@@ -1,4 +1,6 @@
-use crate::config::{is_valid_save_dir_path, AppConfig, CaptureHotkeySlot};
+use crate::config::{
+    is_valid_save_dir_path, AfterScreenshotAction, AppConfig, CaptureHotkeySlot,
+};
 use crate::i18n::{Tr, UiLang};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,51 +124,42 @@ pub struct HubUiGates {
     #[cfg_attr(not(test), allow(dead_code))]
     pub is_dirty_vs_saved: bool,
     pub nav_tab_hotkeys: ControlGate,
-    pub nav_tab_when_capturing: ControlGate,
-    pub nav_tab_after_capture: ControlGate,
+    pub nav_tab_screenshot: ControlGate,
+    pub nav_tab_screen_record: ControlGate,
+    pub nav_tab_appearance: ControlGate,
     pub nav_tab_general: ControlGate,
-    pub nav_tab_about: ControlGate,
     pub btn_quit_app: ControlGate,
 
     // Tab 1: Phím tắt / Shortcuts
     pub tgl_intercept_prtscn: ControlGate,
     pub tgl_intercept_win_shift_s: ControlGate,
-    pub tgl_ctrl_click_multi_win: ControlGate,
     pub btn_hk_slots: [ControlGate; 6],
 
-    // Tab 2: Khi chụp / quay (gồm cả Giao diện khung chọn khi chụp & quay)
+    // Tab 2: Chụp ảnh / Screenshot
     pub combo_default_mode: ControlGate,
+    pub seg_flow_capture_now: ControlGate,
+    pub seg_flow_quick_notes: ControlGate,
+    pub tgl_ctrl_click_multi_win: ControlGate,
     pub tgl_capture_show_cursor: ControlGate,
-    pub tgl_flow_copy_only: ControlGate,
-    pub tgl_flow_copy_and_adjust: ControlGate,
     pub seg_corner_transparent: ControlGate,
     pub seg_corner_white: ControlGate,
     pub seg_shadow_remove: ControlGate,
     pub seg_shadow_keep: ControlGate,
-    pub tgl_record_sys_audio: ControlGate,
-    pub tgl_record_mic_audio: ControlGate,
-    pub tgl_record_show_cursor: ControlGate,
-
-    // Tab 3: Sau khi chụp / quay
-    pub tgl_send_win_notification: ControlGate,
-    pub tgl_auto_open_snip: ControlGate,
-    pub tgl_auto_save_file: ControlGate,
-    pub tgl_auto_open_video_trim: ControlGate,
-    pub tgl_auto_save_video_file: ControlGate,
+    pub radio_after_screenshot: [ControlGate; 4],
     pub combo_save_name_format: ControlGate,
     pub btn_pick_save_dir: ControlGate,
     pub btn_open_save_dir: ControlGate,
+
+    // Tab 3: Quay phim / Screen Recording
+    pub tgl_record_sys_audio: ControlGate,
+    pub tgl_record_mic_audio: ControlGate,
+    pub tgl_record_show_cursor: ControlGate,
+    pub radio_after_video: [ControlGate; 2],
+    pub combo_video_save_name_format: ControlGate,
     pub btn_pick_video_save_dir: ControlGate,
     pub btn_open_video_save_dir: ControlGate,
 
-    // Giao diện khung chọn & thanh hậu kỳ (gộp vào Tab 2 & Tab 3)
-    pub combo_top_bar_style: ControlGate,
-    pub seg_theme_win11: ControlGate,
-    pub seg_theme_mac: ControlGate,
-    pub seg_theme_gnome: ControlGate,
-    pub seg_theme_huawei: ControlGate,
-    pub seg_pos_reset_each: ControlGate,
-    pub seg_pos_remember_last: ControlGate,
+    // Tab 4: Giao diện / Appearance
     pub swatch_smart_colors: [ControlGate; 6],
     pub btn_smart_custom_color: ControlGate,
     pub swatch_video_colors: [ControlGate; 6],
@@ -175,18 +168,26 @@ pub struct HubUiGates {
     pub seg_smart_border_dashed: ControlGate,
     pub tgl_smart_border_glow: ControlGate,
     pub slider_smart_glow_size: ControlGate,
+    pub seg_theme_win11: ControlGate,
+    pub seg_theme_mac: ControlGate,
+    pub seg_theme_gnome: ControlGate,
+    pub seg_theme_huawei: ControlGate,
+    pub seg_pos_reset_each: ControlGate,
+    pub seg_pos_remember_last: ControlGate,
 
-    // Tab 4: Chung & Tab 5: Giới thiệu + Đáy Sidebar (Kiểm tra cập nhật & Đổi Sáng/Tối)
-    pub combo_language: ControlGate,
+    // Tab 5: Chung / General (gồm cả Giới thiệu) + Đáy Sidebar ([Cập nhật] [VI/EN] [◐/☀/🌙])
     pub tgl_start_with_windows: ControlGate,
     pub tgl_start_minimized: ControlGate,
     pub tgl_close_to_tray: ControlGate,
+    pub combo_theme_mode: ControlGate,
+    pub combo_language: ControlGate,
     pub btn_open_config_json: ControlGate,
     pub btn_open_config_reg: ControlGate,
     pub btn_open_github: ControlGate,
     pub btn_open_releases: ControlGate,
     pub btn_report_issue: ControlGate,
     pub btn_check_update: ControlGate,
+    pub btn_cycle_language: ControlGate,
     pub btn_cycle_theme_mode: ControlGate,
 
     // Footer
@@ -277,11 +278,20 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         }
     });
 
-    let tgl_auto_open_snip = if !state.snipping_tool_available {
-        ControlGate::locked(t.gate_snipping_tool_missing())
-    } else {
-        gate_open_or_busy()
-    };
+    let radio_after_screenshot = std::array::from_fn(|i| {
+        let act = AfterScreenshotAction::ALL[i];
+        if let Some(r) = busy_reason {
+            ControlGate::locked(r)
+        } else if matches!(act, AfterScreenshotAction::OpenSnippingToolNow)
+            && !state.snipping_tool_available
+        {
+            ControlGate::locked(t.gate_snipping_tool_missing())
+        } else {
+            ControlGate::open("")
+        }
+    });
+
+    let radio_after_video = std::array::from_fn(|_| gate_open_or_busy());
 
     let btn_pick_save_dir = if state.folder_dialog_open {
         ControlGate::locked(t.gate_folder_dialog_open())
@@ -327,6 +337,12 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         ControlGate::open(t.tip_check_update())
     };
 
+    let btn_cycle_language = if let Some(r) = busy_reason {
+        ControlGate::locked(r)
+    } else {
+        ControlGate::open(t.tip_cycle_language(state.draft_config.language.dropdown_label(lang)))
+    };
+
     let btn_cycle_theme_mode = if let Some(r) = busy_reason {
         ControlGate::locked(r)
     } else {
@@ -344,43 +360,34 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
     HubUiGates {
         is_dirty_vs_saved: is_dirty,
         nav_tab_hotkeys: nav_gate(),
-        nav_tab_when_capturing: nav_gate(),
-        nav_tab_after_capture: nav_gate(),
+        nav_tab_screenshot: nav_gate(),
+        nav_tab_screen_record: nav_gate(),
+        nav_tab_appearance: nav_gate(),
         nav_tab_general: nav_gate(),
-        nav_tab_about: nav_gate(),
         btn_quit_app,
         tgl_intercept_prtscn: hk_toggle_gate(),
         tgl_intercept_win_shift_s: hk_toggle_gate(),
-        tgl_ctrl_click_multi_win: hk_toggle_gate(),
         btn_hk_slots,
         combo_default_mode: gate_open_or_busy(),
+        seg_flow_capture_now: gate_open_or_busy(),
+        seg_flow_quick_notes: gate_open_or_busy(),
+        tgl_ctrl_click_multi_win: hk_toggle_gate(),
         tgl_capture_show_cursor: gate_open_or_busy(),
-        tgl_flow_copy_only: gate_open_or_busy(),
-        tgl_flow_copy_and_adjust: gate_open_or_busy(),
         seg_corner_transparent: gate_open_or_busy(),
         seg_corner_white: gate_open_or_busy(),
         seg_shadow_remove: gate_open_or_busy(),
         seg_shadow_keep: gate_open_or_busy(),
-        tgl_record_sys_audio: gate_open_or_busy(),
-        tgl_record_mic_audio: gate_open_or_busy(),
-        tgl_record_show_cursor: gate_open_or_busy(),
-        tgl_send_win_notification: gate_open_or_busy(),
-        tgl_auto_open_snip,
-        tgl_auto_save_file: gate_open_or_busy(),
-        tgl_auto_open_video_trim: gate_open_or_busy(),
-        tgl_auto_save_video_file: gate_open_or_busy(),
+        radio_after_screenshot,
         combo_save_name_format: gate_open_or_busy(),
         btn_pick_save_dir,
         btn_open_save_dir,
+        tgl_record_sys_audio: gate_open_or_busy(),
+        tgl_record_mic_audio: gate_open_or_busy(),
+        tgl_record_show_cursor: gate_open_or_busy(),
+        radio_after_video,
+        combo_video_save_name_format: gate_open_or_busy(),
         btn_pick_video_save_dir,
         btn_open_video_save_dir,
-        combo_top_bar_style: gate_open_or_busy(),
-        seg_theme_win11: gate_open_or_busy(),
-        seg_theme_mac: gate_open_or_busy(),
-        seg_theme_gnome: gate_open_or_busy(),
-        seg_theme_huawei: gate_open_or_busy(),
-        seg_pos_reset_each: gate_open_or_busy(),
-        seg_pos_remember_last: gate_open_or_busy(),
         swatch_smart_colors: std::array::from_fn(|_| gate_open_or_busy()),
         btn_smart_custom_color: gate_open_or_busy(),
         swatch_video_colors: std::array::from_fn(|_| gate_open_or_busy()),
@@ -389,16 +396,24 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         seg_smart_border_dashed: gate_open_or_busy(),
         tgl_smart_border_glow: gate_open_or_busy(),
         slider_smart_glow_size,
-        combo_language: gate_open_or_busy(),
+        seg_theme_win11: gate_open_or_busy(),
+        seg_theme_mac: gate_open_or_busy(),
+        seg_theme_gnome: gate_open_or_busy(),
+        seg_theme_huawei: gate_open_or_busy(),
+        seg_pos_reset_each: gate_open_or_busy(),
+        seg_pos_remember_last: gate_open_or_busy(),
         tgl_start_with_windows: gate_open_or_busy(),
         tgl_start_minimized: gate_open_or_busy(),
         tgl_close_to_tray: gate_open_or_busy(),
+        combo_theme_mode: gate_open_or_busy(),
+        combo_language: gate_open_or_busy(),
         btn_open_config_json: gate_open_or_busy(),
         btn_open_config_reg: gate_open_or_busy(),
         btn_open_github: nav_gate(),
         btn_open_releases: nav_gate(),
         btn_report_issue: nav_gate(),
         btn_check_update,
+        btn_cycle_language,
         btn_cycle_theme_mode,
         btn_reset_defaults,
     }
@@ -584,14 +599,16 @@ mod tests {
         assert!(st.draft_config.record_show_cursor);
         assert!(g_clean.tgl_ctrl_click_multi_win.enabled);
         assert!(g_clean.tgl_capture_show_cursor.enabled);
+        assert!(g_clean.btn_cycle_language.enabled);
+        assert!(!g_clean.btn_cycle_language.tooltip.is_empty());
         assert!(g_clean.btn_cycle_theme_mode.enabled);
         assert!(!g_clean.btn_cycle_theme_mode.tooltip.is_empty());
-        assert!(st.draft_config.auto_open_video_trim);
-        assert!(!st.draft_config.auto_open_snipping_tool);
+        assert!(st.draft_config.after_video_action.auto_opens_video_trim());
+        assert!(st.draft_config.after_screenshot_action.sends_notification());
         assert_ne!(st.draft_config.save_directory, st.draft_config.video_save_directory);
         assert!(g_clean.tgl_record_show_cursor.enabled);
-        assert!(g_clean.tgl_auto_open_video_trim.enabled);
-        assert!(g_clean.tgl_auto_save_video_file.enabled);
+        assert!(g_clean.radio_after_screenshot.iter().all(|c| c.enabled));
+        assert!(g_clean.radio_after_video.iter().all(|c| c.enabled));
         assert!(g_clean.btn_pick_video_save_dir.enabled);
         assert!(g_clean.btn_open_video_save_dir.enabled);
         assert!(g_clean.tgl_record_sys_audio.enabled);
@@ -633,7 +650,8 @@ mod tests {
         let g = compute_hub_ui_gates(&st);
         assert!(!g.tgl_start_with_windows.enabled);
         assert!(!g.seg_theme_mac.enabled);
-        assert!(!g.tgl_send_win_notification.enabled);
+        assert!(!g.radio_after_screenshot[0].enabled);
+        assert!(!g.radio_after_video[0].enabled);
         assert!(!g.swatch_video_colors[0].enabled);
         assert!(!g.btn_video_custom_color.enabled);
         assert!(!g.btn_quit_app.enabled);

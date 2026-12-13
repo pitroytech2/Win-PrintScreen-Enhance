@@ -7,10 +7,15 @@ use std::sync::{mpsc, Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LUID, WPARAM};
+use windows::Win32::Security::{
+    AdjustTokenPrivileges, DuplicateTokenEx, GetTokenInformation, LookupPrivilegeValueW,
+    SecurityImpersonation, TokenElevation, TokenPrimary, SE_PRIVILEGE_ENABLED, TOKEN_ACCESS_MASK,
+    TOKEN_ADJUST_PRIVILEGES, TOKEN_DUPLICATE, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY,
+};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Registry::{
@@ -19,9 +24,17 @@ use windows::Win32::System::Registry::{
     KEY_WRITE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_BINARY,
     RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
+use windows::Win32::System::Threading::{
+    CreateProcessW, GetCurrentProcess, OpenProcess, OpenProcessToken, WaitForSingleObject,
+    CREATE_NO_WINDOW, PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, STARTF_FORCEOFFFEEDBACK, STARTUPINFOW,
+};
+use windows::Win32::UI::Shell::{
+    ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, SendMessageTimeoutW,
-    SMTO_ABORTIFHUNG, WM_COPYDATA,
+    AllowSetForegroundWindow, FindWindowW, GetShellWindow, GetWindowThreadProcessId,
+    SendMessageTimeoutW, SMTO_ABORTIFHUNG, SW_SHOWNORMAL, WM_COPYDATA,
 };
 
 use crate::config::{app_data_root, SaveNameFormat};
@@ -41,6 +54,228 @@ const STARTUP_APPROVED_SUBKEY: &str =
     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 const RUN_VALUE_NAME: &str = "WinPrintScreenEnhance";
 const LEGACY_RUN_VALUE_NAME: &str = "SmartSnip";
+const SCHED_TASK_NAME: &str = "PitroyTech_WinPrintScreenEnhance";
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn CreateProcessWithTokenW(
+        hToken: HANDLE,
+        dwLogonFlags: u32,
+        lpApplicationName: PCWSTR,
+        lpCommandLine: PWSTR,
+        dwCreationFlags: u32,
+        lpEnvironment: *const c_void,
+        lpCurrentDirectory: PCWSTR,
+        lpStartupInfo: *const STARTUPINFOW,
+        lpProcessInformation: *mut PROCESS_INFORMATION,
+    ) -> i32;
+}
+
+/// Kiểm tra tiến trình hiện tại đã chạy ở quyền `Administrator` (`High Integrity`) hay chưa.
+pub fn is_current_process_elevated() -> bool {
+    unsafe {
+        let mut h_tok = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut h_tok).is_err() {
+            return false;
+        }
+        let mut elev = TOKEN_ELEVATION::default();
+        let mut ret_len: u32 = 0;
+        let ok = GetTokenInformation(
+            h_tok,
+            TokenElevation,
+            Some(&mut elev as *mut TOKEN_ELEVATION as *mut c_void),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut ret_len,
+        )
+        .is_ok();
+        let _ = CloseHandle(h_tok);
+        ok && elev.TokenIsElevated != 0
+    }
+}
+
+/// Kiểm tra xem tiến trình `pid` đang chạy ngầm đã có quyền `Administrator` (`High Integrity`) hay chưa.
+pub fn is_process_pid_elevated(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    unsafe {
+        let Ok(hp) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            // Nếu tiến trình hiện tại là Medium Integrity mà bị chặn mở process đích -> đích có Integrity cao hơn (Elevated)
+            return !is_current_process_elevated();
+        };
+        let mut h_tok = HANDLE::default();
+        if OpenProcessToken(hp, TOKEN_QUERY, &mut h_tok).is_err() {
+            let _ = CloseHandle(hp);
+            return !is_current_process_elevated();
+        }
+        let mut elev = TOKEN_ELEVATION::default();
+        let mut ret_len: u32 = 0;
+        let ok = GetTokenInformation(
+            h_tok,
+            TokenElevation,
+            Some(&mut elev as *mut TOKEN_ELEVATION as *mut c_void),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut ret_len,
+        )
+        .is_ok();
+        let _ = CloseHandle(h_tok);
+        let _ = CloseHandle(hp);
+        ok && elev.TokenIsElevated != 0
+    }
+}
+
+/// Tự nâng quyền lên `Administrator` (`ShellExecuteExW` `"runas"`, giống hệt hành vi mặc định của `CrystalDiskInfo`)
+/// để bắt trọn `PrintScreen` / `Win + Shift + S` / phím tắt riêng ngay cả khi người dùng đang đứng trong cửa sổ Admin!
+pub fn relaunch_self_as_administrator(extra_args: &[String]) -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let exe_w: Vec<u16> = format!("{}\0", exe.to_string_lossy()).encode_utf16().collect();
+    let verb_w: Vec<u16> = "runas\0".encode_utf16().collect();
+
+    let joined_params = extra_args
+        .iter()
+        .filter(|a| *a != "--elevated-relaunch")
+        .map(|a| {
+            if a.contains(' ') || a.contains('\t') || a.is_empty() {
+                format!("\"{}\"", a.replace('"', "\\\""))
+            } else {
+                a.clone()
+            }
+        })
+        .chain(std::iter::once("--elevated-relaunch".to_string()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let params_w: Vec<u16> = format!("{}\0", joined_params).encode_utf16().collect();
+
+    unsafe {
+        let mut sei = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOASYNC,
+            lpVerb: PCWSTR(verb_w.as_ptr()),
+            lpFile: PCWSTR(exe_w.as_ptr()),
+            lpParameters: PCWSTR(params_w.as_ptr()),
+            nShow: SW_SHOWNORMAL.0 as i32,
+            ..Default::default()
+        };
+        ShellExecuteExW(&mut sei).is_ok()
+    }
+}
+
+/// Mẫu chuẩn Microsoft (Raymond Chen): Khi Daemon đang chạy ở quyền `Administrator` (`High Integrity`),
+/// ủy quyền mở các ứng dụng UWP (`Snipping Tool` / `Photos Video Trim`) hoặc gửi Toast ở đúng Token `Medium Integrity`
+/// của `explorer.exe` để UWP Broker của Windows 11 không bao giờ từ chối kích hoạt!
+pub fn spawn_unelevated_self_args(args: &[&str]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe err: {}", e))?;
+    let mut cmd = format!("\"{}\"", exe.to_string_lossy());
+    for a in args {
+        cmd.push(' ');
+        if a.contains(' ') || a.contains('\t') || a.is_empty() {
+            cmd.push('"');
+            cmd.push_str(&a.replace('"', "\\\""));
+            cmd.push('"');
+        } else {
+            cmd.push_str(a);
+        }
+    }
+    let mut cmd_w: Vec<u16> = format!("{}\0", cmd).encode_utf16().collect();
+
+    unsafe {
+        let shell_hwnd: HWND = GetShellWindow();
+        if shell_hwnd.0.is_null() {
+            return Err("GetShellWindow null".to_string());
+        }
+        let mut explorer_pid: u32 = 0;
+        let _ = GetWindowThreadProcessId(shell_hwnd, Some(&mut explorer_pid));
+        if explorer_pid == 0 {
+            return Err("explorer_pid == 0".to_string());
+        }
+
+        // Bật `SeIncreaseQuotaPrivilege` trên token hiện tại để `CreateProcessWithTokenW` luôn được phép chạy
+        let mut h_self_tok = HANDLE::default();
+        if OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut h_self_tok,
+        )
+        .is_ok()
+        {
+            let priv_name: Vec<u16> = "SeIncreaseQuotaPrivilege\0".encode_utf16().collect();
+            let mut luid = LUID::default();
+            if LookupPrivilegeValueW(PCWSTR::null(), PCWSTR(priv_name.as_ptr()), &mut luid).is_ok()
+            {
+                let mut tp = TOKEN_PRIVILEGES {
+                    PrivilegeCount: 1,
+                    ..Default::default()
+                };
+                tp.Privileges[0].Luid = luid;
+                tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+                let _ = AdjustTokenPrivileges(h_self_tok, false, Some(&tp), 0, None, None);
+            }
+            let _ = CloseHandle(h_self_tok);
+        }
+
+        let h_exp = OpenProcess(PROCESS_QUERY_INFORMATION, false, explorer_pid)
+            .map_err(|e| format!("OpenProcess explorer err: {}", e))?;
+        let mut h_exp_tok = HANDLE::default();
+        if let Err(e) = OpenProcessToken(h_exp, TOKEN_DUPLICATE, &mut h_exp_tok) {
+            let _ = CloseHandle(h_exp);
+            return Err(format!("OpenProcessToken explorer err: {}", e));
+        }
+
+        let mut h_primary = HANDLE::default();
+        let dup_res = DuplicateTokenEx(
+            h_exp_tok,
+            TOKEN_ACCESS_MASK(0x000F_01FF), // TOKEN_ALL_ACCESS
+            None,
+            SecurityImpersonation,
+            TokenPrimary,
+            &mut h_primary,
+        );
+        let _ = CloseHandle(h_exp_tok);
+        let _ = CloseHandle(h_exp);
+        dup_res.map_err(|e| format!("DuplicateTokenEx err: {}", e))?;
+
+        let si = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            dwFlags: STARTF_FORCEOFFFEEDBACK,
+            ..Default::default()
+        };
+        let mut pi = PROCESS_INFORMATION::default();
+        let ok = CreateProcessWithTokenW(
+            h_primary,
+            0,
+            PCWSTR::null(),
+            PWSTR(cmd_w.as_mut_ptr()),
+            CREATE_NO_WINDOW.0,
+            std::ptr::null(),
+            PCWSTR::null(),
+            &si,
+            &mut pi,
+        );
+        let _ = CloseHandle(h_primary);
+        if ok != 0 {
+            let _ = CloseHandle(pi.hThread);
+            let _ = CloseHandle(pi.hProcess);
+            Ok(())
+        } else {
+            Err("CreateProcessWithTokenW failed".to_string())
+        }
+    }
+}
+
+/// Mở ảnh `.png` trong **Snipping Tool** hoặc video `.mp4` trong **Video Trim**:
+/// Khi tiến trình chính đang chạy quyền `Administrator`, tự chuyển sang tiến trình con `--shell-open` ở `Medium Integrity`
+/// của `explorer.exe` (dự phòng gọi trực tiếp nếu không lấy được Shell Token).
+pub fn launch_media_in_post_editor(media_path: &Path) -> Result<(), String> {
+    if is_current_process_elevated() {
+        let p_str = media_path.to_string_lossy();
+        if spawn_unelevated_self_args(&["--shell-open", p_str.as_ref()]).is_ok() {
+            return Ok(());
+        }
+    }
+    launch_in_snipping_tool(media_path)
+}
 
 /// Trích xuất đường dẫn tệp `.exe` từ chuỗi lệnh lưu trong `HKCU\...\Run` (ví dụ `"\"C:\\Tools\\App.exe\" --startup"`).
 pub fn extract_exe_from_run_cmd(raw_cmd: &str) -> Option<PathBuf> {
@@ -165,8 +400,225 @@ unsafe fn ensure_startup_approved_enabled() {
     }
 }
 
-/// Đồng bộ khóa `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance` (không cần quyền Admin).
+fn system_scheduled_task_xml_path() -> PathBuf {
+    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    PathBuf::from(windir)
+        .join("System32")
+        .join("Tasks")
+        .join(SCHED_TASK_NAME)
+}
+
+fn parse_scheduled_task_xml_content(xml: &str) -> Option<(bool, PathBuf)> {
+    let lower = xml.to_ascii_lowercase();
+    let enabled = !lower.contains("<enabled>false</enabled>");
+
+    let cmd_open = lower.find("<command>")?;
+    let after_open = cmd_open + "<command>".len();
+    let cmd_close_rel = lower[after_open..].find("</command>")?;
+    let raw_cmd = xml[after_open..after_open + cmd_close_rel]
+        .trim()
+        .trim_matches('"')
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    if raw_cmd.is_empty() {
+        return None;
+    }
+    Some((enabled, PathBuf::from(raw_cmd)))
+}
+
+/// Đọc trực tiếp tệp XML của Windows Task Scheduler (`0.03 ms`, không cần gọi tiến trình `schtasks.exe`)
+/// để kiểm tra tác vụ tự khởi động quyền Admin có đang bật (`<Enabled>true</Enabled>`) và trỏ tới tệp `.exe` nào.
+fn read_scheduled_task_target_exe() -> Option<(bool, PathBuf)> {
+    let task_file = system_scheduled_task_xml_path();
+    let bytes = fs::read(task_file).ok()?;
+    let xml = if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u16s)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    parse_scheduled_task_xml_content(&xml)
+}
+
+fn run_schtasks_hidden(cmd_args: &str) -> bool {
+    unsafe {
+        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let schtasks = PathBuf::from(windir).join("System32").join("schtasks.exe");
+        let mut full_cmd: Vec<u16> =
+            format!("\"{}\" {}\0", schtasks.to_string_lossy(), cmd_args)
+                .encode_utf16()
+                .collect();
+        let si = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            dwFlags: STARTF_FORCEOFFFEEDBACK,
+            ..Default::default()
+        };
+        let mut pi = PROCESS_INFORMATION::default();
+        if CreateProcessW(
+            PCWSTR::null(),
+            PWSTR(full_cmd.as_mut_ptr()),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW,
+            None,
+            PCWSTR::null(),
+            &si,
+            &mut pi,
+        )
+        .is_ok()
+        {
+            let _ = WaitForSingleObject(pi.hProcess, 4000);
+            let mut exit_code: u32 = 1;
+            let _ = windows::Win32::System::Threading::GetExitCodeProcess(
+                pi.hProcess,
+                &mut exit_code,
+            );
+            let _ = CloseHandle(pi.hThread);
+            let _ = CloseHandle(pi.hProcess);
+            exit_code == 0
+        } else {
+            false
+        }
+    }
+}
+
+fn register_elevated_logon_scheduled_task(exe_path: &Path) -> Result<(), String> {
+    let username = std::env::var("USERNAME").unwrap_or_default();
+    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
+    let user_id = if !domain.is_empty() && !username.is_empty() {
+        format!("{}\\{}", domain, username)
+    } else if !username.is_empty() {
+        username
+    } else {
+        return Err("Không xác định được tài khoản người dùng hiện tại.".to_string());
+    };
+
+    let xml_body = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n\
+<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
+  <Triggers>\r\n\
+    <LogonTrigger>\r\n\
+      <Enabled>true</Enabled>\r\n\
+      <UserId>{user}</UserId>\r\n\
+    </LogonTrigger>\r\n\
+  </Triggers>\r\n\
+  <Principals>\r\n\
+    <Principal id=\"Author\">\r\n\
+      <UserId>{user}</UserId>\r\n\
+      <LogonType>InteractiveToken</LogonType>\r\n\
+      <RunLevel>HighestAvailable</RunLevel>\r\n\
+    </Principal>\r\n\
+  </Principals>\r\n\
+  <Settings>\r\n\
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n\
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n\
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n\
+    <AllowHardTerminate>true</AllowHardTerminate>\r\n\
+    <StartWhenAvailable>true</StartWhenAvailable>\r\n\
+    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n\
+    <Enabled>true</Enabled>\r\n\
+    <Hidden>false</Hidden>\r\n\
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n\
+    <Priority>5</Priority>\r\n\
+  </Settings>\r\n\
+  <Actions Context=\"Author\">\r\n\
+    <Exec>\r\n\
+      <Command>{exe}</Command>\r\n\
+      <Arguments>--startup</Arguments>\r\n\
+    </Exec>\r\n\
+  </Actions>\r\n\
+</Task>\r\n",
+        user = xml_escape(&user_id),
+        exe = xml_escape(&exe_path.to_string_lossy()),
+    );
+
+    let mut utf16_bytes = Vec::with_capacity(2 + xml_body.len() * 2);
+    utf16_bytes.extend_from_slice(&[0xFF, 0xFE]);
+    for u in xml_body.encode_utf16() {
+        utf16_bytes.extend_from_slice(&u.to_le_bytes());
+    }
+
+    let tmp_dir = app_data_root();
+    let _ = fs::create_dir_all(&tmp_dir);
+    let xml_file = tmp_dir.join("autostart_task.xml");
+    fs::write(&xml_file, &utf16_bytes)
+        .map_err(|e| format!("Không ghi được XML Task Scheduler: {}", e))?;
+
+    let args = format!(
+        "/Create /TN \"{}\" /XML \"{}\" /F",
+        SCHED_TASK_NAME,
+        xml_file.to_string_lossy()
+    );
+    let ok = run_schtasks_hidden(&args);
+    let _ = fs::remove_file(&xml_file);
+    if ok {
+        Ok(())
+    } else {
+        Err("schtasks /Create thất bại.".to_string())
+    }
+}
+
+fn delete_elevated_logon_scheduled_task() {
+    if system_scheduled_task_xml_path().exists() {
+        let args = format!("/Delete /TN \"{}\" /F", SCHED_TASK_NAME);
+        let _ = run_schtasks_hidden(&args);
+    }
+}
+
+fn clear_hkcu_run_entries() {
+    unsafe {
+        let subkey: Vec<u16> = format!("{}\0", RUN_SUBKEY).encode_utf16().collect();
+        let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
+        let legacy_name: Vec<u16> = format!("{}\0", LEGACY_RUN_VALUE_NAME).encode_utf16().collect();
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        )
+        .is_ok()
+        {
+            let _ = RegDeleteValueW(hkey, PCWSTR(legacy_name.as_ptr()));
+            let _ = RegDeleteValueW(hkey, PCWSTR(val_name.as_ptr()));
+            let _ = RegCloseKey(hkey);
+        }
+    }
+}
+
+/// Đồng bộ tự khởi động cùng Windows:
+/// - Khi chạy quyền `Administrator` (mặc định mới): đăng ký **Windows Task Scheduler (`HighestAvailable` + `PT0S`)**
+///   giống `CrystalDiskInfo` & `PowerToys` để khi bật máy phần mềm tự chạy ngầm dưới khay với quyền Admin mà KHÔNG bật bảng hỏi UAC!
+/// - Dự phòng về khóa `HKCU\...\Run` nếu môi trường không có quyền Admin.
 pub fn sync_autostart_registry(enable: bool) -> Result<(), String> {
+    if is_current_process_elevated() {
+        if enable {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("Không đọc được đường dẫn thực thi: {}", e))?;
+            if !exe.exists() {
+                delete_elevated_logon_scheduled_task();
+                clear_hkcu_run_entries();
+                return Err("Tệp thực thi hiện tại đã bị dời hoặc xóa.".to_string());
+            }
+            if register_elevated_logon_scheduled_task(&exe).is_ok() {
+                clear_hkcu_run_entries();
+                return Ok(());
+            }
+        } else {
+            delete_elevated_logon_scheduled_task();
+            clear_hkcu_run_entries();
+            return Ok(());
+        }
+    }
+
     unsafe {
         let subkey: Vec<u16> = format!("{}\0", RUN_SUBKEY).encode_utf16().collect();
         let val_name: Vec<u16> = format!("{}\0", RUN_VALUE_NAME).encode_utf16().collect();
@@ -206,23 +658,41 @@ pub fn sync_autostart_registry(enable: bool) -> Result<(), String> {
     }
 }
 
-/// Tự động đối chiếu và chữa lành khóa `Run` ngay lúc khởi chạy ứng dụng Portable:
-/// - Nếu người dùng từng bật `Khởi động cùng Windows` ở đường dẫn A, sau đó **di chuyển tệp `.exe` sang đường dẫn B** và mở lại:
-///   tự động cập nhật `HKCU\...\Run\WinPrintScreenEnhance` sang đường dẫn B mới!
-/// - Nếu bị vô hiệu hóa trong Task Manager (`StartupApproved\Run`), trả về `false` để công tắc Cài đặt & Tray tắt đúng thực tế.
-/// - Nếu tệp `.exe` hiện tại không còn tồn tại trên đĩa, tự động gỡ bỏ khóa `Run` mồ côi và trả về `false`.
+/// Tự động đối chiếu, nâng cấp từ `HKCU\...\Run` cũ sang Task Scheduler `HighestAvailable` và chữa lành đường dẫn khi dời tệp `.exe` Portable!
 pub fn reconcile_autostart_on_launch() -> bool {
-    let Some(raw_cmd) = read_run_registry_raw_cmd() else {
-        return false;
-    };
-    if is_startup_approved_disabled_by_os() {
-        return false;
-    }
     let Ok(cur_exe) = std::env::current_exe() else {
         return false;
     };
     if !cur_exe.exists() {
         let _ = sync_autostart_registry(false);
+        return false;
+    }
+
+    if is_current_process_elevated() {
+        if let Some((task_enabled, task_exe)) = read_scheduled_task_target_exe() {
+            clear_hkcu_run_entries();
+            if !task_enabled {
+                return false;
+            }
+            if norm_win_path_key(&task_exe) != norm_win_path_key(&cur_exe) {
+                let _ = sync_autostart_registry(true);
+            }
+            return true;
+        }
+        // Tự động di trú nếu người dùng đã bật `Khởi động cùng Windows` ở bản trước (`HKCU\...\Run`)!
+        if let Some(raw_cmd) = read_run_registry_raw_cmd() {
+            if !is_startup_approved_disabled_by_os() && extract_exe_from_run_cmd(&raw_cmd).is_some() {
+                let _ = sync_autostart_registry(true);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    let Some(raw_cmd) = read_run_registry_raw_cmd() else {
+        return false;
+    };
+    if is_startup_approved_disabled_by_os() {
         return false;
     }
     if let Some(reg_exe) = extract_exe_from_run_cmd(&raw_cmd) {
@@ -236,10 +706,22 @@ pub fn reconcile_autostart_on_launch() -> bool {
     }
 }
 
-/// Kiểm tra trực tiếp trạng thái thực tế của khóa khởi động cùng Windows trong Registry (`HKCU\...\Run\WinPrintScreenEnhance`):
-/// Nếu tệp `.exe` đích trong khóa `Run` đã bị xóa/di chuyển đi nơi khác (trong khi chưa mở lại bản mới),
-/// tự động xóa khóa `Run` mồ côi và trả về `false` (tự động disable)!
+/// Kiểm tra tức thì (`0.03 ms`, đọc trực tiếp tệp XML hệ thống hoặc Registry) xem `Khởi động cùng Windows` có đang bật hay không.
 pub fn is_autostart_enabled_in_registry() -> bool {
+    if is_current_process_elevated() {
+        if let Some((task_enabled, task_exe)) = read_scheduled_task_target_exe() {
+            if !task_enabled {
+                return false;
+            }
+            if task_exe.exists() {
+                return true;
+            } else {
+                let _ = sync_autostart_registry(false);
+                return false;
+            }
+        }
+    }
+
     let Some(raw_cmd) = read_run_registry_raw_cmd() else {
         return false;
     };
@@ -250,7 +732,6 @@ pub fn is_autostart_enabled_in_registry() -> bool {
         if reg_exe.exists() {
             true
         } else {
-            // Tệp `.exe` ở đường dẫn cũ đã bị xóa/di chuyển mà chưa mở bản mới -> tự động hủy khóa Run mồ côi!
             let _ = sync_autostart_registry(false);
             false
         }
@@ -319,6 +800,14 @@ pub fn handle_toast_protocol_uri(raw_uri: &str) {
             thread::sleep(Duration::from_millis(20));
         }
         if p.exists() {
+            // Khi `--toast-open` được `explorer.exe` gọi ở `Medium Integrity` (giữ sẵn quyền Foreground từ cú nhấp thông báo!),
+            // mở trực tiếp UWP `Snipping Tool` / `Photos Video Trim` ngay tại đây để UWP Broker luôn nhận 100% không bị chặn bởi High Integrity!
+            if !is_current_process_elevated() {
+                if launch_in_snipping_tool(p).is_ok() {
+                    thread::sleep(Duration::from_millis(620));
+                    return;
+                }
+            }
             unsafe {
                 let cls_wide: Vec<u16> = crate::hub_window::HUB_WINDOW_CLASS
                     .encode_utf16()
@@ -469,7 +958,7 @@ pub fn send_native_win11_hero_toast_fast(
     let grp_hs = HSTRING::from(TOAST_GROUP);
 
     let doc = XmlDocument::new().map_err(|e| format!("XmlDocument::new lỗi: {}", e))?;
-    doc.LoadXml(&HSTRING::from(xml_payload))
+    doc.LoadXml(&HSTRING::from(xml_payload.as_str()))
         .map_err(|e| format!("LoadXml lỗi: {}", e))?;
 
     let toast =
@@ -482,19 +971,83 @@ pub fn send_native_win11_hero_toast_fast(
         let _ = hist.RemoveGroupedTagWithId(&tag_hs, &grp_hs, &aumid_hs);
     }
 
-    if let Some(notifier) = cached_notifier {
+    let show_res = if let Some(notifier) = cached_notifier {
         notifier
             .Show(&toast)
-            .map_err(|e| format!("Notifier::Show lỗi: {}", e))?;
+            .map_err(|e| format!("Notifier::Show lỗi: {}", e))
     } else {
-        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&aumid_hs)
-            .map_err(|e| format!("CreateToastNotifier lỗi: {}", e))?;
-        notifier
-            .Show(&toast)
-            .map_err(|e| format!("Notifier::Show lỗi: {}", e))?;
+        ToastNotificationManager::CreateToastNotifierWithId(&aumid_hs)
+            .map_err(|e| format!("CreateToastNotifier lỗi: {}", e))
+            .and_then(|notifier| {
+                notifier
+                    .Show(&toast)
+                    .map_err(|e| format!("Notifier::Show lỗi: {}", e))
+            })
+    };
+
+    // Nếu tiến trình đang chạy quyền `Administrator` mà UWP Notification Broker trên máy từ chối token High-Integrity:
+    // Tự động chuyển tiếp XML sang tiến trình con `--shell-toast` chạy ở `Medium Integrity` của `explorer.exe`!
+    if let Err(err) = show_res {
+        if is_current_process_elevated() {
+            let cache_dir = app_data_root().join("Cache");
+            let _ = fs::create_dir_all(&cache_dir);
+            let ts = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let xml_p = cache_dir.join(format!("toast_payload_{}.xml", ts));
+            if fs::write(&xml_p, xml_payload.as_bytes()).is_ok() {
+                let tag_str = if is_video_toast {
+                    TOAST_TAG_VID
+                } else {
+                    TOAST_TAG_SHOT
+                };
+                if spawn_unelevated_self_args(&[
+                    "--shell-toast",
+                    &xml_p.to_string_lossy(),
+                    tag_str,
+                ])
+                .is_ok()
+                {
+                    return Ok(());
+                }
+                let _ = fs::remove_file(&xml_p);
+            }
+        }
+        return Err(err);
     }
 
     Ok(())
+}
+
+/// Phát thông báo Toast từ tệp XML tạm khi được gọi ở ngữ cảnh `Medium Integrity` (`--shell-toast`).
+pub fn handle_shell_toast_xml_file(xml_path_str: &str, tag_str: &str) {
+    let xml_p = Path::new(xml_path_str);
+    let Ok(xml_payload) = fs::read_to_string(xml_p) else {
+        return;
+    };
+    let _ = fs::remove_file(xml_p);
+
+    let aumid_hs = HSTRING::from(AUMID_ID);
+    let tag_hs = HSTRING::from(tag_str);
+    let grp_hs = HSTRING::from(TOAST_GROUP);
+
+    if let Ok(doc) = XmlDocument::new() {
+        if doc.LoadXml(&HSTRING::from(xml_payload)).is_ok() {
+            if let Ok(toast) = ToastNotification::CreateToastNotification(&doc) {
+                let _ = toast.SetTag(&tag_hs);
+                let _ = toast.SetGroup(&grp_hs);
+                if let Ok(hist) = ToastNotificationManager::History() {
+                    let _ = hist.RemoveGroupedTagWithId(&tag_hs, &grp_hs, &aumid_hs);
+                }
+                if let Ok(notifier) = ToastNotificationManager::CreateToastNotifierWithId(&aumid_hs)
+                {
+                    let _ = notifier.Show(&toast);
+                    thread::sleep(Duration::from_millis(120));
+                }
+            }
+        }
+    }
 }
 
 /// Tạo ảnh thu nhỏ Hero (chiều rộng tối đa 640px, RGB 24-bit, `NoFilter` + `Fast`) trong ~1.5ms
@@ -1104,7 +1657,7 @@ fn handle_fast_capture_job(
                 .name("wpe-snip-launch".to_string())
                 .spawn(move || unsafe {
                     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                    let _ = launch_in_snipping_tool(&launch_p);
+                    let _ = launch_media_in_post_editor(&launch_p);
                     thread::sleep(Duration::from_millis(280));
                     crate::hotkey_hook::HotkeyManager::request_hook_refresh();
                     CoUninitialize();
@@ -1189,7 +1742,7 @@ fn handle_fast_video_job(
             .name("wpe-snip-vid-launch".to_string())
             .spawn(move || unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                let _ = launch_in_snipping_tool(&launch_p);
+                let _ = launch_media_in_post_editor(&launch_p);
                 thread::sleep(Duration::from_millis(320));
                 crate::hotkey_hook::HotkeyManager::request_hook_refresh();
                 CoUninitialize();
@@ -1222,5 +1775,27 @@ mod tests {
 
         assert!(extract_exe_from_run_cmd("   ").is_none());
         assert!(extract_exe_from_run_cmd("\"\"").is_none());
+    }
+
+    #[test]
+    fn parse_scheduled_task_xml_extracts_enabled_and_command_path() {
+        let xml_enabled = r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2">
+  <Settings><Enabled>true</Enabled></Settings>
+  <Actions><Exec><Command>C:\Apps &amp; Tools\WinPrintScreenEnhance.exe</Command><Arguments>--startup</Arguments></Exec></Actions>
+</Task>"#;
+        let (en, p) = parse_scheduled_task_xml_content(xml_enabled).unwrap();
+        assert!(en);
+        assert_eq!(
+            norm_win_path_key(&p),
+            "c:\\apps & tools\\winprintscreenenhance.exe"
+        );
+
+        let xml_disabled = r#"<Task><Settings><Enabled>false</Enabled></Settings><Actions><Exec><Command>D:\WinPrintScreenEnhance.exe</Command></Exec></Actions></Task>"#;
+        let (en2, p2) = parse_scheduled_task_xml_content(xml_disabled).unwrap();
+        assert!(!en2);
+        assert_eq!(norm_win_path_key(&p2), "d:\\winprintscreenenhance.exe");
+
+        assert!(parse_scheduled_task_xml_content("<Task></Task>").is_none());
     }
 }

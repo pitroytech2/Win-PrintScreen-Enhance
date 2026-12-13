@@ -66,6 +66,12 @@ pub enum AppThemeMode {
 }
 
 impl AppThemeMode {
+    pub const ALL: [AppThemeMode; 3] = [
+        AppThemeMode::System,
+        AppThemeMode::Light,
+        AppThemeMode::Dark,
+    ];
+
     pub fn label(self, lang: UiLang) -> &'static str {
         let t = Tr(lang);
         match self {
@@ -108,50 +114,176 @@ impl AppThemeMode {
     }
 }
 
-/// 5 Nhóm chức năng chuẩn STE100 theo đúng thứ tự:
-/// `Phím tắt` -> `Khi chụp / quay` -> `Sau khi chụp / quay` -> `Chung` -> `Giới thiệu`.
+/// 5 Nhóm cài đặt tổ chức theo đúng luồng thao tác người dùng:
+/// `Phím tắt` -> `Chụp ảnh` -> `Quay phim` -> `Giao diện` -> `Chung`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HubTab {
     #[default]
     Hotkeys,
-    WhenCapturing,
-    AfterCapture,
+    Screenshot,
+    ScreenRecord,
+    Appearance,
     General,
-    About,
 }
 
 impl HubTab {
     pub const ALL: [HubTab; 5] = [
         HubTab::Hotkeys,
-        HubTab::WhenCapturing,
-        HubTab::AfterCapture,
+        HubTab::Screenshot,
+        HubTab::ScreenRecord,
+        HubTab::Appearance,
         HubTab::General,
-        HubTab::About,
     ];
 
     pub fn nav_label(&self, lang: UiLang) -> &'static str {
         let t = Tr(lang);
         match self {
             HubTab::Hotkeys => t.tab_hotkeys(),
-            HubTab::WhenCapturing => t.tab_when_capturing(),
-            HubTab::AfterCapture => t.tab_after_capture(),
+            HubTab::Screenshot => t.tab_screenshot(),
+            HubTab::ScreenRecord => t.tab_screen_record(),
+            HubTab::Appearance => t.tab_appearance(),
             HubTab::General => t.tab_general(),
-            HubTab::About => t.tab_about(),
         }
     }
 
     pub fn nav_icon(&self) -> &'static str {
         match self {
-            HubTab::Hotkeys => "\u{E765}",       // Keyboard
-            HubTab::WhenCapturing => "\u{E722}", // Camera / Capture
-            HubTab::AfterCapture => "\u{EA8F}",  // Ringer / Notification
-            HubTab::General => "\u{E713}",       // Settings
-            HubTab::About => "\u{E946}",         // Info / About
+            HubTab::Hotkeys => "\u{E765}",      // Keyboard
+            HubTab::Screenshot => "\u{E722}",   // Camera / Screenshot
+            HubTab::ScreenRecord => "\u{E714}", // Video / ScreenRecord
+            HubTab::Appearance => "\u{E790}",   // Color / Palette
+            HubTab::General => "\u{E713}",      // Settings
         }
     }
 
     pub fn header_title(&self, lang: UiLang) -> &'static str {
         self.nav_label(lang)
+    }
+}
+
+/// 4 chế độ chọn 1 sau khi hoàn tất chụp ảnh màn hình (`.png`) — triệt tiêu hoàn toàn xung đột giữa 3 công tắc rời cũ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AfterScreenshotAction {
+    /// Chép Clipboard + hiện thông báo Hero Toast Windows 11; nhấn thông báo sẽ mở ảnh trong Snipping Tool.
+    #[default]
+    NotifyToOpenSnippingTool,
+    /// Chép Clipboard + mở ngay ảnh trong Snipping Tool để OCR/chỉnh sửa.
+    OpenSnippingToolNow,
+    /// Chỉ chép vào Clipboard im lặng (không thông báo, không mở Snipping Tool, không tạo tệp PNG).
+    ClipboardOnly,
+    /// Chép Clipboard + tạo và lưu ngay tệp `.png` vào thư mục lưu ảnh.
+    CreateAndSaveImageNow,
+}
+
+impl AfterScreenshotAction {
+    pub const ALL: [AfterScreenshotAction; 4] = [
+        AfterScreenshotAction::NotifyToOpenSnippingTool,
+        AfterScreenshotAction::OpenSnippingToolNow,
+        AfterScreenshotAction::ClipboardOnly,
+        AfterScreenshotAction::CreateAndSaveImageNow,
+    ];
+
+    pub fn label(self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            Self::NotifyToOpenSnippingTool => t.after_shot_notify_snip(),
+            Self::OpenSnippingToolNow => t.after_shot_open_snip_now(),
+            Self::ClipboardOnly => t.after_shot_clipboard_only(),
+            Self::CreateAndSaveImageNow => t.after_shot_save_image_now(),
+        }
+    }
+
+    pub fn fluent_glyph(self) -> &'static str {
+        match self {
+            Self::NotifyToOpenSnippingTool => "\u{EA8F}", // Notification
+            Self::OpenSnippingToolNow => "\u{F406}",      // ScreenSketch
+            Self::ClipboardOnly => "\u{E8C8}",            // Copy / Clipboard
+            Self::CreateAndSaveImageNow => "\u{E896}",    // Download / Save
+        }
+    }
+
+    pub fn sends_notification(self) -> bool {
+        matches!(self, Self::NotifyToOpenSnippingTool)
+    }
+
+    pub fn auto_opens_snipping_tool(self) -> bool {
+        matches!(self, Self::OpenSnippingToolNow)
+    }
+
+    pub fn auto_saves_image(self) -> bool {
+        matches!(self, Self::CreateAndSaveImageNow)
+    }
+
+    pub fn as_reg_str(self) -> &'static str {
+        match self {
+            Self::NotifyToOpenSnippingTool => "NotifyToOpenSnippingTool",
+            Self::OpenSnippingToolNow => "OpenSnippingToolNow",
+            Self::ClipboardOnly => "ClipboardOnly",
+            Self::CreateAndSaveImageNow => "CreateAndSaveImageNow",
+        }
+    }
+
+    pub fn from_reg_str(s: &str) -> Self {
+        match s.trim() {
+            "OpenSnippingToolNow" => Self::OpenSnippingToolNow,
+            "ClipboardOnly" => Self::ClipboardOnly,
+            "CreateAndSaveImageNow" => Self::CreateAndSaveImageNow,
+            _ => Self::NotifyToOpenSnippingTool,
+        }
+    }
+}
+
+/// 2 chế độ chọn 1 sau khi dừng quay màn hình (`.mp4`) — bỏ tùy chọn chỉ lưu Clipboard vì dữ liệu video lớn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AfterVideoAction {
+    /// Quay xong mở thẳng trình cắt Video (Trim) gốc của Windows 11.
+    #[default]
+    OpenVideoTrimNow,
+    /// Quay xong tạo và lưu thẳng tệp `.mp4` vào thư mục lưu video.
+    CreateAndSaveVideoNow,
+}
+
+impl AfterVideoAction {
+    pub const ALL: [AfterVideoAction; 2] = [
+        AfterVideoAction::OpenVideoTrimNow,
+        AfterVideoAction::CreateAndSaveVideoNow,
+    ];
+
+    pub fn label(self, lang: UiLang) -> &'static str {
+        let t = Tr(lang);
+        match self {
+            Self::OpenVideoTrimNow => t.after_vid_open_trim_now(),
+            Self::CreateAndSaveVideoNow => t.after_vid_save_video_now(),
+        }
+    }
+
+    pub fn fluent_glyph(self) -> &'static str {
+        match self {
+            Self::OpenVideoTrimNow => "\u{E714}",      // Video Trim
+            Self::CreateAndSaveVideoNow => "\u{E896}", // Save MP4
+        }
+    }
+
+    pub fn auto_opens_video_trim(self) -> bool {
+        matches!(self, Self::OpenVideoTrimNow)
+    }
+
+    pub fn auto_saves_video(self) -> bool {
+        matches!(self, Self::CreateAndSaveVideoNow)
+    }
+
+    pub fn as_reg_str(self) -> &'static str {
+        match self {
+            Self::OpenVideoTrimNow => "OpenVideoTrimNow",
+            Self::CreateAndSaveVideoNow => "CreateAndSaveVideoNow",
+        }
+    }
+
+    pub fn from_reg_str(s: &str) -> Self {
+        match s.trim() {
+            "CreateAndSaveVideoNow" => Self::CreateAndSaveVideoNow,
+            _ => Self::OpenVideoTrimNow,
+        }
     }
 }
 
@@ -344,15 +476,6 @@ pub enum TopBarStyle {
 }
 
 impl TopBarStyle {
-    pub const ALL: [TopBarStyle; 1] = [TopBarStyle::DefaultWin11];
-
-    pub fn label(&self, lang: UiLang) -> &'static str {
-        let t = Tr(lang);
-        match self {
-            TopBarStyle::DefaultWin11 => t.top_bar_default_win11(),
-        }
-    }
-
     fn as_reg_str(&self) -> &'static str {
         match self {
             TopBarStyle::DefaultWin11 => "DefaultWin11",
@@ -515,14 +638,25 @@ impl SaveNameFormat {
         }
     }
 
-    pub fn preview_text(self, lang: UiLang) -> String {
+    pub fn preview_png_text(self, lang: UiLang) -> String {
         let (ymd, ymd_hms) = crate::snipping_bridge::sample_local_date_strings();
         let t = Tr(lang);
         match self {
-            SaveNameFormat::DateOnlySeq => t.fmt_preview_date_seq(&ymd),
-            SaveNameFormat::DateTimeFull => t.fmt_preview_datetime_full(&ymd_hms),
-            SaveNameFormat::PrefixDateTime => t.fmt_preview_prefix_datetime(&ymd_hms),
-            SaveNameFormat::WinSequential => t.fmt_preview_win_seq().to_string(),
+            SaveNameFormat::DateOnlySeq => t.fmt_preview_png_date_seq(&ymd),
+            SaveNameFormat::DateTimeFull => t.fmt_preview_png_datetime_full(&ymd_hms),
+            SaveNameFormat::PrefixDateTime => t.fmt_preview_png_prefix_datetime(&ymd_hms),
+            SaveNameFormat::WinSequential => t.fmt_preview_png_win_seq().to_string(),
+        }
+    }
+
+    pub fn preview_mp4_text(self, lang: UiLang) -> String {
+        let (ymd, ymd_hms) = crate::snipping_bridge::sample_local_date_strings();
+        let t = Tr(lang);
+        match self {
+            SaveNameFormat::DateOnlySeq => t.fmt_preview_mp4_date_seq(&ymd),
+            SaveNameFormat::DateTimeFull => t.fmt_preview_mp4_datetime_full(&ymd_hms),
+            SaveNameFormat::PrefixDateTime => t.fmt_preview_mp4_prefix_datetime(&ymd_hms),
+            SaveNameFormat::WinSequential => t.fmt_preview_mp4_win_seq().to_string(),
         }
     }
 
@@ -573,13 +707,11 @@ pub struct AppConfig {
     /// `true` = Vẽ kèm con trỏ chuột vào khung hình video MP4 khi quay (mặc định `true`).
     pub record_show_cursor: bool,
 
-    // 3. Sau khi chụp / quay
-    pub send_win_notification: bool,
-    pub auto_open_snipping_tool: bool,
-    pub auto_save_file: bool,
-    pub auto_open_video_trim: bool,
-    pub auto_save_video_file: bool,
+    // 3. Sau khi chụp / quay & Lưu trữ
+    pub after_screenshot_action: AfterScreenshotAction,
+    pub after_video_action: AfterVideoAction,
     pub save_name_format: SaveNameFormat,
+    pub video_save_name_format: SaveNameFormat,
     /// Thư mục lưu ảnh chụp màn hình `.png` (mặc định `Pictures\Screenshots`).
     pub save_directory: String,
     /// Thư mục lưu video quay màn hình `.mp4` (mặc định `Videos\Screen Recordings`).
@@ -635,15 +767,13 @@ impl AppConfig {
             window_corner_bg: WindowCornerBg::Transparent,
             window_shadow: false,
             record_system_audio: true,
-            record_mic_audio: false,
+            record_mic_audio: true,
             record_show_cursor: true,
 
-            send_win_notification: true,
-            auto_open_snipping_tool: false,
-            auto_save_file: true,
-            auto_open_video_trim: true,
-            auto_save_video_file: true,
+            after_screenshot_action: AfterScreenshotAction::NotifyToOpenSnippingTool,
+            after_video_action: AfterVideoAction::OpenVideoTrimNow,
             save_name_format: SaveNameFormat::DateOnlySeq,
+            video_save_name_format: SaveNameFormat::DateOnlySeq,
             save_directory: default_captures_dir().to_string_lossy().into_owned(),
             video_save_directory: default_video_recordings_dir().to_string_lossy().into_owned(),
 
@@ -846,7 +976,7 @@ pub fn load_config() -> AppConfig {
             reg_cfg.video_save_directory =
                 default_video_recordings_dir().to_string_lossy().into_owned();
         }
-        if schema_ver < 18 || !config_file_path().exists() {
+        if schema_ver < 20 || !config_file_path().exists() {
             let _ = save_config(&reg_cfg);
         }
         return reg_cfg;
@@ -889,10 +1019,10 @@ pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
 fn save_config_json_only(cfg: &AppConfig) -> Result<(), String> {
     let dir = app_data_root();
     fs::create_dir_all(&dir).map_err(|e| format!("Config dir error: {}", e))?;
-    if cfg.auto_save_file && !cfg.save_directory.trim().is_empty() {
+    if cfg.after_screenshot_action.auto_saves_image() && !cfg.save_directory.trim().is_empty() {
         let _ = fs::create_dir_all(cfg.save_directory.trim());
     }
-    if cfg.auto_save_video_file && !cfg.video_save_directory.trim().is_empty() {
+    if cfg.after_video_action.auto_saves_video() && !cfg.video_save_directory.trim().is_empty() {
         let _ = fs::create_dir_all(cfg.video_save_directory.trim());
     }
     let json = serde_json::to_string_pretty(cfg).map_err(|e| format!("JSON serialize error: {}", e))?;
@@ -923,7 +1053,7 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         .ok()
         .map_err(|e| format!("Registry open error: {}", e))?;
 
-        write_reg_dword(hk, "SchemaVersion", 18);
+        write_reg_dword(hk, "SchemaVersion", 20);
         write_reg_dword(hk, "InterceptPrintScreen", u32::from(cfg.intercept_print_screen));
         write_reg_dword(hk, "InterceptWinShiftS", u32::from(cfg.intercept_win_shift_s));
         write_reg_dword(
@@ -949,12 +1079,43 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
         write_reg_dword(hk, "RecordMicAudio", u32::from(cfg.record_mic_audio));
         write_reg_dword(hk, "RecordShowCursor", u32::from(cfg.record_show_cursor));
 
-        write_reg_dword(hk, "SendWinNotification", u32::from(cfg.send_win_notification));
-        write_reg_dword(hk, "AutoOpenSnippingTool", u32::from(cfg.auto_open_snipping_tool));
-        write_reg_dword(hk, "AutoSaveFile", u32::from(cfg.auto_save_file));
-        write_reg_dword(hk, "AutoOpenVideoTrim", u32::from(cfg.auto_open_video_trim));
-        write_reg_dword(hk, "AutoSaveVideoFile", u32::from(cfg.auto_save_video_file));
+        write_reg_sz_val(
+            hk,
+            "AfterScreenshotAction",
+            cfg.after_screenshot_action.as_reg_str(),
+        );
+        write_reg_sz_val(hk, "AfterVideoAction", cfg.after_video_action.as_reg_str());
+        write_reg_dword(
+            hk,
+            "SendWinNotification",
+            u32::from(cfg.after_screenshot_action.sends_notification()),
+        );
+        write_reg_dword(
+            hk,
+            "AutoOpenSnippingTool",
+            u32::from(cfg.after_screenshot_action.auto_opens_snipping_tool()),
+        );
+        write_reg_dword(
+            hk,
+            "AutoSaveFile",
+            u32::from(cfg.after_screenshot_action.auto_saves_image()),
+        );
+        write_reg_dword(
+            hk,
+            "AutoOpenVideoTrim",
+            u32::from(cfg.after_video_action.auto_opens_video_trim()),
+        );
+        write_reg_dword(
+            hk,
+            "AutoSaveVideoFile",
+            u32::from(cfg.after_video_action.auto_saves_video()),
+        );
         write_reg_sz_val(hk, "SaveNameFormat", cfg.save_name_format.as_reg_str());
+        write_reg_sz_val(
+            hk,
+            "VideoSaveNameFormat",
+            cfg.video_save_name_format.as_reg_str(),
+        );
         write_reg_sz_val(hk, "SaveDirectory", &cfg.save_directory);
         write_reg_sz_val(hk, "VideoSaveDirectory", &cfg.video_save_directory);
 
@@ -1098,7 +1259,7 @@ fn load_config_from_registry() -> Option<(AppConfig, u32)> {
             } else {
                 def.record_system_audio
             },
-            record_mic_audio: if schema_ver >= 13 {
+            record_mic_audio: if schema_ver >= 20 {
                 read_reg_dword(&subkey, "RecordMicAudio")
                     .map(|v| v != 0)
                     .unwrap_or(def.record_mic_audio)
@@ -1113,37 +1274,58 @@ fn load_config_from_registry() -> Option<(AppConfig, u32)> {
                 def.record_show_cursor
             },
 
-            send_win_notification: read_reg_dword(&subkey, "SendWinNotification")
-                .map(|v| v != 0)
-                .unwrap_or(def.send_win_notification),
-            auto_open_snipping_tool: read_reg_dword(&subkey, "AutoOpenSnippingTool")
-                .map(|v| v != 0)
-                .unwrap_or(def.auto_open_snipping_tool),
-            auto_save_file: if schema_ver >= 9 {
-                read_reg_dword(&subkey, "AutoSaveFile")
-                    .map(|v| v != 0)
-                    .unwrap_or(def.auto_save_file)
+            after_screenshot_action: if schema_ver >= 19 {
+                read_reg_sz_val(&subkey, "AfterScreenshotAction")
+                    .map(|s| AfterScreenshotAction::from_reg_str(&s))
+                    .unwrap_or(def.after_screenshot_action)
             } else {
-                // Nâng cấp từ SchemaVersion <= 8 (khi mặc định cũ tắt nhầm AutoSaveFile): bật lại theo chuẩn gốc Windows 11!
-                true
+                let old_open_snip = read_reg_dword(&subkey, "AutoOpenSnippingTool")
+                    .map(|v| v != 0)
+                    .unwrap_or(false);
+                let old_save = read_reg_dword(&subkey, "AutoSaveFile")
+                    .map(|v| v != 0)
+                    .unwrap_or(false);
+                let old_notify = read_reg_dword(&subkey, "SendWinNotification")
+                    .map(|v| v != 0)
+                    .unwrap_or(true);
+                if old_open_snip {
+                    AfterScreenshotAction::OpenSnippingToolNow
+                } else if old_save && !old_notify {
+                    AfterScreenshotAction::CreateAndSaveImageNow
+                } else if old_notify {
+                    AfterScreenshotAction::NotifyToOpenSnippingTool
+                } else if old_save {
+                    AfterScreenshotAction::CreateAndSaveImageNow
+                } else {
+                    AfterScreenshotAction::ClipboardOnly
+                }
             },
-            auto_open_video_trim: if schema_ver >= 15 {
-                read_reg_dword(&subkey, "AutoOpenVideoTrim")
-                    .map(|v| v != 0)
-                    .unwrap_or(def.auto_open_video_trim)
+            after_video_action: if schema_ver >= 19 {
+                read_reg_sz_val(&subkey, "AfterVideoAction")
+                    .map(|s| AfterVideoAction::from_reg_str(&s))
+                    .unwrap_or(def.after_video_action)
             } else {
-                true
-            },
-            auto_save_video_file: if schema_ver >= 15 {
-                read_reg_dword(&subkey, "AutoSaveVideoFile")
+                let old_open_trim = read_reg_dword(&subkey, "AutoOpenVideoTrim")
                     .map(|v| v != 0)
-                    .unwrap_or(def.auto_save_video_file)
-            } else {
-                true
+                    .unwrap_or(true);
+                if old_open_trim {
+                    AfterVideoAction::OpenVideoTrimNow
+                } else {
+                    AfterVideoAction::CreateAndSaveVideoNow
+                }
             },
             save_name_format: read_reg_sz_val(&subkey, "SaveNameFormat")
                 .map(|s| SaveNameFormat::from_reg_str(&s))
                 .unwrap_or(def.save_name_format),
+            video_save_name_format: if schema_ver >= 19 {
+                read_reg_sz_val(&subkey, "VideoSaveNameFormat")
+                    .map(|s| SaveNameFormat::from_reg_str(&s))
+                    .unwrap_or(def.video_save_name_format)
+            } else {
+                read_reg_sz_val(&subkey, "SaveNameFormat")
+                    .map(|s| SaveNameFormat::from_reg_str(&s))
+                    .unwrap_or(def.video_save_name_format)
+            },
             save_directory: read_reg_sz_val(&subkey, "SaveDirectory")
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(def.save_directory),

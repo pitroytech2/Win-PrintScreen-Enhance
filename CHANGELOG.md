@@ -2,6 +2,35 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.0] - 2026-12-13
+
+### Added
+- **Capture Inside Administrator Apps:** The app now runs with Administrator permissions by default (with silent Windows login startup when **Start with Windows** is enabled), so `PrintScreen`, `Win + Shift + S`, and custom shortcuts work directly inside elevated windows such as **CrystalDiskInfo**, **Task Manager**, **Registry Editor**, and Admin terminals without clicking the Taskbar first.
+- **Quick Language & Theme Buttons:** Added a `[VI / EN]` language switch button next to **Update** and the **Light / Dark / System** button at the bottom of the sidebar, synced two-way with **General** settings.
+
+### Changed
+- **Reorganized 5-Tab Settings by Usage Flow:** Separated feature settings and visual styling into 5 clear tabs (**Shortcuts**, **Screenshot**, **Recording**, **Appearance**, **General**) with a 20% taller window so every tab fits cleanly in view:
+  - **Single-Choice Post-Capture Actions:** Replaced overlapping switches with one clear choice after screenshots (**Click notification to open Snipping Tool** · **Open Snipping Tool immediately** · **Copy to Clipboard only** · **Create and save image immediately**) and after recordings (**Open Video Trim immediately** · **Create and save video immediately**).
+  - **Separate Storage, Settings & About Groups:** Split file naming & folders into dedicated **Storage** sections, unified **Toolbar** naming across tabs, and enabled both **System Audio** and **Microphone** by default for screen recordings.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.0</b></summary>
+
+<br />
+
+### Thêm mới
+- **Chụp trực tiếp bên trong các phần mềm quyền Admin:** Mặc định chạy với quyền Administrator khi mở ứng dụng (và tự khởi động ngầm không hỏi lại UAC khi bật *Khởi động cùng Windows*), giúp nhấn `PrintScreen`, `Win + Shift + S` và các phím tắt chụp/quay trực tiếp ngay khi đang ở trong **CrystalDiskInfo**, **Task Manager**, **Registry Editor** hay Terminal Admin mà không cần nhấp ra Taskbar.
+- **Nút đổi nhanh Ngôn ngữ `[VI / EN]` & Sáng/Tối:** Đặt cụm 3 nút gọn **`[Cập nhật]` · `[VI / EN]` · `[Sáng/Tối]`** ở góc dưới trái thanh bên, đồng bộ 2 chiều với mục **Chung**.
+
+### Thay đổi
+- **Sắp xếp lại toàn bộ Cài đặt 5 Tab theo đúng luồng sử dụng:** Tách bạch rõ phần tính năng và giao diện thành 5 mục (**Phím tắt** · **Chụp ảnh** · **Quay phim** · **Giao diện** · **Chung**) kèm tăng 20% chiều cao cửa sổ để hiển thị trọn vẹn không bị khuất:
+  - **Chế độ chọn 1 trực quan sau khi chụp / quay:** Thay thế các công tắc rời dễ gây nhầm lẫn bằng danh sách chọn 1 rõ ràng cho **Sau khi chụp ảnh xong** (*Nhấn thông báo để mở Snipping Tool* · *Mở ngay Snipping Tool* · *Chỉ lưu vào Clipboard* · *Tạo và lưu ảnh ngay*) và **Sau khi quay xong** (*Mở trình cắt Video Trim ngay* · *Tạo và lưu video ngay*).
+  - **Tách nhóm Lưu trữ, đồng nhất tên `Thanh công cụ` & bật sẵn thu âm:** Tách riêng nhóm **Lưu trữ ảnh/video**, nhóm **Lưu cài đặt** và **Giới thiệu** cho thoáng mắt; mặc định bật sẵn cả thu âm Loa máy lẫn Microphone khi quay màn hình.
+
+</details>
+
+---
+
 ## [v0.11.0] - 2026-12-13
 
 ### Added
