@@ -38,17 +38,17 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, DrawIconEx, GetClientRect, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
-    IsWindow, LoadCursorW, LoadImageW, PostMessageW, PostQuitMessage, RegisterClassExW,
+    IsIconic, IsWindow, LoadCursorW, LoadImageW, PostMessageW, PostQuitMessage, RegisterClassExW,
     RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, TrackPopupMenu, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, DI_NORMAL, GWLP_USERDATA,
     HICON, ICONINFO, IDC_ARROW, IDC_HAND, IDC_NO, IMAGE_ICON, LR_SHARED, MF_CHECKED, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_CREATE, WM_DESTROY,
-    WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETCURSOR,
-    WM_SETTINGCHANGE, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED,
-    WS_SYSMENU,
+    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SIZE_MINIMIZED, SM_CXICON, SM_CXSMICON, SM_CYICON,
+    SM_CYSMICON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_CREATE,
+    WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_SETTINGCHANGE, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CAPTION,
+    WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 use crate::capture_overlay::{
@@ -299,6 +299,7 @@ pub struct HubAppController {
 
     scroll_y: i32,
     max_scroll_y: i32,
+    last_valid_client_size: (i32, i32),
     content_viewport_rect: RECT,
     scrollbar_track_rect: RECT,
     scrollbar_thumb_rect: RECT,
@@ -508,6 +509,7 @@ impl HubAppController {
                 hovered_idx: None,
                 scroll_y: 0,
                 max_scroll_y: 0,
+                last_valid_client_size: (820, 826),
                 content_viewport_rect: RECT::default(),
                 scrollbar_track_rect: RECT::default(),
                 scrollbar_thumb_rect: RECT::default(),
@@ -633,6 +635,14 @@ impl HubAppController {
             flags |= SWP_HIDEWINDOW;
         }
         let _ = SetWindowPos(self.hwnd, None, cx, cy, full_w, full_h, flags);
+        let mut cr = RECT::default();
+        if !IsIconic(self.hwnd).as_bool() && GetClientRect(self.hwnd, &mut cr).is_ok() {
+            let rw = cr.right - cr.left;
+            let rh = cr.bottom - cr.top;
+            if rw >= 480 && rh >= 360 {
+                self.last_valid_client_size = (rw, rh);
+            }
+        }
     }
 
     pub fn sync_hub_action_availability(&mut self) {
@@ -672,11 +682,21 @@ impl HubAppController {
 
     fn rebuild_control_layout(&mut self) {
         let mut cr = RECT::default();
-        unsafe {
+        let is_iconic = unsafe {
             let _ = GetClientRect(self.hwnd, &mut cr);
-        }
-        let cw = (cr.right - cr.left).max(480);
-        let ch = (cr.bottom - cr.top).max(360);
+            IsIconic(self.hwnd).as_bool()
+        };
+        let raw_w = cr.right - cr.left;
+        let raw_h = cr.bottom - cr.top;
+        let (cw, ch) = if !is_iconic && raw_w >= 480 && raw_h >= 360 {
+            self.last_valid_client_size = (raw_w, raw_h);
+            (raw_w, raw_h)
+        } else {
+            (
+                self.last_valid_client_size.0.max(480),
+                self.last_valid_client_size.1.max(360),
+            )
+        };
         let compact = self.compact_mode;
         let lang = self.current_ui_lang();
         let t = Tr(lang);
@@ -3715,10 +3735,18 @@ impl HubAppController {
     }
 
     unsafe fn paint(&self, hdc_win: HDC) {
+        if IsIconic(self.hwnd).as_bool() {
+            return;
+        }
         let mut cr = RECT::default();
         let _ = GetClientRect(self.hwnd, &mut cr);
-        let cw = (cr.right - cr.left).max(1);
-        let ch = (cr.bottom - cr.top).max(1);
+        let raw_w = cr.right - cr.left;
+        let raw_h = cr.bottom - cr.top;
+        if raw_w <= 0 || raw_h <= 0 {
+            return;
+        }
+        let cw = raw_w;
+        let ch = raw_h;
         let scale = self.scale();
         let th = self.theme;
         let compact = self.compact_mode;
@@ -5234,6 +5262,16 @@ unsafe extern "system" fn hub_wnd_proc(
 
     match msg {
         WM_ERASEBKGND => LRESULT(1),
+        WM_SIZE => {
+            if (wparam.0 as u32) != SIZE_MINIMIZED {
+                app.open_dropdown = None;
+                app.hovered_dropdown_idx = None;
+                app.hovered_idx = None;
+                app.rebuild_control_layout();
+                app.invalidate();
+            }
+            LRESULT(0)
+        }
         WM_SETTINGCHANGE => {
             app.refresh_theme_and_chrome();
             app.sync_hub_action_availability();
