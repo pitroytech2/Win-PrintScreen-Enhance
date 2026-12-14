@@ -41,7 +41,8 @@ use crate::config::{app_data_root, SaveNameFormat};
 use crate::fluent_gfx::{fill_round_rect_aa, Rgba};
 use crate::i18n::{Tr, UiLang};
 use crate::snipping_bridge::{
-    launch_in_snipping_tool, next_permanent_png_path, write_bgra_png_atomic,
+    launch_in_snipping_tool, next_permanent_png_path, wait_until_nonempty_media_file,
+    write_bgra_png_atomic, STORAGE_FILE_BROKER_KEEPALIVE,
 };
 
 const AUMID_ID: &str = "PitroyTech.WinPrintScreenEnhance";
@@ -215,7 +216,8 @@ pub fn spawn_unelevated_self_args(args: &[&str]) -> Result<(), String> {
             let _ = CloseHandle(h_self_tok);
         }
 
-        let h_exp = OpenProcess(PROCESS_QUERY_INFORMATION, false, explorer_pid)
+        let h_exp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, explorer_pid)
+            .or_else(|_| OpenProcess(PROCESS_QUERY_INFORMATION, false, explorer_pid))
             .map_err(|e| format!("OpenProcess explorer err: {}", e))?;
         let mut h_exp_tok = HANDLE::default();
         if let Err(e) = OpenProcessToken(h_exp, TOKEN_DUPLICATE, &mut h_exp_tok) {
@@ -266,7 +268,7 @@ pub fn spawn_unelevated_self_args(args: &[&str]) -> Result<(), String> {
 
 /// Mở ảnh `.png` trong **Snipping Tool** hoặc video `.mp4` trong **Video Trim**:
 /// Khi tiến trình chính đang chạy quyền `Administrator`, tự chuyển sang tiến trình con `--shell-open` ở `Medium Integrity`
-/// của `explorer.exe` (dự phòng gọi trực tiếp nếu không lấy được Shell Token).
+/// của `explorer.exe` (giữ sống `IStorageFile` 28s ở tiến trình nền); nếu chạy trực tiếp trong Daemon thì tách luồng giữ sống `IStorageFile` 28s.
 pub fn launch_media_in_post_editor(media_path: &Path) -> Result<(), String> {
     if is_current_process_elevated() {
         let p_str = media_path.to_string_lossy();
@@ -274,7 +276,26 @@ pub fn launch_media_in_post_editor(media_path: &Path) -> Result<(), String> {
             return Ok(());
         }
     }
-    launch_in_snipping_tool(media_path)
+    let path_owned = media_path.to_path_buf();
+    let (tx, rx) = mpsc::sync_channel::<Result<(), String>>(1);
+    thread::Builder::new()
+        .name("wpe-istorage-keepalive".to_string())
+        .spawn(move || unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            match launch_in_snipping_tool(&path_owned) {
+                Ok(_held_storage) => {
+                    let _ = tx.send(Ok(()));
+                    thread::sleep(STORAGE_FILE_BROKER_KEEPALIVE);
+                }
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                }
+            }
+            CoUninitialize();
+        })
+        .map_err(|e| format!("spawn keepalive thread err: {}", e))?;
+    rx.recv()
+        .map_err(|e| format!("keepalive channel err: {}", e))?
 }
 
 /// Trích xuất đường dẫn tệp `.exe` từ chuỗi lệnh lưu trong `HKCU\...\Run` (ví dụ `"\"C:\\Tools\\App.exe\" --startup"`).
@@ -793,18 +814,13 @@ pub fn handle_toast_protocol_uri(raw_uri: &str) {
         let encoded = &trimmed[idx + 5..];
         let path_str = percent_decode_utf8(encoded);
         let p = Path::new(&path_str);
-        for _ in 0..25 {
-            if p.exists() {
-                break;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        if p.exists() {
+        if wait_until_nonempty_media_file(p, 1500) {
             // Khi `--toast-open` được `explorer.exe` gọi ở `Medium Integrity` (giữ sẵn quyền Foreground từ cú nhấp thông báo!),
-            // mở trực tiếp UWP `Snipping Tool` / `Photos Video Trim` ngay tại đây để UWP Broker luôn nhận 100% không bị chặn bởi High Integrity!
+            // mở trực tiếp UWP `Snipping Tool` / `Photos Video Trim` ngay tại đây & giữ sống `IStorageFile` + căn hộ MTA đủ `28s` (`Trap A55`)
+            // để `SnippingToolSandbox.SandboxedBackgroundTask` đọc xong luồng ảnh qua DCOM không bao giờ bị đứt giữa chừng!
             if !is_current_process_elevated() {
-                if launch_in_snipping_tool(p).is_ok() {
-                    thread::sleep(Duration::from_millis(620));
+                if let Ok(_held_storage) = launch_in_snipping_tool(p) {
+                    thread::sleep(STORAGE_FILE_BROKER_KEEPALIVE);
                     return;
                 }
             }
@@ -844,8 +860,9 @@ pub fn handle_toast_protocol_uri(raw_uri: &str) {
                     }
                 }
             }
-            let _ = launch_in_snipping_tool(p);
-            thread::sleep(Duration::from_millis(550));
+            if let Ok(_held_storage) = launch_in_snipping_tool(p) {
+                thread::sleep(STORAGE_FILE_BROKER_KEEPALIVE);
+            }
         }
     }
 }

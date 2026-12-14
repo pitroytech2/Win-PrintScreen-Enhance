@@ -1037,13 +1037,54 @@ fn is_uwp_package_installed(pfn: &str) -> bool {
     false
 }
 
+/// Khối giữ sống tham chiếu WinRT `StorageFile` + `IStorageFile` trong ngăn xếp MTA của tiến trình gọi:
+/// - `Launcher::LaunchFileWithOptionsAsync` trả về `Ok(true)` ngay khi `SnippingTool.exe` / `Photos.exe` vừa được kích hoạt (~50–100ms),
+///   nhưng `SnippingTool.exe` cần thêm `1.5 – 6 giây` để khởi tạo cửa sổ WinUI 3 và tiến trình AppContainer
+///   `SnippingToolSandbox.SandboxedBackgroundTask` (`backgroundTaskHost.exe`) gọi ngược DCOM đọc luồng `IStorageFile`!
+/// - Nếu đối tượng `StorageFile` bị `Drop` hoặc tiến trình con gọi `CoUninitialize()` + thoát sớm ở `620ms`,
+///   stub DCOM bị hủy khiến `Snipping Tool` treo vô hạn ở vòng xoay `"Just a moment, we're getting your image ready"`.
+pub struct HeldLaunchedStorageFile {
+    _file: StorageFile,
+    _istorage: IStorageFile,
+}
+
+/// Thời gian giữ sống stub DCOM `IStorageFile` tối thiểu trong tiến trình nền `CREATE_NO_WINDOW` (0% CPU, không cửa sổ, không giữ Mutex đơn bản).
+pub const STORAGE_FILE_BROKER_KEEPALIVE: std::time::Duration = std::time::Duration::from_secs(28);
+
+/// Chờ tệp ảnh/video vừa ghi nguyên tử xuất hiện trên đĩa và có dung lượng `> 0` byte (tối đa `max_wait_ms`).
+pub fn wait_until_nonempty_media_file(media_path: &Path, max_wait_ms: u64) -> bool {
+    let step_ms = 20u64;
+    let steps = (max_wait_ms / step_ms).max(1);
+    for i in 0..=steps {
+        if let Ok(meta) = fs::metadata(media_path) {
+            if meta.is_file() && meta.len() > 0 {
+                return true;
+            }
+        }
+        if i < steps {
+            std::thread::sleep(std::time::Duration::from_millis(step_ms));
+        }
+    }
+    false
+}
+
 /// Mở tệp ảnh (`.png`) trong trình OCR/chỉnh sửa của Windows 11 Snipping Tool (`Microsoft.ScreenSketch`),
 /// hoặc mở tệp video (`.mp4`) thẳng vào trình hậu kỳ & cắt `Trim` Video gốc của Windows 11 (`Microsoft.Windows.Photos`
 /// `OneUpViewer_TrimMTC` / `Lightbox.VideoEditPage` kèm nút `Trim`, `Save frame`, `Edit in Clipchamp`,
 /// dự phòng sang Windows Media Player / trình phát `.mp4` mặc định mà không bật hộp thoại Store hay cảnh báo URI).
-/// Lưu ý kiến trúc Windows 11 (`Trap A46`): `SnippingTool.exe` chỉ đăng ký `FileTypeAssociation` & `ms-screensketch:edit`
-/// cho ảnh tĩnh (`OpenImageFromProtocolAsync`); truyền `.mp4` vào `ScreenSketch` sẽ kẹt vĩnh viễn ở màn xoay `"getting your image ready"`.
-pub fn launch_in_snipping_tool(media_path: &Path) -> Result<(), String> {
+/// Lưu ý kiến trúc Windows 11 (`Trap A46` & `Trap A55`):
+/// 1. `SnippingTool.exe` chỉ đăng ký `FileTypeAssociation` & `ms-screensketch:edit` cho ảnh tĩnh (`OpenImageFromProtocolAsync`);
+///    truyền `.mp4` vào `ScreenSketch` sẽ kẹt vĩnh viễn ở màn xoay `"getting your image ready"`.
+/// 2. Người gọi BẮT BUỘC giữ giá trị trả về `HeldLaunchedStorageFile` kèm căn hộ `COINIT_MULTITHREADED` sống tối thiểu
+///    `STORAGE_FILE_BROKER_KEEPALIVE` (`28s`) để `SnippingToolSandbox` đọc xong luồng ảnh qua DCOM!
+pub fn launch_in_snipping_tool(media_path: &Path) -> Result<HeldLaunchedStorageFile, String> {
+    if !wait_until_nonempty_media_file(media_path, 1200) {
+        return Err(format!(
+            "Media file missing or 0 bytes after timeout: {}",
+            media_path.display()
+        ));
+    }
+
     let abs = fs::canonicalize(media_path).unwrap_or_else(|_| media_path.to_path_buf());
     let clean_str = abs
         .to_string_lossy()
@@ -1087,7 +1128,10 @@ pub fn launch_in_snipping_tool(media_path: &Path) -> Result<(), String> {
                 {
                     if let Ok(op) = Launcher::LaunchFileWithOptionsAsync(&istorage, &opts) {
                         if let Ok(true) = op.get() {
-                            return Ok(());
+                            return Ok(HeldLaunchedStorageFile {
+                                _file: file,
+                                _istorage: istorage,
+                            });
                         }
                     }
                 }
@@ -1098,7 +1142,10 @@ pub fn launch_in_snipping_tool(media_path: &Path) -> Result<(), String> {
             .get()
             .map_err(|e| format!("LaunchFileAsync wait error: {}", e))?;
         if launched_default {
-            return Ok(());
+            return Ok(HeldLaunchedStorageFile {
+                _file: file,
+                _istorage: istorage,
+            });
         }
         return Err("Windows declined launching video post-editor.".to_string());
     }
@@ -1115,7 +1162,10 @@ pub fn launch_in_snipping_tool(media_path: &Path) -> Result<(), String> {
     if !launched {
         return Err("Windows declined launching Microsoft.ScreenSketch.".to_string());
     }
-    Ok(())
+    Ok(HeldLaunchedStorageFile {
+        _file: file,
+        _istorage: istorage,
+    })
 }
 
 #[repr(C)]
@@ -1324,5 +1374,29 @@ mod tests {
         assert!(!is_uwp_package_installed(
             "PitroyTech.NonExistentPackage_0000000000000"
         ));
+    }
+
+    #[test]
+    fn wait_until_nonempty_media_file_rejects_zero_byte_placeholder_until_flushed() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("wpe_test_nonempty_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let placeholder = tmp_dir.join("zero.png");
+        fs::write(&placeholder, b"").unwrap();
+
+        // Tệp 0-byte giữ chỗ phải bị từ chối cho tới khi ảnh PNG thực sự được ghi xong
+        assert!(!wait_until_nonempty_media_file(&placeholder, 40));
+
+        let writer_p = placeholder.clone();
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(45));
+            fs::write(&writer_p, b"\x89PNG\r\n\x1a\n_payload").unwrap();
+        });
+        assert!(wait_until_nonempty_media_file(&placeholder, 500));
+        handle.join().unwrap();
+        assert!(STORAGE_FILE_BROKER_KEEPALIVE.as_secs() >= 25);
+
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

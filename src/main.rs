@@ -148,13 +148,17 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
         // 1. Các nhánh trợ lý UWP Shell chạy ở `Medium Integrity` (`--toast-open`, `--shell-open`, `--shell-toast`):
-        // Tuyệt đối không bật UAC, tắt xoay chuột ngay & dùng MTA cho WinRT `.get()`!
+        // Tuyệt đối không bật UAC, tắt xoay chuột ngay, dùng MTA cho WinRT `.get()` & giữ sống `IStorageFile` đủ `28s` (`Trap A55`)
+        // để tiến trình AppContainer `SnippingToolSandbox` đọc xong luồng ảnh qua DCOM mà không bị kẹt xoay vòng!
         if let Some(pos) = args.iter().position(|a| a == "--shell-open") {
             dismiss_explorer_appstarting_cursor();
             if let Some(file_str) = args.get(pos + 1) {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                let _ = crate::snipping_bridge::launch_in_snipping_tool(std::path::Path::new(file_str));
-                std::thread::sleep(std::time::Duration::from_millis(620));
+                if let Ok(_held_storage) =
+                    crate::snipping_bridge::launch_in_snipping_tool(std::path::Path::new(file_str))
+                {
+                    std::thread::sleep(crate::snipping_bridge::STORAGE_FILE_BROKER_KEEPALIVE);
+                }
                 CoUninitialize();
             }
             return;
