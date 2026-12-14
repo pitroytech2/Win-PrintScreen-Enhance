@@ -1,8 +1,8 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
-## Win PrintScreen Enhance `v1.0.0` — HSM Gatekeeper 5 Tab Tái Cấu Trúc Theo Luồng Người Dùng (`Phím tắt` · `Chụp ảnh` · `Quay phim` · `Giao diện` · `Chung`), Chế Độ Chọn 1 Hậu Kỳ & Cụm 3 Nút Đáy Sidebar (`[Cập nhật] [VI/EN] [◐/☀/🌙]`)
+## Win PrintScreen Enhance `v1.0.1` — HSM Gatekeeper 5 Tab Tái Cấu Trúc Theo Luồng Người Dùng (`Phím tắt` · `Chụp ảnh` · `Quay phim` · `Giao diện` · `Chung`), Chế Độ Chọn 1 Hậu Kỳ & Cụm 3 Nút Đáy Sidebar (`[Cập nhật] [VI/EN] [◐/☀/🌙]`)
 
-**Cập nhật lần cuối:** `2026-12-13`
-**Kho mã nguồn & Phát hành:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v1.0.0` Local Staged)
+**Cập nhật lần cuối:** `2026-12-14`
+**Kho mã nguồn & Phát hành:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v1.0.1` Public Release)
 **Tệp thực thi trung tâm:** [`src/main.rs`](../src/main.rs) · [`src/ui_gates.rs`](../src/ui_gates.rs) · [`src/screen_recorder.rs`](../src/screen_recorder.rs) · [`src/hotkey_hook.rs`](../src/hotkey_hook.rs) · [`src/capture_overlay.rs`](../src/capture_overlay.rs) · [`src/hub_window.rs`](../src/hub_window.rs) · [`src/updater.rs`](../src/updater.rs) · [`src/win_integration.rs`](../src/win_integration.rs)
 
 ---

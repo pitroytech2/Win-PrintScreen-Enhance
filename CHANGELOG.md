@@ -2,6 +2,23 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.1] - 2026-12-14
+
+### Fixed
+- Fixed slow or stuck Snipping Tool image opening.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.1</b></summary>
+
+<br />
+
+### Sửa lỗi
+- Sửa lỗi mở Snipping Tool chậm.
+
+</details>
+
+---
+
 ## [v1.0.0] - 2026-12-13
 
 ### Added
