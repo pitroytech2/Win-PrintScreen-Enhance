@@ -2,6 +2,21 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.4] - 2026-12-21
+
+- Fixed a bug that could cause the app to close unexpectedly after taking a screenshot.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.4</b></summary>
+
+<br />
+
+- Sửa lỗi có thể khiến ứng dụng tự thoát sau khi chụp ảnh.
+
+</details>
+
+---
+
 ## [v1.0.3] - 2026-12-20
 
 - Improved the layout of the toolbars before and after capture.

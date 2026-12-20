@@ -307,6 +307,8 @@ impl Drop for DibBuffer {
 }
 
 pub struct OverlaySession {
+    // Creation failures are owned by launch, not WM_NCDESTROY.
+    window_owns_session: bool,
     pub hwnd: HWND,
     notify_hub_hwnd: HWND,
     pub config: AppConfig,
@@ -458,28 +460,35 @@ impl OverlaySession {
             let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1);
             let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1);
 
-            let candidates = enumerate_snap_candidates(exclude_hwnds);
+            // Hidden test capture: no desktop pixels, enumeration or foreground changes.
+            let synthetic = cfg!(test) && notify_hub_hwnd.0.is_null();
+            let (vx, vy, vw, vh) = if synthetic { (0, 0, 640, 360) } else { (vx, vy, vw, vh) };
+            let candidates = if synthetic { Vec::new() } else { enumerate_snap_candidates(exclude_hwnds) };
 
             let hdc_screen = GetDC(HWND::default());
             let hdc_mem = CreateCompatibleDC(hdc_screen);
 
-            let full_dib = DibBuffer::new(hdc_screen, vw, vh)?;
-            let old_obj = SelectObject(hdc_mem, full_dib.hbitmap);
-            let _ = BitBlt(
-                hdc_mem,
-                0,
-                0,
-                vw,
-                vh,
-                hdc_screen,
-                vx,
-                vy,
-                SRCCOPY | CAPTUREBLT,
-            );
-            if config.capture_show_cursor {
-                crate::screen_recorder::draw_live_cursor_onto_dc(hdc_mem, vx, vy);
+            let mut full_dib = DibBuffer::new(hdc_screen, vw, vh)?;
+            if synthetic {
+                full_dib.as_mut_slice().fill(255);
+            } else {
+                let old_obj = SelectObject(hdc_mem, full_dib.hbitmap);
+                let _ = BitBlt(
+                    hdc_mem,
+                    0,
+                    0,
+                    vw,
+                    vh,
+                    hdc_screen,
+                    vx,
+                    vy,
+                    SRCCOPY | CAPTUREBLT,
+                );
+                if config.capture_show_cursor {
+                    crate::screen_recorder::draw_live_cursor_onto_dc(hdc_mem, vx, vy);
+                }
+                SelectObject(hdc_mem, old_obj);
             }
-            SelectObject(hdc_mem, old_obj);
 
             let mut dim_dib = DibBuffer::new(hdc_screen, vw, vh)?;
             {
@@ -525,6 +534,7 @@ impl OverlaySession {
 
             let ocr_default = config.ocr_default && !initial_video;
             let mut session = Box::new(OverlaySession {
+                window_owns_session: false,
                 hwnd: HWND::default(),
                 notify_hub_hwnd,
                 config,
@@ -670,6 +680,8 @@ impl OverlaySession {
                 format!("CreateWindowExW Overlay error: {}", e)
             })?;
 
+            (*raw_ptr).window_owns_session = true;
+            if synthetic { return Ok(hwnd); }
             let _ = SetWindowPos(hwnd, HWND_TOPMOST, vx, vy, vw, vh, SWP_SHOWWINDOW);
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
@@ -7210,6 +7222,10 @@ unsafe extern "system" fn overlay_wnd_proc(
     }
 
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut OverlaySession;
+    #[cfg(test)]
+    if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+        LIVE_AT_FINAL_DESTROY.set(!ptr.is_null());
+    }
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
@@ -7217,7 +7233,8 @@ unsafe extern "system" fn overlay_wnd_proc(
         let _ = DestroyWindow(hwnd);
         return LRESULT(0);
     }
-    if (*ptr).closing && msg != WM_DESTROY {
+    use windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY;
+    if (*ptr).closing && !matches!(msg, WM_DESTROY | WM_NCDESTROY) {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
     let sess = &mut *ptr;
@@ -7453,6 +7470,7 @@ unsafe extern "system" fn overlay_wnd_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            sess.closing = true;
             crate::hotkey_hook::HotkeyManager::set_active_overlay_hwnd(None);
             let _ = KillTimer(hwnd, TIMER_GLOW_PULSE);
             let _ = KillTimer(hwnd, TIMER_RECORD_SWITCH);
@@ -7460,7 +7478,15 @@ unsafe extern "system" fn overlay_wnd_proc(
             let _ = KillTimer(hwnd, TIMER_TOOLTIP_ANIM);
             let _ = KillTimer(hwnd, TIMER_CARET_BLINK);
             let _ = KillTimer(hwnd, TIMER_CLIPBOARD_SYNC);
+            LRESULT(0)
+        }
+        WM_NCDESTROY => {
+            // WM_DESTROY precedes child destruction. The subclassed EDIT still
+            // reads its parent session until its own final native callback.
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            if !(*ptr).window_owns_session {
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
             let boxed = Box::from_raw(ptr);
             let notify_hwnd = boxed.notify_hub_hwnd;
             let report = OverlayFinishReport {
@@ -7474,14 +7500,13 @@ unsafe extern "system" fn overlay_wnd_proc(
                 start_video_rect_screen: boxed.pending_video_start_screen_rect,
                 outcome: boxed.last_outcome,
             };
-            let report_ptr = Box::into_raw(Box::new(report)) as isize;
-            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-                notify_hwnd,
-                WM_APP_OVERLAY_FINISHED,
-                WPARAM(0),
-                LPARAM(report_ptr),
-            );
-            LRESULT(0)
+            let report_ptr = Box::into_raw(Box::new(report));
+            if windows::Win32::UI::WindowsAndMessaging::PostMessageW(notify_hwnd, WM_APP_OVERLAY_FINISHED, WPARAM(0),
+                LPARAM(report_ptr as isize)).is_err()
+            {
+                drop(Box::from_raw(report_ptr));
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
@@ -7565,8 +7590,11 @@ unsafe extern "system" fn annot_edit_subclass_proc(
         DefWindowProcW(edit_hwnd, msg, wparam, lparam)
     };
 
-    if note_edit_changed(msg) && !sess.closing {
-        sess.pull_text_from_edit_hwnd();
+    // Native EDIT processing may dispatch nested messages and destroy the window.
+    if note_edit_changed(msg) && GetWindowLongPtrW(edit_hwnd, GWLP_USERDATA) == ptr as isize
+        && !(*ptr).closing
+    {
+        (*ptr).pull_text_from_edit_hwnd();
     }
 
     res
@@ -7816,3 +7844,46 @@ fn guide_holds_for_five_seconds_then_fades() {
     assert!((0.1..0.9).contains(&toolbar::opacity(5150)));
     assert_eq!(toolbar::opacity(5350), 0.0);
 }
+
+
+#[cfg(test)]
+thread_local! { static LIVE_AT_FINAL_DESTROY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+#[cfg(test)]
+fn exercise_overlay_close(rounds: usize) {
+    use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, DispatchMessageW, MSG, PM_REMOVE, WM_CLOSE, IsWindow, SetWindowTextW};
+    register_overlay_class();
+    for n in 0..rounds {
+        LIVE_AT_FINAL_DESTROY.set(false);
+        let hwnd = OverlaySession::launch(HWND::default(), &[], AppConfig::default(), false,
+            Some(CaptureHotkeySlot::Rectangle)).unwrap();
+        unsafe {
+            let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut OverlaySession;
+            assert!(!raw.is_null());
+            let edit = (*raw).text_edit_hwnd;
+            assert!(IsWindow(edit).as_bool());
+            if n % 2 == 0 {
+                SetWindowTextW(edit, windows::core::w!("Ghi chú tiếng Việt")).unwrap();
+            }
+            (*raw).selection_local = Some(RECT { left: 8, top: 8, right: 328, bottom: 188 });
+            let (w,h,pixels) = (*raw).extract_final_selection_bgra().unwrap();
+            assert_eq!((w,h,pixels.len()), (320,180,320*180*4));
+            (*raw).close_overlay();
+            let mut msg = MSG::default();
+            assert!(PeekMessageW(&mut msg, hwnd, WM_CLOSE, WM_CLOSE, PM_REMOVE).as_bool());
+            DispatchMessageW(&msg);
+            assert!(!IsWindow(hwnd).as_bool() && !IsWindow(edit).as_bool());
+            assert!(PeekMessageW(&mut msg, HWND::default(), WM_APP_OVERLAY_FINISHED, WM_APP_OVERLAY_FINISHED, PM_REMOVE).as_bool());
+            drop(Box::from_raw(msg.lParam.0 as *mut OverlayFinishReport));
+            assert!(LIVE_AT_FINAL_DESTROY.get(), "session dropped before child shutdown at {n}");
+        }
+    }
+    eprintln!("overlay cycles completed: {rounds}");
+}
+
+#[test]
+fn overlay_outlives_child_edit() { exercise_overlay_close(1); }
+
+#[test]
+#[ignore = "500 hidden Win32 overlay captures"]
+fn stress_overlay_close_500() { exercise_overlay_close(500); }
