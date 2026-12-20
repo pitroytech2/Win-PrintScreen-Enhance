@@ -211,7 +211,50 @@ pub fn draw_soft_shadow(
     offset_y: f32,
     max_alpha: u8,
 ) {
-    if spread <= 0.5 || max_alpha == 0 {
+    round_halo(
+        buf,
+        bw,
+        bh,
+        rect,
+        radius,
+        spread,
+        offset_y,
+        Rgba(0, 0, 0, max_alpha),
+    );
+}
+
+pub fn draw_bar_glow(
+    buf: &mut [u8],
+    bw: i32,
+    bh: i32,
+    bar: RECT,
+    radius: f32,
+    scale: f32,
+    rgb: (u8, u8, u8),
+) {
+    round_halo(
+        buf,
+        bw,
+        bh,
+        bar,
+        radius,
+        9.0 * scale,
+        0.,
+        Rgba(rgb.0, rgb.1, rgb.2, 88),
+    );
+}
+
+fn round_halo(
+    buf: &mut [u8],
+    bw: i32,
+    bh: i32,
+    rect: RECT,
+    radius: f32,
+    spread: f32,
+    offset_y: f32,
+    color: Rgba,
+) {
+    if spread <= 0.5 || color.3 == 0 {
         return;
     }
     let w = (rect.right - rect.left) as f32;
@@ -243,7 +286,7 @@ pub fn draw_soft_shadow(
                 // Suy giảm bậc 2 cho bóng mờ tự nhiên giống WinUI Shadow
                 let cov = t * t;
                 let off = row_off + (x as usize) * 4;
-                blend_pixel(&mut buf[off..off + 4], Rgba(0, 0, 0, max_alpha), cov);
+                blend_pixel(&mut buf[off..off + 4], color, cov);
             }
         }
     }
@@ -849,4 +892,21 @@ pub unsafe fn make_fluent_icon_font(height_px: i32) -> HGDIOBJ {
         PCWSTR(face.as_ptr()),
     );
     HGDIOBJ(hf.0)
+}
+
+#[test]
+fn toolbar_glow_fades_outside_rounded_edge() {
+    let mut buf = vec![0; 80 * 60 * 4];
+    let bar = RECT {
+        left: 15,
+        top: 15,
+        right: 65,
+        bottom: 45,
+    };
+    draw_bar_glow(&mut buf, 80, 60, bar, 8., 1., (0, 132, 235));
+    let blue = |x: usize, y: usize| buf[(y * 80 + x) * 4];
+    assert!(blue(40, 14) > blue(40, 11) && blue(40, 11) > 0);
+    assert_eq!(blue(40, 0), 0);
+    assert_eq!(blue(40, 30), 0);
+    assert!(blue(14, 14) < blue(40, 14));
 }

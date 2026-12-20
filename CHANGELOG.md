@@ -2,6 +2,47 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.2] - 2026-12-20
+
+### New features
+- **OCR Blur:** Drag over a screenshot to blur text and numbers while leaving images and icons intact where possible. Hold the right mouse button and brush over any missed text.
+- Built-in offline OCR for Vietnamese and English.
+- Choose smooth blur or a 4, 8, 12 or 16 px mosaic.
+- Go over the same text twice for stronger blur.
+- Press Ctrl+Z to undo one stroke at a time.
+
+### Interface
+- The capture toolbar now has a subtle glow matching the Smart Select border, making it easier to distinguish from Windows Snipping Tool.
+
+### Fixes and reliability
+- If a finished recording cannot be saved to the selected folder, the app keeps the MP4 and shows its temporary location.
+- Fixed a misleading “Video copied” message when automatic copying was off or copying to the clipboard failed.
+- The updater verifies the downloaded file and restores the previous version if the new one fails to launch.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.2</b></summary>
+
+<br />
+
+### Tính năng mới
+- **OCR Blur:** Sau khi chụp, chỉ cần quét chọn vùng cần che. Phần mềm tự nhận diện và làm mờ chữ, số, hạn chế ảnh hưởng đến hình ảnh và biểu tượng. Giữ chuột phải và rê cọ để làm mờ phần chữ còn sót.
+- Tích hợp OCR nhận diện tiếng Việt và tiếng Anh ngay trên máy, không cần Internet.
+- Chọn hiệu ứng Mịn hoặc Pixel với kích thước ô 4, 8, 12 hoặc 16 px.
+- Quét lại cùng phần chữ để tăng độ mờ.
+- Nhấn Ctrl+Z để hoàn tác từng nét.
+
+### Cải tiến giao diện
+- Thanh công cụ chụp có viền tỏa sáng nhẹ cùng màu với Smart Select, giúp bạn dễ phân biệt với Snipping Tool của Windows.
+
+### Sửa lỗi và cải thiện độ ổn định
+- **Lưu video:** Nếu không lưu được bản ghi đã hoàn tất vào thư mục đã chọn, phần mềm giữ lại tệp MP4 và hiển thị đường dẫn để bạn mở hoặc sao chép sang nơi khác.
+- **Sao chép video:** Sửa lỗi báo “Đã sao chép video” khi bạn đã tắt tính năng tự sao chép hoặc khi thao tác sao chép vào Clipboard thất bại.
+- **Cập nhật:** Kiểm tra tệp tải về trước khi cài đặt và khôi phục phiên bản cũ nếu không khởi chạy được bản mới.
+
+</details>
+
+---
+
 ## [v1.0.1] - 2026-12-14
 
 ### Fixed

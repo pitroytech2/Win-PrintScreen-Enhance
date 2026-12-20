@@ -1,7 +1,17 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
-## Win PrintScreen Enhance `v1.0.1` — HSM Gatekeeper 5 Tab Tái Cấu Trúc Theo Luồng Người Dùng (`Phím tắt` · `Chụp ảnh` · `Quay phim` · `Giao diện` · `Chung`), Chế Độ Chọn 1 Hậu Kỳ & Cụm 3 Nút Đáy Sidebar (`[Cập nhật] [VI/EN] [◐/☀/🌙]`)
 
-**Cập nhật lần cuối:** `2026-12-14`
+**v1.0.2 · Làm mờ chữ ngoại tuyến:** Chọn biểu tượng OCR nền pixel xám cạnh ống hút màu trên thanh chụp ảnh, chọn cửa sổ hoặc kéo vùng. Ảnh đóng băng; kéo qua chữ để làm mờ từng từ, có thể quét nhiều lần. Ctrl+Z hoàn tác, Enter tiếp tục sau khi đã che ít nhất một vùng, Esc hủy. Xem lại ảnh vì OCR có thể bỏ sót chữ hoặc nhận nhầm chi tiết hình ảnh.
+
+**Smart Sweep Hybrid:** Trong ảnh đóng băng, giữ chuột trái trên chữ bị sót và lập tức lắc ngang nhanh hai vòng ngắn. Khi thấy cọ tròn, rê theo dòng rồi nhả để che toàn dải xanh. Giữ Shift trước khi kéo để che toàn vùng cam, kể cả hình ảnh. Ctrl+Z hoàn tác từng lần. Kéo bình thường chỉ chọn chữ OCR.
+
+**Auto / Tự xóa:** Quét chữ lần hai để tăng độ mờ (Mịn thêm một lượt, Pixel gấp đôi cạnh ô). Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Kéo thanh cạnh Tự xóa để chỉnh đường kính đầu tẩy (8–64 DIP). Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
+
+**Cài đặt → OCR:** Auto (mặc định khi cài mới) ưu tiên dò vị trí chữ. Chọn RustO Tiny hoặc VI Synth nếu cần nhận dạng nội dung. Chọn Từng từ / Liền khối để nối các từ gần nhau cùng dòng. Chọn Mịn hoặc ô pixel 4, 8, 12, 16 px. Có thể bật OCR khi chụp và ẩn hướng dẫn. [Đo trên ảnh mẫu](OCR_BENCHMARK.md).
+
+
+## Win PrintScreen Enhance `v1.0.2` — HSM Gatekeeper 6 Tab Tái Cấu Trúc Theo Luồng Người Dùng (`Phím tắt` · `Chụp ảnh` · `Quay phim` · `Giao diện` · `Chung`), Chế Độ Chọn 1 Hậu Kỳ & Cụm 3 Nút Đáy Sidebar (`[Cập nhật] [VI/EN] [◐/☀/🌙]`)
+
+**Cập nhật lần cuối:** `2026-12-20`
 **Kho mã nguồn & Phát hành:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v1.0.1` Public Release)
 **Tệp thực thi trung tâm:** [`src/main.rs`](../src/main.rs) · [`src/ui_gates.rs`](../src/ui_gates.rs) · [`src/screen_recorder.rs`](../src/screen_recorder.rs) · [`src/hotkey_hook.rs`](../src/hotkey_hook.rs) · [`src/capture_overlay.rs`](../src/capture_overlay.rs) · [`src/hub_window.rs`](../src/hub_window.rs) · [`src/updater.rs`](../src/updater.rs) · [`src/win_integration.rs`](../src/win_integration.rs)
 
@@ -26,7 +36,7 @@ stateDiagram-v2
     state RunningDaemon {
         TrayBackground: Chạy ngầm dưới System Tray (Menu: Chụp · Cài đặt · ✓ Khởi động cùng Win · ✓ Tạm dừng · Thoát)
         PausedStandby: Đang Tạm dừng (Gỡ WH_KEYBOARD_LL + UnregisterHotKey các phím riêng -> Trả ngay 0ms PrtScn & Win+Shift+S cho explorer.exe vốn luôn giữ nguyên đăng ký gốc)
-        HubVisible: Cửa sổ Cài đặt 5 Tab (+20% chiều cao hiển thị trọn vẹn · Lưu kép SchemaVersion=20 · Đáy Sidebar: [Cập nhật] + [VI/EN] + [◐/☀/🌙])
+        HubVisible: Cửa sổ Cài đặt 6 Tab (+20% chiều cao hiển thị trọn vẹn · Lưu kép SchemaVersion=20 · Đáy Sidebar: [Cập nhật] + [VI/EN] + [◐/☀/🌙])
         HubRecordingHotkey: Đang ghi tổ hợp phím tắt riêng cho 1 trong 6 chế độ (Khóa chuyển Tab & điều khiển khác)
         HubModalDialogOpen: Đang mở hộp thoại hệ thống IFileOpenDialog / ChooseColorW (Khóa tái nhập)
         ManualUpdateBusy: Luồng wpe-manual-update (WinHTTP /releases/latest -> Tải luồng % -> Kiểm tra SHA-256 -> MoveFileExW)
@@ -115,7 +125,10 @@ stateDiagram-v2
         PendingClickOrSweep --> ExecutingPhotoHandoff: Nhả chuột < 4px bắt 1 cửa sổ không giữ Ctrl (Ảnh khi chỉ lưu Clipboard)
         SweepingBrightRegion --> FrozenGlowAdjust: Nhả chuột (Ảnh bật chỉnh sửa HOẶC đang ở chế độ 🎥 Quay phim)
         SweepingBrightRegion --> StartingNativeRecorder: Nhả chuột khi giữ phím Alt ở chế độ 🎥
-        SweepingBrightRegion --> ExecutingPhotoHandoff: Nhả chuột ở chế độ 📷 (khi chỉ lưu Clipboard / OCR tức thì)
+        SweepingBrightRegion --> ExecutingPhotoHandoff: Nhả chuột ở chế độ 📷 (khi không bật làm mờ OCR)
+        SweepingBrightRegion --> OcrReview: TextExtractor
+        OcrReview --> ExecutingPhotoHandoff: Enter sau khi che chữ
+        OcrReview --> [*]: Esc
         FrozenGlowAdjust --> FrozenGlowAdjust: Ctrl+Z [↶ Lùi] · Ctrl+Shift+Z [↷ Tiến] · Delete xóa ghi chú đang chọn · Phím T đổi Theme (📷)
         FrozenGlowAdjust --> DraggingPostBar: Kéo tay nắm 6 chấm
         DraggingPostBar --> FrozenGlowAdjust: Nhả chuột
@@ -155,13 +168,13 @@ stateDiagram-v2
 
 ## 2. Ma Trận Khóa / Mở Điều Khiển Tập Trung (`src/ui_gates.rs`)
 
-Toàn bộ trạng thái `enabled`, `highlight_recommended` và `tooltip` (cả lý do khóa `disabledReason` khi đóng cổng lẫn gợi ý thao tác khi mở cổng) của **Cửa sổ Cài Đặt 5 Tab (`HubUiGates`)**, **Thanh Chụp Đỉnh (`TopBarUiGates`)**, **Thanh Hậu Kỳ & Ghi Chú (`OverlayUiGates`)** và **Menu Khay Hệ Thống (`System Tray`)** được tính toán thuần hàm tại một nguồn chân lý duy nhất [`src/ui_gates.rs`](../src/ui_gates.rs) (chống triệt để `Trap A34`):
+Toàn bộ trạng thái `enabled`, `highlight_recommended` và `tooltip` (cả lý do khóa `disabledReason` khi đóng cổng lẫn gợi ý thao tác khi mở cổng) của **Cửa sổ Cài Đặt 6 Tab (`HubUiGates`)**, **Thanh Chụp Đỉnh (`TopBarUiGates`)**, **Thanh Hậu Kỳ & Ghi Chú (`OverlayUiGates`)** và **Menu Khay Hệ Thống (`System Tray`)** được tính toán thuần hàm tại một nguồn chân lý duy nhất [`src/ui_gates.rs`](../src/ui_gates.rs) (chống triệt để `Trap A34`):
 
-### 2.1. Cửa Sổ Cài Đặt 5 Tab Cuộn Dọc (`compute_hub_ui_gates`) & Menu Tray
+### 2.1. Cửa Sổ Cài Đặt 6 Tab Cuộn Dọc (`compute_hub_ui_gates`) & Menu Tray
 
 | Phân nhóm / Điều khiển | Điều kiện **MỞ (`enabled = true`)** & Gợi ý thao tác | Điều kiện **KHÓA (`enabled = false`)** & Giải thích tự động (`disabledReason`) |
 |---|---|---|
-| **Sidebar (`5 Tab`):** `Hotkeys` (`Phím tắt`) · `Screenshot` (`Chụp ảnh`) · `ScreenRecord` (`Quay phim`) · `Appearance` (`Giao diện`) · `General` (`Chung`) | `recording_slot.is_none() && !folder_dialog_open` | Tách bạch 100% `Tính năng` (`Chụp ảnh`, `Quay phim`) và `Giao diện`, gộp thẻ *Giới thiệu* xuống cuối Tab `Chung`. Khóa chuyển Tab khi đang ghi tổ hợp phím mới (*"Nhấn Esc hủy ghi phím tắt trước khi chuyển mục"*) hoặc đang mở hộp thoại hệ thống. |
+| **Sidebar (`6 Tab`):** `Hotkeys` (`Phím tắt`) · `Screenshot` (`Chụp ảnh`) · `ScreenRecord` (`Quay phim`) · `Ocr` · `Appearance` (`Giao diện`) · `General` (`Chung`) | `recording_slot.is_none() && !folder_dialog_open` | Tách bạch 100% `Tính năng` (`Chụp ảnh`, `Quay phim`) và `Giao diện`, gộp thẻ *Giới thiệu* xuống cuối Tab `Chung`. Khóa chuyển Tab khi đang ghi tổ hợp phím mới (*"Nhấn Esc hủy ghi phím tắt trước khi chuyển mục"*) hoặc đang mở hộp thoại hệ thống. |
 | **Sidebar (Đáy trái — Cụm 3 nút ngang):** `BtnCheckUpdate` (`Cập nhật`, không icon) + `BtnCycleLanguage` (`[VI / EN]`) + `BtnCycleThemeMode` (`[◐/☀/🌙]`) | `BtnCheckUpdate`: `!update_busy && busy_reason.is_none()`; `BtnCycleLanguage` & `BtnCycleThemeMode`: `busy_reason.is_none()` — Đồng bộ 2 chiều tức thì với `ComboLanguage` và `ComboThemeMode` trong Tab `Chung` | Tự khóa kèm giải thích tiếng Việt/Anh rõ nguyên nhân khi đang tải cập nhật hoặc đang bận chụp/ghi phím. |
 | **Tab 1 (`Phím tắt`):** **[Trên]** `TglInterceptPrtScn` · `TglInterceptWinShiftS`; **[Dưới]** `BtnRecordSlot[0..5]` (6 phím tắt riêng từng chế độ) | `!app_paused && !overlay_active && !handoff_busy && !folder_dialog_open` (và các dòng khác khóa khi 1 dòng đang ghi phím) | Khi `app_paused == true`: khóa toàn cụm phím tắt kèm giải thích *"Đang tạm dừng — Bỏ chọn 'Tạm dừng' ở khay hệ thống để chỉnh phím tắt"*. |
 | **Tab 2 (`Chụp ảnh`):** **[Group 1]** `ComboDefaultSnipMode` + Gạt đôi `SegFlowInstant` (*Chụp ngay*) / `SegFlowToolbar` (*Hiện Thanh công cụ*); **[Group 2]** `TglCtrlClickMultiWin` · `TglCaptureShowCursor` · `SegCornerTransparent/White` · `SegShadowRemove/Keep`; **[Group 3 — Sau khi chụp ảnh xong]** `RadioAfterShot(4)` (`Nhấn thông báo để mở Snipping Tool` · `Mở ngay Snipping Tool` · `Chỉ lưu vào Clipboard` · `Tạo và lưu ảnh ngay`); **[Group 4 — Lưu trữ ảnh (.png)]** `ComboSaveNameFormat` + `BtnPickSaveDir` / `BtnOpenSaveDir` | `busy_reason.is_none()` (`RadioAfterShot(OpenSnippingToolNow)` yêu cầu `snipping_tool_available`; `BtnOpenSaveDir` kiểm tra `is_valid_save_dir_path`) | Tách riêng `Sau khi chụp ảnh xong` và `Lưu trữ ảnh (.png)` thành 2 group thoáng mắt; đồng nhất tên gọi `Thanh công cụ`. |

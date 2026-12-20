@@ -1,3 +1,4 @@
+mod ocr_review;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::PathBuf;
@@ -324,6 +325,7 @@ pub struct OverlaySession {
     mode_menu_open: bool,
     color_picker_active: bool,
     instant_ocr_mode: bool,
+    review: Option<ocr_review::Review>,
 
     cursor_local: POINT,
     press_local: POINT,
@@ -508,6 +510,7 @@ impl OverlaySession {
             let lang = config.ui_lang();
             let theme = FluentTheme::resolve(config.theme_mode);
 
+            let ocr_default = config.ocr_default && !initial_video;
             let mut session = Box::new(OverlaySession {
                 hwnd: HWND::default(),
                 notify_hub_hwnd,
@@ -531,7 +534,8 @@ impl OverlaySession {
                 post_theme: initial_post_theme,
                 mode_menu_open: false,
                 color_picker_active: false,
-                instant_ocr_mode: false,
+                instant_ocr_mode: ocr_default,
+                review: None,
                 cursor_local: cur_local,
                 press_local: cur_local,
                 last_drag_local: cur_local,
@@ -686,7 +690,6 @@ impl OverlaySession {
 
         let gates = compute_top_bar_gates(TopBarGateInput {
             lang: self.lang,
-            snipping_tool_available: self.snipping_tool_available,
             handoff_busy: self.phase == OverlayPhase::HandingOff,
             color_picker_active: self.color_picker_active,
             video_mode: self.video_mode,
@@ -864,18 +867,6 @@ impl OverlaySession {
         x += icon_btn_w + div_margin + 1 + div_margin;
 
         self.top_buttons.push(TopBarBtnBox {
-            id: TopBarBtnId::ColorPicker,
-            rect: RECT {
-                left: x,
-                top: y0,
-                right: x + icon_btn_w,
-                bottom: y1,
-            },
-            gate: gates.color_picker,
-        });
-        x += icon_btn_w + btn_gap;
-
-        self.top_buttons.push(TopBarBtnBox {
             id: TopBarBtnId::TextExtractor,
             rect: RECT {
                 left: x,
@@ -884,6 +875,18 @@ impl OverlaySession {
                 bottom: y1,
             },
             gate: gates.text_extractor,
+        });
+        x += icon_btn_w + btn_gap;
+
+        self.top_buttons.push(TopBarBtnBox {
+            id: TopBarBtnId::ColorPicker,
+            rect: RECT {
+                left: x,
+                top: y0,
+                right: x + icon_btn_w,
+                bottom: y1,
+            },
+            gate: gates.color_picker,
         });
         x += icon_btn_w + div_margin + 1 + div_margin;
 
@@ -4013,6 +4016,7 @@ impl OverlaySession {
     }
 
     fn sync_adjust_clipboard_and_autosave(&mut self) {
+        if self.instant_ocr_mode || self.review.is_some() { return; }
         self.clipboard_sync_pending = false;
         unsafe {
             if !self.hwnd.0.is_null() {
@@ -4089,7 +4093,7 @@ impl OverlaySession {
             return;
         }
         if self.instant_ocr_mode {
-            self.execute_post_action(PostBarBtnId::OpenSnipOcr);
+            self.start_review();
         } else if self.config.freeze_and_adjust && !alt_instant {
             self.enter_frozen_adjust_phase();
         } else {
@@ -4098,6 +4102,10 @@ impl OverlaySession {
     }
 
     fn execute_default_confirm(&mut self) {
+        if self.instant_ocr_mode && !self.video_mode {
+            self.start_review();
+            return;
+        }
         if self.video_mode {
             self.execute_post_action(PostBarBtnId::StartVideoRecord);
             return;
@@ -4118,6 +4126,10 @@ impl OverlaySession {
     }
 
     fn execute_post_action(&mut self, btn_id: PostBarBtnId) {
+        if self.instant_ocr_mode && !self.video_mode {
+            if self.has_valid_selection() && self.review.is_none() { self.start_review(); }
+            return;
+        }
         match btn_id {
             PostBarBtnId::ToggleToolHighlight => {
                 self.commit_active_thinking_edit();
@@ -6737,21 +6749,20 @@ impl OverlaySession {
         let vh = self.vh;
         let bar = self.top_bar_rect;
         let seg_track = self.top_seg_track_rect;
+        let (red, green, blue) = self.active_border_rgb_tuple();
         let r8 = 8.0 * scale;
         let r5 = 5.0 * scale;
 
         {
             let buf = self.back_dib.as_mut_slice();
-            draw_soft_shadow(buf, vw, vh, bar, r8, 16.0 * scale, 4.0 * scale, 44);
-            fill_round_rect_aa(
-                buf,
-                vw,
-                vh,
-                bar,
-                r8,
-                th.flyout_bg,
-                Some((1.0, th.flyout_stroke)),
-            );
+            draw_soft_shadow(buf, vw, vh, bar, r8, 16.0 * scale, 4.0 * scale, 34);
+            // Keep the stroke outside the toolbar without moving its hit targets.
+            let edge = (1.15 * scale).round().max(1.0) as i32;
+            let outer = inflate_rect(bar, edge, vw, vh);
+            let radius = r8 + edge as f32;
+            crate::fluent_gfx::draw_bar_glow(buf, vw, vh, outer, radius, scale, (red, green, blue));
+            fill_round_rect_aa(buf, vw, vh, outer, radius, Rgba::rgb(red, green, blue), None);
+            fill_round_rect_aa(buf, vw, vh, bar, r8, th.flyout_bg, None);
 
             fill_round_rect_aa(buf, vw, vh, seg_track, r5, th.subtle_track, None);
 
@@ -6865,7 +6876,25 @@ impl OverlaySession {
                     fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
                 }
 
-                if b.id == TopBarBtnId::ToggleAdjust && self.config.freeze_and_adjust && b.gate.enabled {
+                if b.id == TopBarBtnId::TextExtractor && b.gate.enabled {
+                let cx = (b.rect.left + b.rect.right) / 2;
+                let cy = (b.rect.top + b.rect.bottom) / 2;
+                // Neutral mosaic behind the glyph; only the active indicator uses blue.
+                for row in -4i32..=4 {
+                    for col in -4i32..=4 {
+                        if row * row + col * col > 19 { continue; }
+                        let level = ((row * 17 + col * 23 + row * col * 7).rem_euclid(5) * 11) as u8;
+                        let gray = if th.is_light { 193 + level } else { 62 + level };
+                        let edge = |n: i32| ((n as f32 - 0.5) * 3.0 * scale).round() as i32;
+                        let tile = RECT {
+                            left: cx + edge(col), right: cx + edge(col + 1),
+                            top: cy + edge(row), bottom: cy + edge(row + 1),
+                        };
+                        fill_round_rect_aa(buf, vw, vh, tile, 0.0, Rgba::rgb(gray, gray, gray), None);
+                    }
+                }
+            }
+            if b.id == TopBarBtnId::ToggleAdjust && self.config.freeze_and_adjust && b.gate.enabled {
                     let ind_w = sc(12);
                     let ind_h = sc(3).max(2);
                     let bcx = (b.rect.left + b.rect.right) / 2;
@@ -7237,8 +7266,27 @@ unsafe extern "system" fn overlay_wnd_proc(
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
     let sess = &mut *ptr;
+    if let Some(result) = sess.review_input(msg, wparam, lparam) {
+        return result;
+    }
 
     match msg {
+        // A normal ReleaseCapture has a null successor. A different owner
+        // interrupts selection and must never trigger an implicit handoff.
+        windows::Win32::UI::WindowsAndMessaging::WM_CAPTURECHANGED
+        | windows::Win32::UI::WindowsAndMessaging::WM_CANCELMODE
+            if (lparam.0 != 0 || msg == windows::Win32::UI::WindowsAndMessaging::WM_CANCELMODE)
+                && matches!(sess.phase, OverlayPhase::PendingPress
+                    | OverlayPhase::DraggingRect | OverlayPhase::DraggingFreeform) =>
+        {
+            sess.selection_local = None;
+            sess.freeform_pts.clear();
+            sess.phase = OverlayPhase::Hovering;
+            if lparam.0 == 0 { let _ = ReleaseCapture(); }
+            sess.refresh_hover_at_cursor();
+            sess.invalidate_full();
+            LRESULT(0)
+        }
         WM_ERASEBKGND => LRESULT(1),
         WM_SETTINGCHANGE => {
             sess.theme = FluentTheme::resolve(sess.config.theme_mode);
@@ -7257,7 +7305,11 @@ unsafe extern "system" fn overlay_wnd_proc(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            sess.paint(hdc, ps.rcPaint);
+            if sess.review.is_some() {
+                sess.paint_review(hdc);
+            } else {
+                sess.paint(hdc, ps.rcPaint);
+            }
             let _ = EndPaint(hwnd, &ps);
             LRESULT(0)
         }
@@ -7707,4 +7759,27 @@ fn overlay_now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[test]
+fn embedded_ocr_reads_synthetic_capture() {
+    unsafe {
+        let dc = CreateCompatibleDC(HDC::default());
+        let mut dib = DibBuffer::new(dc, 400, 100).unwrap();
+        let old = SelectObject(dc, dib.hbitmap);
+        dib.as_mut_slice().fill(255);
+        let font = make_fluent_text_font(42, FW_SEMIBOLD.0 as i32);
+        let prev = SelectObject(dc, font);
+        draw_centered_glyph(dc, "Secret 1234", RECT{left:0,top:0,right:400,bottom:100});
+        let _ = windows::Win32::Graphics::Gdi::GdiFlush();
+        SelectObject(dc, prev);
+        SelectObject(dc, old);
+        let _ = DeleteObject(font);
+        let _ = DeleteDC(dc);
+        let boxes = crate::text_blur::recognize(crate::config::OcrEngine::Auto,dib.as_slice(),400,100).unwrap();
+        assert!(boxes.iter().any(|r| r.left < 170 && r.right > 115));
+        assert!(boxes.iter().all(|r| r.left > 10 && r.right < 390));
+        let tiny=crate::text_blur::recognize(crate::config::OcrEngine::ViSynth,dib.as_slice(),400,100).unwrap();
+        assert!(tiny.iter().any(|r|r.left<170 && r.right>115));
+    }
 }

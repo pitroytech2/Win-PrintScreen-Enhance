@@ -282,7 +282,7 @@ fn run_update_workflow(notify_hwnd: HWND, lang: UiLang) -> Result<(), String> {
         .find(|a| {
             a.get("name")
                 .and_then(|n| n.as_str())
-                .map(|n| n.eq_ignore_ascii_case(TARGET_EXE_ASSET_NAME) || n.ends_with(".exe"))
+                .map(|n| n.eq_ignore_ascii_case(TARGET_EXE_ASSET_NAME))
                 .unwrap_or(false)
         })
         .ok_or_else(|| t.upd_err_asset_missing().to_string())?;
@@ -292,12 +292,8 @@ fn run_update_workflow(notify_hwnd: HWND, lang: UiLang) -> Result<(), String> {
         .and_then(|u| u.as_str())
         .ok_or_else(|| t.upd_err_asset_missing().to_string())?;
 
-    let expected_sha256: Option<String> = exe_asset
-        .get("digest")
-        .and_then(|d| d.as_str())
-        .and_then(|d| d.strip_prefix("sha256:"))
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| s.len() == 64);
+    let expected_sha256 = asset_digest(exe_asset)
+        .ok_or_else(|| t.upd_err_checksum_mismatch().to_string())?;
 
     let ver_display = if raw_tag.starts_with(['v', 'V']) {
         raw_tag.to_string()
@@ -336,11 +332,8 @@ fn run_update_workflow(notify_hwnd: HWND, lang: UiLang) -> Result<(), String> {
         return Err(t.upd_err_corrupt_binary().to_string());
     }
 
-    if let Some(ref exp_hex) = expected_sha256 {
-        let actual_hex = sha256_hex(&exe_bytes);
-        if &actual_hex != exp_hex {
-            return Err(t.upd_err_checksum_mismatch().to_string());
-        }
+    if sha256_hex(&exe_bytes) != expected_sha256 {
+        return Err(t.upd_err_checksum_mismatch().to_string());
     }
 
     let cur_exe = std::env::current_exe().map_err(|_| t.upd_err_write_denied().to_string())?;
@@ -406,11 +399,7 @@ pub fn apply_staged_update_and_spawn_new(staged_new: &Path) -> Result<(), String
         ) == 0
         {
             // Khôi phục nguyên tử tệp gốc nếu bước 2 gặp sự cố!
-            let _ = MoveFileExW(
-                PCWSTR(old_w.as_ptr()),
-                PCWSTR(cur_w.as_ptr()),
-                MOVEFILE_REPLACE_EXISTING,
-            );
+            restore_previous(&old_exe, &cur_exe)?;
             return Err("MoveFileExW .new -> current failed (rolled back safely).".to_string());
         }
 
@@ -445,6 +434,9 @@ pub fn apply_staged_update_and_spawn_new(staged_new: &Path) -> Result<(), String
         {
             let _ = CloseHandle(pi.hThread);
             let _ = CloseHandle(pi.hProcess);
+        } else {
+            restore_previous(&old_exe, &cur_exe)?;
+            return Err("CreateProcessW failed; previous version restored.".into());
         }
     }
 
@@ -714,4 +706,38 @@ mod tests {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
     }
+}
+
+#[test]
+fn update_requires_valid_digest() {
+    for d in ["", "sha256:bad", &format!("sha256:{}", "g".repeat(64))] {
+        assert!(asset_digest(&serde_json::json!({"digest": d})).is_none());
+    }
+    assert!(asset_digest(&serde_json::json!({"digest":format!("sha256:{}", "a".repeat(64))})).is_some());
+}
+
+fn asset_digest(asset: &serde_json::Value) -> Option<String> {
+    let hex = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
+}
+
+#[test]
+fn failed_launch_restores_previous_binary() {
+    let dir = std::env::temp_dir().join(format!("ss-rollback-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let current = dir.join("current.bin");
+    let backup = dir.join("backup.bin");
+    fs::write(&current, b"bad").unwrap();
+    fs::write(&backup, b"original").unwrap();
+    restore_previous(&backup, &current).unwrap();
+    assert_eq!(fs::read(&current).unwrap(), b"original");
+    assert!(restore_previous(&backup, &current).is_err());
+    assert_eq!(fs::read(&current).unwrap(), b"original");
+    fs::remove_file(current).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+fn restore_previous(backup: &Path, current: &Path) -> Result<(), String> {
+    fs::rename(backup, current)
+        .map_err(|e| format!("Rollback failed; backup at {}: {e}", backup.display()))
 }

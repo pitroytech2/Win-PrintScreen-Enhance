@@ -1,8 +1,8 @@
 [package]
 name = "win-printscreen-enhance"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.94"
 authors = ["PitroyTech"]
 description = "Native Rust upgrade for Windows 11 Screenshot & Screen Recording: faster and smarter with Smart Select, hardware MP4 recording, and seamless native post-capture flow."
 license = "MIT"
@@ -16,7 +16,10 @@ name = "WinPrintScreenEnhance"
 path = "src/main.rs"
 
 [dependencies]
+rusto-core = "=0.4.1"
+tempfile = "3"
 png = "0.17"
+image = { version = "0.25", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 

@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.1-107C10?style=flat-square&logo=github" alt="Release v1.0.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.2-107C10?style=flat-square&logo=github" alt="Release v1.0.2" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.5%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.5 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
@@ -50,9 +50,15 @@ Công cụ mặc định của Windows 11 làm hậu kỳ rất tốt (**Snippin
 
 **Win PrintScreen Enhance** giải quyết tất cả các vấn đề đó, và giữ nguyên phần hậu kỳ vốn đang rất tốt của Windows.
 
-Phần mềm được viết bằng Rust cực kỳ nhẹ (`~1.4 MB`, chạy ngay không cần cài đặt, không kết nối mạng ngầm), hoạt động nhanh và ổn định, hoàn toàn có thể thay thế trình chụp ảnh và quay màn hình gốc của Windows 11.
+SmartSnip chạy trực tiếp từ một tệp EXE Windows viết bằng Rust, nhúng sẵn hai mô hình OCR.
 
 ## Điểm nâng cấp chính
+
+**v1.0.2 · Làm mờ chữ ngoại tuyến:** Chọn biểu tượng OCR nền pixel xám cạnh ống hút màu trên thanh chụp ảnh, chọn cửa sổ hoặc kéo vùng. Ảnh đóng băng; kéo qua chữ để làm mờ từng từ, có thể quét nhiều lần. Ctrl+Z hoàn tác, Enter tiếp tục sau khi đã che ít nhất một từ, Esc hủy. Xem lại ảnh vì OCR có thể bỏ sót chữ hoặc nhận nhầm chi tiết hình ảnh.
+
+**Auto / Tự xóa:** Quét chữ lần hai để tăng độ mờ (Mịn thêm một lượt, Pixel gấp đôi cạnh ô). Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Kéo thanh cạnh Tự xóa để chỉnh đường kính đầu tẩy (8–64 DIP). Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
+
+**Cài đặt → OCR:** Auto (mặc định khi cài mới) ưu tiên dò vị trí chữ. Chọn RustO Tiny hoặc VI Synth nếu cần nhận dạng nội dung. Chọn Từng từ / Liền khối để nối các từ gần nhau cùng dòng. Chọn Mịn hoặc ô pixel 4, 8, 12, 16 px. Có thể bật OCR khi chụp và ẩn hướng dẫn. [Đo trên ảnh mẫu](OCR_BENCHMARK.md).
 
 - **Smart Select (cho cả Chụp ảnh & Quay phim):** Đưa chuột tới đâu tự bắt cửa sổ tới đó — nhấp 1 lần chọn cửa sổ, lăn chuột thu vào khung con, hoặc nhấn kéo để quét vùng tự do mà không cần đổi chế độ trước.
 - **`Ctrl + Click` chụp gộp nhiều cửa sổ:** Giữ `Ctrl` nhấp chọn nhiều cửa sổ rồi nhấn `Enter`, toàn bộ phần nền thừa bên ngoài tự động trong suốt 100%.
@@ -105,7 +111,7 @@ Phần mềm được viết bằng Rust cực kỳ nhẹ (`~1.4 MB`, chạy nga
 | **Phím tắt & Khôi phục phím gốc** | Chỉ có phím mở chung | 6 ô phím tắt riêng từng chế độ + Tạm dừng / Thoát trả lại ngay phím gốc cho Windows |
 | **Thư mục lưu & Đặt tên tệp** | 1 kiểu tên cố định | Tách riêng `Pictures\Screenshots` & `Videos\Screen Recordings` + 4 kiểu đặt tên tệp |
 | **Ống hút màu `#HEX`** | Không có | Có sẵn trên thanh chụp kèm kính lúp điểm ảnh |
-| **Dung lượng & RAM chạy nền** | `40 - 90 MB` RAM | 1 tệp `.exe` `~1.4 MB`, `~8 - 14 MB` RAM, `0%` CPU khi chờ |
+| **Dung lượng & RAM chạy nền** | `40 - 90 MB` RAM | 1 tệp `.exe` `~12.07 MiB`, `~8 - 14 MB` RAM, `0%` CPU khi chờ |
 
 ## Cài đặt và biên dịch
 
@@ -122,10 +128,13 @@ Yêu cầu: Windows 11 (x64) và [Rust Toolchain (`stable-x86_64-pc-windows-msvc
 git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
 cd Win-PrintScreen-Enhance
 
-cargo test
+# Rust 1.94+
+cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
 
 ## Giấy phép
 
 Phát hành miễn phí theo giấy phép [MIT License](../LICENSE). Copyright (c) 2026 PitroyTech.
+
+[PP-OCRv6 Tiny + PP-OCRv5 VI Synth · Apache 2.0](../assets/OCR_MODELS.md)

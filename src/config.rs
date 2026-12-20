@@ -114,7 +114,7 @@ impl AppThemeMode {
     }
 }
 
-/// 5 Nhóm cài đặt tổ chức theo đúng luồng thao tác người dùng:
+/// 6 Nhóm cài đặt tổ chức theo đúng luồng thao tác người dùng:
 /// `Phím tắt` -> `Chụp ảnh` -> `Quay phim` -> `Giao diện` -> `Chung`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HubTab {
@@ -122,15 +122,17 @@ pub enum HubTab {
     Hotkeys,
     Screenshot,
     ScreenRecord,
+    Ocr,
     Appearance,
     General,
 }
 
 impl HubTab {
-    pub const ALL: [HubTab; 5] = [
+    pub const ALL: [HubTab; 6] = [
         HubTab::Hotkeys,
         HubTab::Screenshot,
         HubTab::ScreenRecord,
+        HubTab::Ocr,
         HubTab::Appearance,
         HubTab::General,
     ];
@@ -141,6 +143,7 @@ impl HubTab {
             HubTab::Hotkeys => t.tab_hotkeys(),
             HubTab::Screenshot => t.tab_screenshot(),
             HubTab::ScreenRecord => t.tab_screen_record(),
+            HubTab::Ocr => "OCR",
             HubTab::Appearance => t.tab_appearance(),
             HubTab::General => t.tab_general(),
         }
@@ -151,6 +154,7 @@ impl HubTab {
             HubTab::Hotkeys => "\u{E765}",      // Keyboard
             HubTab::Screenshot => "\u{E722}",   // Camera / Screenshot
             HubTab::ScreenRecord => "\u{E714}", // Video / ScreenRecord
+            HubTab::Ocr => "\u{EE6F}",
             HubTab::Appearance => "\u{E790}",   // Color / Palette
             HubTab::General => "\u{E713}",      // Settings
         }
@@ -158,6 +162,30 @@ impl HubTab {
 
     pub fn header_title(&self, lang: UiLang) -> &'static str {
         self.nav_label(lang)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[repr(u32)]
+pub enum OcrEngine { Auto = 0, Tiny = 1, ViSynth = 2 }
+
+impl OcrEngine {
+    fn legacy(tiny:bool)->Self {
+        if tiny {Self::Tiny} else {Self::ViSynth}
+    }
+}
+
+impl<'de> Deserialize<'de> for OcrEngine {
+    fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Value { Legacy(bool), Name(String) }
+        Ok(match Value::deserialize(d)? {
+            Value::Legacy(tiny)=>Self::legacy(tiny),
+            Value::Name(s) if s=="Tiny"=>Self::Tiny,
+            Value::Name(s) if s=="ViSynth"=>Self::ViSynth,
+            _=>Self::Auto,
+        })
     }
 }
 
@@ -697,6 +725,12 @@ pub struct AppConfig {
     pub default_snip_mode: SnipMode,
     /// `true` = Chụp kèm con trỏ chuột khi chụp ảnh tĩnh (mặc định `false`).
     pub capture_show_cursor: bool,
+    #[serde(alias="ocr_tiny")]
+    pub ocr_engine: OcrEngine,
+    pub ocr_hint: bool,
+    pub ocr_default: bool,
+    pub ocr_block: bool,
+    pub ocr_pixel: u32,
     /// `false` = Chỉ chép vào Clipboard; `true` = Chép vào Clipboard và hiện thanh chỉnh sửa.
     pub freeze_and_adjust: bool,
     pub auto_copy_clipboard: bool,
@@ -762,6 +796,11 @@ impl AppConfig {
 
             default_snip_mode: SnipMode::Smart,
             capture_show_cursor: false,
+            ocr_engine: OcrEngine::Auto,
+            ocr_hint: true,
+            ocr_default: false,
+            ocr_block: false,
+            ocr_pixel: 0,
             freeze_and_adjust: false,
             auto_copy_clipboard: true,
             window_corner_bg: WindowCornerBg::Transparent,
@@ -1071,6 +1110,11 @@ fn save_config_to_registry(cfg: &AppConfig) -> Result<(), String> {
 
         write_reg_sz_val(hk, "DefaultSnipMode", cfg.default_snip_mode.as_reg_str());
         write_reg_dword(hk, "CaptureShowCursor", u32::from(cfg.capture_show_cursor));
+        write_reg_dword(hk, "OcrEngine", cfg.ocr_engine as u32);
+        write_reg_dword(hk, "OcrHint", u32::from(cfg.ocr_hint));
+        write_reg_dword(hk, "OcrDefault", u32::from(cfg.ocr_default));
+        write_reg_dword(hk, "OcrBlock", u32::from(cfg.ocr_block));
+        write_reg_dword(hk, "OcrPixel", u32::from(cfg.ocr_pixel));
         write_reg_dword(hk, "FreezeAndAdjust", u32::from(cfg.freeze_and_adjust));
         write_reg_dword(hk, "AutoCopyClipboard", 1);
         write_reg_sz_val(hk, "WindowCornerBg", cfg.window_corner_bg.as_reg_str());
@@ -1238,6 +1282,17 @@ fn load_config_from_registry() -> Option<(AppConfig, u32)> {
             } else {
                 def.capture_show_cursor
             },
+            ocr_engine: match read_reg_dword(&subkey, "OcrEngine") {
+                Some(1)=>OcrEngine::Tiny,
+                Some(2)=>OcrEngine::ViSynth,
+                Some(_)=>OcrEngine::Auto,
+                None=>read_reg_dword(&subkey,"OcrTiny")
+                    .map(|v|OcrEngine::legacy(v!=0)).unwrap_or(def.ocr_engine),
+            },
+            ocr_hint: read_reg_dword(&subkey, "OcrHint").map(|v| v != 0).unwrap_or(def.ocr_hint),
+            ocr_default: read_reg_dword(&subkey, "OcrDefault").map(|v| v != 0).unwrap_or(def.ocr_default),
+            ocr_block: read_reg_dword(&subkey, "OcrBlock").map(|v| v != 0).unwrap_or(def.ocr_block),
+            ocr_pixel: read_reg_dword(&subkey, "OcrPixel").map(|v| if [4,8,12,16].contains(&v) { v } else { 0 }).unwrap_or(def.ocr_pixel),
             freeze_and_adjust: if schema_ver >= 8 {
                 read_reg_dword(&subkey, "FreezeAndAdjust")
                     .map(|v| v != 0)
@@ -1483,4 +1538,23 @@ pub fn is_valid_save_dir_path(raw: &str) -> bool {
     }
     let p = Path::new(trimmed);
     p.is_absolute() && !trimmed.contains(['<', '>', '|', '"', '?', '*'])
+}
+
+#[test]
+fn ocr_preferences_survive_upgrade_and_roundtrip(){
+    let mut cfg:AppConfig=serde_json::from_str("{}").unwrap();
+    assert_eq!(cfg.ocr_engine,OcrEngine::Auto);
+    assert!(!cfg.ocr_default && cfg.ocr_hint);
+    for (old,engine) in [(true,OcrEngine::Tiny),(false,OcrEngine::ViSynth)]{
+        let migrated: AppConfig=serde_json::from_value(serde_json::json!({"ocr_tiny":old})).unwrap();
+        assert_eq!(migrated.ocr_engine,engine);
+    }
+    cfg.ocr_engine=OcrEngine::ViSynth;
+    cfg.ocr_default=true;
+    cfg.ocr_hint=false;
+    cfg.ocr_block=true;
+    cfg.ocr_pixel=12;
+    let saved=serde_json::to_vec(&cfg).unwrap();
+    assert_eq!(serde_json::from_slice::<AppConfig>(&saved).unwrap(),cfg);
+    assert!(HubTab::ALL.contains(&HubTab::Ocr));
 }

@@ -182,6 +182,11 @@ enum HubControlId {
     SegFlowQuickNotes,
     TglCtrlClickMultiWin,
     TglCaptureShowCursor,
+    OcrEngine(crate::config::OcrEngine),
+    OcrPixel(u32),
+    OcrBlock(bool),
+    OcrDefault,
+    OcrHint,
     SegCornerTransparent,
     SegCornerWhite,
     SegShadowRemove,
@@ -712,7 +717,7 @@ impl HubAppController {
         let g = self.gates.clone();
         let cfg = self.runtime.draft_config.clone();
 
-        // 1. CỘT ĐIỀU HƯỚNG 5 TAB: Phím tắt -> Chụp ảnh -> Quay phim -> Giao diện -> Chung
+        // 1. CỘT ĐIỀU HƯỚNG 6 TAB: Phím tắt -> Chụp ảnh -> Quay phim -> Giao diện -> Chung
         let sb_w = self.sc(if compact { 188 } else { 206 });
         self.sidebar_width = sb_w;
         let sb_pad = self.sc(12);
@@ -723,7 +728,7 @@ impl HubAppController {
         for tab in HubTab::ALL {
             let tab_gate = match tab {
                 HubTab::Hotkeys => g.nav_tab_hotkeys.clone(),
-                HubTab::Screenshot => g.nav_tab_screenshot.clone(),
+                HubTab::Screenshot | HubTab::Ocr => g.nav_tab_screenshot.clone(),
                 HubTab::ScreenRecord => g.nav_tab_screen_record.clone(),
                 HubTab::Appearance => g.nav_tab_appearance.clone(),
                 HubTab::General => g.nav_tab_general.clone(),
@@ -1679,6 +1684,80 @@ impl HubAppController {
                 });
             }
 
+            HubTab::Ocr => {
+                let vi = lang == UiLang::Vi;
+                let gate = g.tgl_capture_show_cursor.clone();
+                let first = ry;
+                let choices = [
+                    ("\u{EE6F}", if vi {"Nhận diện chữ"} else {"Recognition"},
+                     [("Auto",crate::config::OcrEngine::Auto),
+                      ("RustO Tiny",crate::config::OcrEngine::Tiny),
+                      ("VI Synth",crate::config::OcrEngine::ViSynth)]
+                         .into_iter().map(|(label,v)|(label,HubControlId::OcrEngine(v),cfg.ocr_engine==v)).collect::<Vec<_>>()),
+                    ("\u{E8A9}", if vi {"Vùng làm mờ"} else {"Mask area"},
+                     vec![(if vi {"Từng từ"} else {"Words"},HubControlId::OcrBlock(false),!cfg.ocr_block),
+                          (if vi {"Liền khối"} else {"Blocks"},HubControlId::OcrBlock(true),cfg.ocr_block)]),
+                    ("\u{E80A}", if vi {"Kích thước pixel"} else {"Pixel size"},
+                     [0,4,8,12,16].into_iter().zip([if vi {"Mịn"} else {"Blur"},"4","8","12","16"])
+                       .map(|(v,label)|(label,HubControlId::OcrPixel(v),cfg.ocr_pixel==v)).collect()),
+                ];
+                for (icon,title,items) in choices {
+                    let row = RECT{left:pane_left,right:pane_right,top:ry,bottom:ry+single_row_h};
+                    self.sheet_rows.push(SheetRowSpec{row_rect:row,icon,title:title.into(),value_subtext:String::new(),
+                        right_reserve_px:if items.len()==3 {284} else {236},is_section_header_only:false,show_bottom_divider:true});
+                    let right = row.right-self.sc(14);
+                    let left = right-self.sc(if items.len()==3 { 264 } else { 214 });
+                    let top = ry+(single_row_h-self.sc(30))/2;
+                    let bottom = top+self.sc(30);
+                    self.seg_track_rects.push(RECT{left,top,right,bottom});
+                    let n=items.len() as i32;
+                    for (i,(label,id,selected)) in items.into_iter().enumerate(){
+                        let x=|k:i32|left+(right-left)*k/n;
+                        self.controls.push(HubHitControl{
+                            id,hit_rect:RECT{left:x(i as i32)+self.sc(1),right:x(i as i32+1)-self.sc(1),
+                                top:top+self.sc(2),bottom:bottom-self.sc(2)},
+                            gate:gate.clone(),visual:ControlVisualKind::SegmentChoiceItem,
+                            selected_or_checked:selected,label:label.into(),in_scroll_pane:true,
+                        });
+                    }
+                    ry=row.bottom;
+                }
+                for (id,icon,title,checked) in [
+                    (HubControlId::OcrDefault,"\u{E722}",if vi {"Bật OCR khi bắt đầu chụp"} else {"Start captures in OCR mode"},cfg.ocr_default),
+                    (HubControlId::OcrHint,"\u{E946}",if vi {"Hiện hướng dẫn khi quét"} else {"Show drag instructions"},cfg.ocr_hint),
+                ]{
+                    let row=RECT{left:pane_left,right:pane_right,top:ry,bottom:ry+single_row_h};
+                    self.sheet_rows.push(SheetRowSpec{row_rect:row,icon,title:title.into(),value_subtext:String::new(),
+                        right_reserve_px:76,is_section_header_only:false,show_bottom_divider:id!=HubControlId::OcrHint});
+                    self.push_inline_toggle(id,row,gate.clone(),checked);
+                    ry=row.bottom;
+                }
+                self.section_cards.push(SectionCardSpec{title:String::new(),title_rect:RECT::default(),
+                    card_rect:RECT{left:pane_left,top:first,right:pane_right,bottom:ry}});
+                ry+=sec_gap;
+                let guide_top=ry;
+                ry+=self.sc(86);
+                let steps=if vi {[
+                    ("\u{E7C9}", "Quét lại cùng chữ để làm mờ gấp đôi."),
+                    ("\u{E70F}", "Giữ chuột phải và rê để tẩy chữ sót."),
+                    ("\u{E91B}", "Auto: Shift + kéo để che cả ảnh và chữ."),
+                    ("\u{E765}", "Ctrl+Z hoàn tác   ·   Enter xong   ·   Esc hủy"),
+                ]} else {[
+                    ("\u{E7C9}", "Go over the same text twice for stronger blur."),
+                    ("\u{E70F}", "Right-drag to brush over missed text."),
+                    ("\u{E91B}", "Auto: Shift + drag to mask images and text."),
+                    ("\u{E765}", "Ctrl+Z undo   ·   Enter done   ·   Esc cancel"),
+                ]};
+                for (icon,title) in steps {
+                    let row=RECT{left:pane_left,right:pane_right,top:ry,bottom:ry+self.sc(26)};
+                    self.sheet_rows.push(SheetRowSpec{row_rect:row,icon,
+                        title:title.into(),value_subtext:String::new(),right_reserve_px:10,
+                        is_section_header_only:false,show_bottom_divider:false});
+                    ry=row.bottom;
+                }
+                self.section_cards.push(SectionCardSpec{title:String::new(),title_rect:RECT::default(),
+                    card_rect:RECT{left:pane_left,top:guide_top,right:pane_right,bottom:ry+self.sc(9)}});
+            }
             HubTab::Appearance => {
                 let ap_row_h = self.sc(if compact { 40 } else { 44 });
                 let ap_color_row_h = self.sc(if compact { 46 } else { 52 });
@@ -3091,6 +3170,20 @@ impl HubAppController {
                 self.rebuild_control_layout();
                 self.invalidate();
             }
+            action @ (HubControlId::OcrEngine(_) | HubControlId::OcrBlock(_) | HubControlId::OcrPixel(_)
+            | HubControlId::OcrDefault | HubControlId::OcrHint) => {
+                self.open_dropdown = None;
+                let cfg = &mut self.runtime.draft_config;
+                match action {
+                    HubControlId::OcrEngine(v) => cfg.ocr_engine = v,
+                    HubControlId::OcrBlock(v) => cfg.ocr_block = v,
+                    HubControlId::OcrPixel(v) => cfg.ocr_pixel = v,
+                    HubControlId::OcrDefault => cfg.ocr_default = !cfg.ocr_default,
+                    HubControlId::OcrHint => cfg.ocr_hint = !cfg.ocr_hint,
+                    _ => unreachable!(),
+                }
+                self.commit_live_config_change();
+            }
             HubControlId::TglCaptureShowCursor => {
                 self.open_dropdown = None;
                 self.runtime.draft_config.capture_show_cursor =
@@ -3824,6 +3917,41 @@ impl HubAppController {
                     th.card_bg,
                     Some((1.0, th.card_stroke)),
                 );
+            }
+        }
+
+        if self.active_tab == HubTab::Ocr {
+            if let (Some(card), Some((w,h,src))) = (self.section_cards.get(1), ocr_guide()) {
+                let r=card.card_rect;
+                let (width,height)=guide_size(self.sc(360),r.right-r.left-self.sc(24),*w,*h);
+                let x0=(r.left+r.right-width)/2;
+                let y0=r.top+(self.sc(86)-height)/2;
+                let render=|source:&[u8],dst:&mut [u8]| {
+                    for y in y0.max(vp.top).max(0)..(y0+height).min(vp.bottom).min(ch) {
+                        let left=x0.max(0);
+                        let right=(x0+width).min(cw);
+                        if right<=left {continue;}
+                        let i=((y-y0)*width+left-x0) as usize*4;
+                        let j=(y*cw+left) as usize*4;
+                        let len=(right-left) as usize*4;
+                        dst[j..j+len].copy_from_slice(&source[i..i+len]);
+                    }
+                };
+                if width==*w {
+                    render(src,buf);
+                } else {
+                    use image::imageops::{resize,FilterType};
+                    // Scaling channels independently also works for the BGRA backing store.
+                    thread_local! { static CACHE: std::cell::RefCell<Option<image::RgbaImage>> = const { std::cell::RefCell::new(None) }; }
+                    CACHE.with_borrow_mut(|cache| {
+                        if cache.as_ref().is_none_or(|im| im.width()!=width as u32) {
+                            if let Some(im)=image::RgbaImage::from_raw(*w as u32,*h as u32,src.clone()){
+                                *cache=Some(resize(&im,width as u32,height as u32,FilterType::Lanczos3));
+                            }
+                        }
+                        if let Some(im)=cache { render(im.as_raw(),buf); }
+                    });
+                }
             }
         }
 
@@ -5754,4 +5882,34 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[test]
+fn ocr_guide_has_expected_dimensions() {
+    let (w,h,data)=ocr_guide().unwrap();
+    assert_eq!((*w,*h),(513,95));
+    assert_eq!(data.len(),513*95*4);
+    assert_eq!(guide_size(660,550,513,95),(513,95));
+    assert_eq!(guide_size(360,500,513,95),(360,67));
+}
+
+type GuidePixels = (i32,i32,Vec<u8>);
+fn ocr_guide() -> Option<&'static GuidePixels> {
+    static GUIDE:std::sync::OnceLock<Option<GuidePixels>>=std::sync::OnceLock::new();
+    GUIDE.get_or_init(||{
+        let mut decoder=png::Decoder::new(&include_bytes!("../assets/ocr-guide.png")[..]);
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader=decoder.read_info().ok()?;
+        let mut data=vec![0;reader.output_buffer_size()];
+        let info=reader.next_frame(&mut data).ok()?;
+        if info.color_type.samples()<3{return None}
+        let pixels=data[..info.buffer_size()].chunks_exact(info.color_type.samples())
+            .flat_map(|p|[p[2],p[1],p[0],255]).collect();
+        Some((info.width as i32,info.height as i32,pixels))
+    }).as_ref()
+}
+
+fn guide_size(target:i32, available:i32, w:i32,h:i32)->(i32,i32){
+    let width=target.min(available).clamp(1,w);
+    (width,((width*h+w/2)/w).max(1))
 }

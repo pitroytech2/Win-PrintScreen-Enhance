@@ -838,8 +838,8 @@ impl Tr {
     // ── Tab 6: Giới thiệu / About ──
     pub fn about_author_license_sub(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Phát triển bởi PitroyTech · Miễn phí & Mã nguồn mở (MIT License)",
-            UiLang::En => "Developed by PitroyTech · Free & Open Source (MIT License)",
+            UiLang::Vi => "PitroyTech · Mã nguồn MIT · Mô hình OCR: Apache 2.0",
+            UiLang::En => "PitroyTech · MIT code · OCR models: Apache 2.0",
         }
     }
 
@@ -1310,8 +1310,8 @@ impl Tr {
 
     pub fn tip_text_extractor(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Trích xuất chữ (OCR)",
-            UiLang::En => "Extract text (OCR)",
+            UiLang::Vi => "Làm mờ chữ (OCR) · Quét để che, Enter để tiếp tục",
+            UiLang::En => "Blur text (OCR) · Drag to mask, Enter to continue",
         }
     }
 
@@ -1568,6 +1568,13 @@ impl Tr {
         }
     }
 
+    pub fn video_recovery(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Video chưa lưu vào thư mục đích. Tệp tạm",
+            UiLang::En => "Video not saved to destination. Temporary file",
+        }
+    }
+
     pub fn status_video_saved_named(self, fname: &str, dur_str: &str) -> String {
         match self.0 {
             UiLang::Vi => format!("Đã lưu video {} ({})", fname, dur_str),
@@ -1584,8 +1591,8 @@ impl Tr {
 
     pub fn status_video_opened_snip(self, w: u32, h: u32, dur_str: &str) -> String {
         match self.0 {
-            UiLang::Vi => format!("Đã mở hậu kỳ video {}×{} px ({})", w, h, dur_str),
-            UiLang::En => format!("Opened {}×{} px video ({}) in editor", w, h, dur_str),
+            UiLang::Vi => format!("Đang mở hậu kỳ video {}×{} px ({})", w, h, dur_str),
+            UiLang::En => format!("Opening {}×{} px video ({}) in editor", w, h, dur_str),
         }
     }
 

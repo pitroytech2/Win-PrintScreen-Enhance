@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.1-107C10?style=flat-square&logo=github" alt="Release v1.0.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.2-107C10?style=flat-square&logo=github" alt="Release v1.0.2" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.5%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.5 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
@@ -58,9 +58,15 @@ Windows 11's built-in tools already handle post-processing really well (**Snippi
 
 **Win PrintScreen Enhance** solves all of those gaps while keeping Windows' great native post-capture workflow intact.
 
-Written in Rust, it is tiny (`~1.4 MB` portable `.exe`, no installation, zero background network activity), opens in under `5 ms`, runs rock-solid, and is ready to serve as a drop-in replacement for the stock Windows 11 capture tool.
+Written in Rust, SmartSnip runs from a single portable Windows executable with both OCR models included.
 
 ## Key Upgrades
+
+**v1.0.2 · Offline text blur:** Click the gray mosaic OCR icon next to the eyedropper in photo mode, then select a window or region. Drag across words on the frozen preview. Repeat as needed, Ctrl+Z to undo, Enter to continue after masking at least one word, Esc to cancel. Inspect the preview: OCR can miss words or misidentify image details.
+
+**Auto / Manual:** A second pass over text adds another blur pass or doubles the mosaic tile size. In Manual, left-drag over words to apply the same blur or mosaic as Auto. Adjust the brush diameter (8–64 DIP) with the slider next to Manual. Right-drag in either mode to brush temporarily. Release to return to the previous mode; Ctrl+Z undoes one stroke. M switches modes. Drag the six-dot grip or hint to move the tray, or use Tab. Full-screen captures place it at the bottom. Check the result before pressing Enter; complex backgrounds may be skipped.
+
+**Settings → OCR:** Auto (default on fresh installs) locates text without transcription first. Select RustO Tiny or VI Synth for explicit recognition. Choose separate words or nearby words grouped on the same line, smooth blur or 4/8/12/16 px mosaic, start in OCR mode and toggle instructions. [Local measurements](docs/OCR_BENCHMARK.md).
 
 - **Smart Select (for both Screenshots & Screen Recording):** Hover anywhere to snap windows automatically — left-click once to select a window, scroll the wheel to step into inner panels, or drag to select a custom area without switching modes first.
 - **`Ctrl + Click` Multi-Window Capture:** Hold `Ctrl` and click multiple windows, then press `Enter` — everything outside the selected windows becomes 100% transparent.
@@ -113,7 +119,7 @@ Written in Rust, it is tiny (`~1.4 MB` portable `.exe`, no installation, zero ba
 | **Per-mode shortcuts** | General trigger keys only | 6 independent shortcut slots + 1-click Pause/Restore to stock Windows |
 | **Save folders & naming** | Single fixed naming pattern | Separate `Pictures\Screenshots` & `Videos\Screen Recordings` folders + 4 naming formats |
 | **Color picker (`#HEX`)** | Not included | Built into the top capture bar with pixel zoom |
-| **Memory footprint** | `40 - 90 MB` background RAM | Single `~1.4 MB` `.exe`, `~8 - 14 MB` RAM, `0%` idle CPU |
+| **Memory footprint** | `40 - 90 MB` background RAM | Single `~12.07 MiB` `.exe`, `~8 - 14 MB` RAM, `0%` idle CPU |
 
 ## Installation & Build
 
@@ -130,7 +136,8 @@ Requires Windows 11 (x64) and [Rust (`stable-x86_64-pc-windows-msvc`)](https://r
 git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
 cd Win-PrintScreen-Enhance
 
-cargo test
+# Rust 1.94+
+cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
 
@@ -158,3 +165,5 @@ The standalone binary is produced at `target\release\WinPrintScreenEnhance.exe`.
 ## License
 
 Released under the [MIT License](LICENSE). Copyright (c) 2026 PitroyTech.
+
+[PP-OCRv6 Tiny + PP-OCRv5 VI Synth · Apache 2.0](assets/OCR_MODELS.md)

@@ -670,6 +670,8 @@ impl HudWindowState {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "MP4".to_string());
                 self.outcome_status = t.status_video_saved_named(&fname, &dur_str);
+            } else if self.config.after_video_action.auto_saves_video() || !copied {
+                self.outcome_status = format!("{}: {}", t.video_recovery(), final_path.display());
             } else {
                 self.outcome_status =
                     t.status_video_copied_clipboard(payload.vid_w, payload.vid_h, &dur_str);
@@ -1654,6 +1656,7 @@ fn run_mp4_recording_worker(
 
         let mut preview_top_down: Option<Vec<u8>> = None;
         let mut active_hns: i64 = 0;
+        let mut sample_failed = false;
         let mut next_video_hns: i64 = 0;
         let mut audio_frames_written: u64 = 0;
         let mut last_tick = Instant::now();
@@ -1728,13 +1731,13 @@ fn run_mp4_recording_worker(
                     ));
                 }
 
-                let _ = write_mf_sample_bytes(
+                sample_failed |= write_mf_sample_bytes(
                     &writer,
                     vid_stream_idx,
                     raw_bottom_up,
                     next_video_hns,
                     VIDEO_FRAME_DUR_HNS,
-                );
+                ).is_err();
                 next_video_hns += VIDEO_FRAME_DUR_HNS;
                 if active_hns - next_video_hns > VIDEO_FRAME_DUR_HNS * 3 {
                     next_video_hns = active_hns;
@@ -1774,13 +1777,13 @@ fn run_mp4_recording_worker(
                         pcm_chunk_i16.as_ptr() as *const u8,
                         pcm_chunk_i16.len() * 2,
                     );
-                    let _ = write_mf_sample_bytes(
+                    sample_failed |= write_mf_sample_bytes(
                         &writer,
                         a_idx,
                         pcm_bytes,
                         sample_pts_hns,
                         sample_dur_hns,
-                    );
+                    ).is_err();
                     audio_frames_written += AUDIO_CHUNK_FRAMES as u64;
                 }
             }
@@ -1811,13 +1814,13 @@ fn run_mp4_recording_worker(
                 vid_w as usize,
                 vid_h as usize,
             ));
-            let _ = write_mf_sample_bytes(
+            sample_failed |= write_mf_sample_bytes(
                 &writer,
                 vid_stream_idx,
                 raw_bottom_up,
                 0,
                 VIDEO_FRAME_DUR_HNS,
-            );
+            ).is_err();
         }
 
         drop(mic_capturer);
@@ -1847,8 +1850,7 @@ fn run_mp4_recording_worker(
             };
         }
 
-        if !finalize_ok || !temp_mp4.exists() {
-            let _ = fs::remove_file(&temp_mp4);
+        if sample_failed || !finalize_ok || !temp_mp4.metadata().is_ok_and(|m| m.len() > 0) {
             CoUninitialize();
             return WorkerDonePayload {
                 discarded: false,
@@ -1858,49 +1860,17 @@ fn run_mp4_recording_worker(
                 vid_h,
                 duration_secs: 0,
                 preview_bgra_top_down: None,
-                err_msg: Some("IMFSinkWriter::Finalize failed.".to_string()),
+                err_msg: Some(format!("{} failed; check {}", if sample_failed { "WriteSample" } else { "Finalize" }, temp_mp4.display())),
             };
         }
 
-        let (final_dest, saved_perm) = if config.after_video_action.auto_saves_video() {
-            match next_permanent_mp4_path(&config.video_save_directory, config.video_save_name_format) {
-                Ok(dest) => {
-                    let mut moved = false;
-                    for _ in 0..4 {
-                        if fs::rename(&temp_mp4, &dest).is_ok() {
-                            moved = true;
-                            break;
-                        }
-                        thread::sleep(Duration::from_millis(15));
-                    }
-                    if !moved {
-                        if fs::copy(&temp_mp4, &dest).is_ok() {
-                            let _ = fs::remove_file(&temp_mp4);
-                            moved = true;
-                        }
-                    }
-                    if moved {
-                        (dest, true)
-                    } else {
-                        let fallback_cache = cache_dir.join(format!("rec_{}.mp4", ts_ns));
-                        let _ = fs::rename(&temp_mp4, &fallback_cache);
-                        (fallback_cache, false)
-                    }
-                }
-                Err(_) => {
-                    let fallback_cache = cache_dir.join(format!("rec_{}.mp4", ts_ns));
-                    let _ = fs::rename(&temp_mp4, &fallback_cache);
-                    (fallback_cache, false)
-                }
-            }
-        } else {
-            let cache_dest = cache_dir.join(format!("rec_{}.mp4", ts_ns));
-            if fs::rename(&temp_mp4, &cache_dest).is_ok() {
-                (cache_dest, false)
-            } else {
-                (temp_mp4, false)
-            }
-        };
+        let autosave = config.after_video_action.auto_saves_video();
+        let dest = autosave.then(|| next_permanent_mp4_path(
+            &config.video_save_directory, config.video_save_name_format
+        ).ok()).flatten();
+        let prefix = if autosave { "recovery" } else { "rec" };
+        let (final_dest, saved_perm) = persist_video(&temp_mp4, dest,
+            cache_dir.join(format!("{prefix}_{ts_ns}.mp4")));
 
         let dur_secs = ((active_hns / 10_000_000) as u64).max(1);
         CoUninitialize();
@@ -2227,4 +2197,37 @@ mod tests {
             assert_eq!(&mp4_bytes[4..8], b"ftyp", "Valid ISO-BMFF ftyp box");
         }
     }
+}
+
+#[test]
+fn broken_destination_keeps_real_recording() {
+    let p = std::env::temp_dir().join(format!("ss-recovery-{}.mp4",std::process::id()));
+    use std::io::Write;
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&p).unwrap().write_all(b"recording").unwrap();
+    let (path,saved) = persist_video(&p,Some(p.join("missing")),p.join("invalid"));
+    assert!(!saved);
+    assert_eq!(std::fs::read(path).unwrap(),b"recording");
+    std::fs::remove_file(p).unwrap();
+}
+
+fn persist_video(src: &std::path::Path, dest: Option<std::path::PathBuf>, fallback: std::path::PathBuf)
+    -> (std::path::PathBuf, bool) {
+    if let Some(path) = dest {
+        for _ in 0..4 {
+            if fs::rename(src, &path).is_ok() {
+                return (path, true);
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        let expected = src.metadata().map(|m| m.len()).unwrap_or(0);
+        if expected > 0 && fs::copy(src, &path).ok() == Some(expected)
+            && path.metadata().is_ok_and(|m| m.len() == expected) {
+            let _ = fs::remove_file(src);
+            return (path, true);
+        }
+        // The caller reserved this placeholder exclusively with create_new.
+        let _ = fs::remove_file(path);
+    }
+    if fs::rename(src, &fallback).is_ok() { (fallback, false) }
+    else { (src.to_owned(), false) }
 }

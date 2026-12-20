@@ -39,7 +39,6 @@ impl ControlGate {
 #[derive(Debug, Clone, Copy)]
 pub struct TopBarGateInput {
     pub lang: UiLang,
-    pub snipping_tool_available: bool,
     pub handoff_busy: bool,
     pub color_picker_active: bool,
     pub video_mode: bool,
@@ -96,10 +95,10 @@ pub fn compute_top_bar_gates(inp: TopBarGateInput) -> TopBarUiGates {
             ControlGate::open(t.tip_toggle_toolbar())
         },
         color_picker: ControlGate::open(t.tip_color_picker()),
-        text_extractor: if inp.snipping_tool_available {
-            ControlGate::open(t.tip_text_extractor())
+        text_extractor: if inp.video_mode {
+            ControlGate::locked(t.tip_text_extractor())
         } else {
-            ControlGate::locked(t.gate_snipping_tool_missing())
+            ControlGate::open(t.tip_text_extractor())
         },
         close_btn: ControlGate::open(t.tip_close_esc()),
     }

@@ -11,6 +11,7 @@ fn main() {
         res.set("ProductName", "Win PrintScreen Enhance");
         res.set("OriginalFilename", "WinPrintScreenEnhance.exe");
         res.set("LegalCopyright", "Copyright (c) 2026 PitroyTech");
-        let _ = res.compile();
+        res.set("Comments", "PaddleOCR PP-OCRv6 Tiny and dekthedev PP-OCRv5 VI Synth (compressed), Apache 2.0.");
+        res.compile().expect("Windows icon and version resources");
     }
 }

@@ -1,13 +1,23 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
-## Win PrintScreen Enhance (`v1.0.1`) — Mặc Định Chạy Quyền Administrator Xuyên UIPI, Tái Cấu Trúc Cài Đặt 5 Tab Tinh Gọn Theo Luồng Người Dùng & Ghi Chú Nhanh Sau Chụp (`Khoanh Vùng` + `Thinking Box`)
 
-**Cập nhật lần cuối:** `2026-12-14`
+**v1.0.2 · Làm mờ chữ ngoại tuyến:** Chọn biểu tượng OCR nền pixel xám cạnh ống hút màu trên thanh chụp ảnh, chọn cửa sổ hoặc kéo vùng. Ảnh đóng băng; kéo qua chữ để làm mờ từng từ, có thể quét nhiều lần. Ctrl+Z hoàn tác, Enter tiếp tục sau khi đã che ít nhất một vùng, Esc hủy. Xem lại ảnh vì OCR có thể bỏ sót chữ hoặc nhận nhầm chi tiết hình ảnh.
+
+**Smart Sweep Hybrid:** Trong ảnh đóng băng, giữ chuột trái trên chữ bị sót và lập tức lắc ngang nhanh hai vòng ngắn. Khi thấy cọ tròn, rê theo dòng rồi nhả để che toàn dải xanh. Giữ Shift trước khi kéo để che toàn vùng cam, kể cả hình ảnh. Ctrl+Z hoàn tác từng lần. Kéo bình thường chỉ chọn chữ OCR.
+
+**Auto / Tự xóa:** Quét chữ lần hai để tăng độ mờ (Mịn thêm một lượt, Pixel gấp đôi cạnh ô). Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Kéo thanh cạnh Tự xóa để chỉnh đường kính đầu tẩy (8–64 DIP). Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
+
+**Cài đặt → OCR:** Auto (mặc định khi cài mới) ưu tiên dò vị trí chữ. Chọn RustO Tiny hoặc VI Synth nếu cần nhận dạng nội dung. Chọn Từng từ / Liền khối để nối các từ gần nhau cùng dòng. Chọn Mịn hoặc ô pixel 4, 8, 12, 16 px. Có thể bật OCR khi chụp và ẩn hướng dẫn. [Đo trên ảnh mẫu](OCR_BENCHMARK.md).
+
+
+## Win PrintScreen Enhance (`v1.0.2`) — Mặc Định Chạy Quyền Administrator Xuyên UIPI, Tái Cấu Trúc Cài Đặt 6 Tab Tinh Gọn Theo Luồng Người Dùng & Ghi Chú Nhanh Sau Chụp (`Khoanh Vùng` + `Thinking Box`)
+
+**Cập nhật lần cuối:** `2026-12-20`
 **Kho GitHub Công Khai (`Public`) & Tự Cập Nhật:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v1.0.1` chính thức trên GitHub & `dist\WinPrintScreenEnhance.exe`, `0` phụ thuộc ngoài)
 **Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, `Media Foundation IMFSinkWriter` H.264/AAC, `WASAPI` Loopback + Mic, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `WinHTTP` TLS Self-Updater, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
 **Tài liệu trạng thái & Đa ngôn ngữ đi kèm:** [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md) · [`README.md`](../README.md) (`EN` chính + `10` bản dịch `VI`, `ZH-CN`, `ZH-TW`, `JA`, `KO`, `ES`, `FR`, `DE`, `PT`, `RU` trong `docs/README_*.md`)
 
 ## 0. Triết Lý Sản Phẩm Cốt Lõi (`Win PrintScreen Enhance`)
-- **Nâng cấp trình chụp màn hình và quay phim màn hình của Windows 11 lên nhanh hơn, thông minh hơn mà vẫn giữ trọn luồng thao tác đơn giản, hiệu quả và giao diện quen thuộc như mặc định:** Đúc kết từ nhu cầu thực tế chụp và quay hàng vạn thao tác màn hình suốt nhiều năm, gói trọn trong một tệp thực thi Rust siêu nhẹ (`~1.35 MB`), cảm giác thuần gốc (`100% Native`) của Windows 11.
+- **Nâng cấp trình chụp màn hình và quay phim màn hình của Windows 11 lên nhanh hơn, thông minh hơn mà vẫn giữ trọn luồng thao tác đơn giản, hiệu quả và giao diện quen thuộc như mặc định:** Đúc kết từ nhu cầu thực tế chụp và quay hàng vạn thao tác màn hình suốt nhiều năm, gói trọn trong một tệp thực thi Rust siêu nhẹ (`~12.07 MiB`), cảm giác thuần gốc (`100% Native`) của Windows 11.
 - **Bổ sung thứ Windows mặc định còn thiếu — `Smart Select` cho cả Chụp ảnh lẫn Quay phim:** Nhấn phím là thao tác trực tiếp ngay trên màn hình, phần mềm tự nhận biết người dùng muốn chọn cửa sổ (**nhấp chuột trái 1 lần**, cuộn chuột thu hẹp vào khung nội dung con) hay chọn vùng tùy ý (**nhấn giữ chuột trái và kéo thả**) mà không cần bấm chọn chế độ trước.
 - **Giữ trọn sức mạnh hậu kỳ gốc của Windows 11:** Sau khi chụp hoặc quay xong, ứng dụng kết nối liền mạch về đúng bộ hậu kỳ quen thuộc của Windows: ảnh `.png` chuyển sang **Snipping Tool** (nhận diện chữ `OCR` chuẩn xác, vẽ chú thích), còn video `.mp4` (mã hóa phần cứng GPU H.264/AAC + WASAPI Loopback/Mic) tự lưu vào `Videos\Screen Recordings`, chép thẳng vào Clipboard và mở ngay trình cắt **`Trim` Video** gốc của Windows 11.
 
@@ -110,12 +120,13 @@
 - **Tooltip độ trễ tự nhiên + mờ dần 60 FPS (`sync_tooltip_target` + `draw_active_tooltip_faded`) & Nút Chụp lại `\u{E722}`:**
   - Chờ tự nhiên `380 ms` khi mới đưa chuột vào nút (`95 ms` khi lướt nhanh sang nút kế cận), sau đó kết xuất mờ dần + nâng nhẹ `2.5px` (`PopupThemeTransition` ~`105 ms` fade-in / ~`90 ms` fade-out) trên vùng đệm DIB và tự ngắt `KillTimer` khi ổn định (`0% CPU`).
   - Nút `Chụp lại` cạnh nút `Snipping Tool` trên thanh hậu kỳ dùng biểu tượng máy ảnh `\u{E722}` thay vì mũi tên xoay tròn.
-- `HubTab` (**5 nhóm tái cấu trúc theo đúng luồng thao tác thực tế của người dùng — `SchemaVersion = 20`, tăng `+20%` chiều cao cửa sổ `826 px` logic để cả 5 Tab đều hiển thị trọn vẹn không cần cuộn**):
+- `HubTab` (**6 nhóm tái cấu trúc theo đúng luồng thao tác thực tế của người dùng — `SchemaVersion = 20`, tăng `+20%` chiều cao cửa sổ `826 px` logic để cả 6 Tab đều hiển thị trọn vẹn không cần cuộn**):
   1. `Hotkeys` (**Phím tắt** — **[Group 1]** 2 phím chụp chính `PrintScreen` & `Win + Shift + S`; **[Group 2]** 6 phím tắt gọi nhanh từng chế độ)
   2. `Screenshot` (**Chụp ảnh** — **[Group 1]** `Chế độ chụp ảnh mặc định` + Gạt đôi `Sau khi chọn vùng chụp` [`Chụp ngay` | `Hiện Thanh công cụ`]; **[Group 2]** `Giữ Ctrl + Click để chọn nhiều cửa sổ`, `Chụp kèm con trỏ chuột`, `Nền góc bo tròn` & `Đổ bóng cửa sổ`; **[Group 3 — Sau khi chụp ảnh xong]** **`AfterScreenshotAction` 4 dòng chọn 1** [`Nhấn thông báo để mở Snipping Tool` · `Mở ngay Snipping Tool` · `Chỉ lưu vào Clipboard` · `Tạo và lưu ảnh ngay`]; **[Group 4 — Lưu trữ ảnh (.png)]** `Định dạng đặt tên tệp ảnh` + `Thư mục lưu ảnh (.png)`)
   3. `ScreenRecord` (**Quay phim** — **[Group 1]** mặc định bật tất cả nguồn thu âm (`Thu âm thanh hệ thống: Bật`, `Thu âm Microphone: Bật`) + `Hiển thị con trỏ chuột khi quay: Bật`; **[Group 2 — Sau khi quay xong]** **`AfterVideoAction` 2 dòng chọn 1** [`Mở trình cắt Video (Trim) ngay` · `Tạo và lưu video ngay`]; **[Group 3 — Lưu trữ video (.mp4)]** `Định dạng đặt tên tệp video` + `Thư mục lưu video (.mp4)`)
-  4. `Appearance` (**Giao diện** — **[Group 1 — Khung viền vùng chọn (Chụp & Quay)]** `Màu viền chụp ảnh` `#0078D4`, `Màu viền quay phim` `#F43F5E`, `Kiểu đường bao quanh`, `Hiệu ứng phát sáng viền (Glow)` [chỉ xổ thanh trượt `Độ dày Glow` khi Bật]; **[Group 2 — Thanh công cụ]** đồng nhất tên gọi `Giao diện Thanh công cụ` [`Windows 11 / macOS / Linux / Huawei`] + `Vị trí Thanh công cụ ở lần chụp tiếp`)
-  5. `General` (**Chung** — **[Group 1]** `Khởi động cùng Windows`, `Khởi động thu nhỏ vào khay hệ thống`, `Thu nhỏ vào khay khi đóng cửa sổ`; **[Group 2]** `Chế độ màu giao diện` & `Ngôn ngữ hiển thị` đồng bộ 2 chiều với đáy Sidebar; **[Group 3 — Lưu cài đặt]** `Nơi lưu cấu hình` [`Mở tệp` / `Registry`]; **[Group 4 — Giới thiệu]** `Win PrintScreen Enhance · v1.0.1` + [`GitHub` · `Bản phát hành` · `Báo lỗi`])
+  4. `Ocr` (chọn engine, kích thước pixel, kiểu nối từ và hướng dẫn).
+  5. `Appearance` (**Giao diện** — **[Group 1 — Khung viền vùng chọn (Chụp & Quay)]** `Màu viền chụp ảnh` `#0078D4`, `Màu viền quay phim` `#F43F5E`, `Kiểu đường bao quanh`, `Hiệu ứng phát sáng viền (Glow)` [chỉ xổ thanh trượt `Độ dày Glow` khi Bật]; **[Group 2 — Thanh công cụ]** đồng nhất tên gọi `Giao diện Thanh công cụ` [`Windows 11 / macOS / Linux / Huawei`] + `Vị trí Thanh công cụ ở lần chụp tiếp`)
+  6. `General` (**Chung** — **[Group 1]** `Khởi động cùng Windows`, `Khởi động thu nhỏ vào khay hệ thống`, `Thu nhỏ vào khay khi đóng cửa sổ`; **[Group 2]** `Chế độ màu giao diện` & `Ngôn ngữ hiển thị` đồng bộ 2 chiều với đáy Sidebar; **[Group 3 — Lưu cài đặt]** `Nơi lưu cấu hình` [`Mở tệp` / `Registry`]; **[Group 4 — Giới thiệu]** `Win PrintScreen Enhance · v1.0.1` + [`GitHub` · `Bản phát hành` · `Báo lỗi`])
 - **Cụm 3 nút ngang góc dưới trái Sidebar (`BtnCheckUpdate` + `BtnCycleLanguage` + `BtnCycleThemeMode`):** Nút **`[ Cập nhật ]`** (chữ gọn, không icon) + nút ngôn ngữ **`[ VI / EN ]`** (`SidebarLangBtn`) + nút chế độ màu **`[ ◐ / ☀ / 🌙 ]`** (`SidebarThemeBtn`) đồng bộ 2 chiều tức thì với Tab `Chung`.
 
 ### 1.6. `src/updater.rs` — Kiểm Tra & Tự Tải Bản Cập Nhật Thủ Công Qua `WinHTTP` + Tự Thay Thế Nguyên Tử Tệp `.exe` Đang Chạy (`v0.9.0`)
@@ -136,7 +147,7 @@
 ### 1.3.2. `src/i18n.rs` & `src/fluent_gfx.rs` — Song Ngữ `En–Vi` Kiểm Tra Biên Dịch 100% (`STE100`) & Giao Diện Sáng/Tối Đồng Bộ Theo Windows 11 (`SchemaVersion = 8`)
 - `AppLang` (`System`, `Vi`, `En`) + `detect_windows_ui_lang()`:
   - Tự động đọc ngôn ngữ hiển thị Windows qua `GetUserDefaultUILanguage()` (`LANG_VIETNAMESE = 0x2A` -> `UiLang::Vi`, các ngôn ngữ khác -> `UiLang::En`), hoặc cho phép khóa cứng `Tiếng Việt` / `English` ngay tại đầu Tab **Chung / General** với độ trễ cập nhật giao diện `0 ms`.
-  - `Tr(UiLang)`: Chuẩn hóa toàn bộ câu chữ theo ASD-STE100 (loại bỏ mở ngoặc song ngữ thừa, đồng nhất động từ ngắn gọn trên 5 Tab, Menu khay hệ thống, Thanh chụp đầu, 4 giao diện hậu kỳ, Tooltip và Thông báo Windows 11 Hero Toast).
+  - `Tr(UiLang)`: Chuẩn hóa toàn bộ câu chữ theo ASD-STE100 (loại bỏ mở ngoặc song ngữ thừa, đồng nhất động từ ngắn gọn trên 6 Tab, Menu khay hệ thống, Thanh chụp đầu, 4 giao diện hậu kỳ, Tooltip và Thông báo Windows 11 Hero Toast).
 - `AppThemeMode` (`System`, `Light`, `Dark`) + `FluentTheme::resolve()` + `sync_win32_immersive_menu_theme()`:
   - Mặc định theo chế độ Sáng/Tối của Windows (`AppsUseLightTheme`) và tự chuyển màu trực tiếp khi nhận thông điệp `WM_SETTINGCHANGE` trên cả `HubWindow` lẫn `CaptureOverlay`.
   - Gọi `uxtheme.dll` ordinal `135` (`SetPreferredAppMode`) & `136` (`FlushMenuThemes`) để cả menu chuột phải dưới System Tray (`TrackPopupMenu`) và hộp thoại hệ thống hiển thị đúng giao diện Tối/Sáng chuẩn Windows 11.
@@ -145,7 +156,7 @@
 
 ### 1.4. `src/ui_gates.rs` — Cổng Trạng Thái Tập Trung (`FSM / HSM Single-Source-of-Truth Gatekeeper`)
 - `compute_hub_ui_gates()`, `compute_top_bar_gates()`, `compute_overlay_ui_gates()` (đối chiếu [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)):
-  - Quản lý tập trung 100% điều kiện mở/khóa (`Dirty-Check`, `Busy-Gate`, `Paused-Gate`, `Compat-Gate`) và giải thích tự động (`ControlGate::tooltip`) trên mọi điều khiển của 5 Tab Cài đặt, cụm nút đáy Sidebar (`Kiểm tra cập nhật`, `Đổi Sáng/Tối`), nút chân trang (`Khôi phục mặc định`, `Thoát ứng dụng`), Thanh chụp đỉnh màn hình và Khung nút hậu kỳ (gồm `act_annotate_highlight`, `act_annotate_thinking`, `act_undo_annotation`) — tuyệt đối không gán `enabled` rải rác ngoài hàm `sync_hub_action_availability()`.
+  - Quản lý tập trung 100% điều kiện mở/khóa (`Dirty-Check`, `Busy-Gate`, `Paused-Gate`, `Compat-Gate`) và giải thích tự động (`ControlGate::tooltip`) trên mọi điều khiển của 6 Tab Cài đặt, cụm nút đáy Sidebar (`Kiểm tra cập nhật`, `Đổi Sáng/Tối`), nút chân trang (`Khôi phục mặc định`, `Thoát ứng dụng`), Thanh chụp đỉnh màn hình và Khung nút hậu kỳ (gồm `act_annotate_highlight`, `act_annotate_thinking`, `act_undo_annotation`) — tuyệt đối không gán `enabled` rải rác ngoài hàm `sync_hub_action_availability()`.
 
 ### 1.5. `src/hub_window.rs` — Cửa Sổ Cài Đặt Chuẩn `Close-to-Tray`, Chống Vỡ Bố Cục Khi Thu Nhỏ Taskbar (`IsIconic` + `WM_SIZE`), Nút `Thoát Ứng Dụng` & Menu Khay Hệ Thống Nâng Cấp
 - **Bảo toàn bố cục khi thu nhỏ xuống Taskbar (`IsIconic` + `last_valid_client_size` + `WM_SIZE` `SIZE_RESTORED`):** Khi cửa sổ thu nhỏ xuống Taskbar (`IsIconic(hwnd) == true`), `GetClientRect` trả về `(0, 0)`; `rebuild_control_layout()` tự dùng kích thước thực đã lưu `last_valid_client_size` (không bao giờ ép về khung tối thiểu `480×360` khi chụp màn hình lúc đang thu nhỏ), bỏ qua `paint()` khi `IsIconic`, và tự dựng lại bố cục chuẩn xác ngay khi nhận `WM_SIZE` (`!= SIZE_MINIMIZED`) lúc mở lại từ Taskbar.

@@ -883,7 +883,7 @@ fn prune_toast_cache_dir(cache_dir: &Path) {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("");
-            if fname.starts_with("recording_active_") {
+            if fname.starts_with("recovery_") || fname.starts_with("recording_active_") {
                 continue;
             }
             let mtime = e
