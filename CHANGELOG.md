@@ -2,6 +2,23 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.3] - 2026-12-20
+
+- Improved the layout of the toolbars before and after capture.
+- Fixed a few other minor issues.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.3</b></summary>
+
+<br />
+
+- Tối ưu hiển thị các thanh chọn trước và sau khi chụp.
+- Sửa một số lỗi nhỏ khác.
+
+</details>
+
+---
+
 ## [v1.0.2] - 2026-12-20
 
 ### New features

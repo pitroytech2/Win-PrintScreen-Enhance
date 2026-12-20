@@ -52,6 +52,34 @@ unsafe fn crosshair() {
 }
 
 impl Review {
+    pub(super) fn move_editor(&mut self, x: i32, y: i32, height: i32) {
+        self.tool.anchor = Some(POINT {
+            x: x + (self.tool.bar.right - self.tool.bar.left) / 2,
+            y: y + height / 2,
+        });
+    }
+    pub(super) fn editor_origin(&self) -> POINT {
+        let b = self.tool.bar;
+        let center = self.tool.anchor.unwrap_or(POINT {
+            x: (b.left + b.right) / 2,
+            y: (b.top + b.bottom) / 2,
+        });
+        POINT {
+            x: center.x - (b.right - b.left) / 2,
+            y: center.y,
+        }
+    }
+    pub(super) fn move_tray(&mut self, p: POINT) {
+        self.tool.start_move(p);
+    }
+
+    pub(super) fn dock(&mut self, mon: RECT, scale: f32, w: i32, h: i32) -> (i32, i32) {
+        let width = self.tool.hint.map(|r| r.right - r.left);
+        self.tool
+            .arrange(mon, self.area, width.unwrap_or(0), scale, width.is_some());
+        self.tool.dock(mon, w, h)
+    }
+
     fn erase_at(&mut self, p: POINT, radius: i32) {
         self.tool
             .link(p, self.area, &self.source, &self.masked, radius);
@@ -380,36 +408,54 @@ impl Review {
         }
         if self.tool.brushing() {
             return if vi {
-                "Rê tẩy qua chữ  ·  Ctrl+Z hoàn tác  ·  Enter xong  ·  M đổi chế độ"
+                "Tự xóa · Rê cọ qua chữ còn sót"
             } else {
-                "Brush over text  ·  Ctrl+Z undo  ·  Enter done  ·  M switch mode"
+                "Manual · Brush over missed text"
             }
             .into();
         }
         if self.words.is_empty() && self.count == 0 {
             return if vi {
-                "Không thấy chữ  ·  Rê chuột phải để tẩy  ·  Shift + kéo để che vùng  ·  Esc hủy"
+                "Không thấy chữ · Shift + kéo để che vùng"
             } else {
-                "No text detected  ·  Right-drag to brush  ·  Shift + drag to mask  ·  Esc cancel"
+                "No text detected · Shift + drag to mask"
             }
             .into();
         }
         if vi {
-            format!(
-                "{} vùng  ·  Giữ chuột phải và rê để tẩy  ·  Ctrl+Z hoàn tác  ·  Enter xong  ·  Esc hủy",
-                self.count
-            )
+            "Auto · Kéo qua chữ cần làm mờ"
         } else {
-            format!(
-                "{} regions  ·  Right-drag to brush  ·  Ctrl+Z undo  ·  Enter done  ·  Esc cancel",
-                self.count
-            )
+            "Auto · Drag over text to blur"
         }
+        .into()
     }
 }
 
 impl OverlaySession {
+    pub(super) fn switch_to_blur(&mut self, id: PostBarBtnId) {
+        self.commit_active_thinking_edit();
+        self.stop_glow_timer();
+        self.notes_from_ocr = false;
+        self.instant_ocr_mode = true;
+        if self.review.is_none() {
+            self.start_review();
+        }
+        if let Some(r) = &mut self.review {
+            if id != PostBarBtnId::ToggleEditor {
+                r.tool.manual = id == PostBarBtnId::BlurManual;
+            }
+            r.tool.pointer = None;
+            if self.post_bar_rect.right > self.post_bar_rect.left {
+                r.tool.anchor = Some(POINT {
+                    x: self.post_bar_rect.left + (177. * self.top_bar_scale).round() as i32,
+                    y: (self.post_bar_rect.top + self.post_bar_rect.bottom) / 2,
+                });
+            }
+        }
+        self.invalidate_full();
+    }
     pub(super) fn start_review(&mut self) {
+        self.restart_guide();
         let Some(sel) = self.selection_local else {
             return;
         };
@@ -469,7 +515,64 @@ impl OverlaySession {
         wp: WPARAM,
         lp: LPARAM,
     ) -> Option<LRESULT> {
+        if self.notes_from_ocr && self.unified() {
+            return None;
+        }
+        if self.review.is_some()
+            && (matches!(
+                msg,
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDBLCLK | WM_KEYDOWN
+            ) || msg == WM_TIMER && wp.0 == TIMER_OCR)
+        {
+            self.restart_guide();
+        }
         let r = self.review.as_mut()?;
+        // While expanded, only the OCR tray owns its pointer gestures.
+        // The native annotation editor still owns typing, drawing and undo.
+        if self.notes_from_ocr
+            && !r.tool.pressing_notes
+            && !r.tool.resizing
+            && r.tool.moving.is_none()
+        {
+            let p = unpack_point(lp);
+            let tray = r.tool.handle(p) || pt_in_rect(p, &r.tool.bar);
+            match msg {
+                WM_LBUTTONDOWN | WM_LBUTTONDBLCLK
+                    if self.phase == OverlayPhase::AdjustingSelection =>
+                {
+                    if pt_in_rect(p, &self.post_grip_rect) {
+                        r.tool.start_move(p);
+                        SetCapture(self.hwnd);
+                        return Some(LRESULT(0));
+                    }
+                    if !tray {
+                        return None;
+                    }
+                }
+                WM_MOUSEMOVE if tray && self.phase == OverlayPhase::AdjustingSelection => {
+                    r.tool.pointer = Some(p);
+                    if let Ok(c) = LoadCursorW(None, IDC_HAND) {
+                        SetCursor(c);
+                    }
+                    self.invalidate_full();
+                    return Some(LRESULT(0));
+                }
+                WM_KEYDOWN if wp.0 == 0x09 && self.phase == OverlayPhase::AdjustingSelection => {
+                    r.tool.flip = !r.tool.flip;
+                    r.tool.anchor = None;
+                    self.rebuild_post_bar_layout();
+                    self.invalidate_full();
+                    return Some(LRESULT(0));
+                }
+                WM_MOUSEMOVE => {
+                    if r.tool.pointer.take().is_some() {
+                        self.invalidate_full();
+                    }
+                    return None;
+                }
+                _ => return None,
+            }
+        }
         let mut apply = false;
         match msg {
             WM_TIMER if wp.0 == TIMER_OCR => {
@@ -493,7 +596,8 @@ impl OverlaySession {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => {
                 let right = matches!(msg, WM_RBUTTONDOWN | WM_RBUTTONDBLCLK);
                 let p = unpack_point(lp);
-                if r.tool.resizing
+                if r.tool.pressing_notes
+                    || r.tool.resizing
                     || r.tool.drawing()
                     || r.tool.moving.is_some()
                     || r.drag.is_some()
@@ -505,7 +609,13 @@ impl OverlaySession {
                 {
                     return Some(LRESULT(0));
                 }
-                if r.tool.begin_resize(p) {
+                if pt_in_rect(p, &eraser::notes(r.tool.bar)) {
+                    if r.pending.is_none() && !r.source.is_empty() {
+                        r.tool.pressing_notes = true;
+                        r.tool.pointer = Some(p);
+                        SetCapture(self.hwnd);
+                    }
+                } else if r.tool.begin_resize(p) {
                     SetCapture(self.hwnd);
                     if let Ok(c) = LoadCursorW(None, IDC_HAND) {
                         SetCursor(c);
@@ -518,6 +628,14 @@ impl OverlaySession {
                 } else if let Some(mode) = eraser::hit(r.tool.bar, p) {
                     r.tool.manual = mode;
                     r.tool.pointer = Some(p);
+                    if self.notes_from_ocr {
+                        self.commit_active_thinking_edit();
+                        self.notes_from_ocr = false;
+                        self.instant_ocr_mode = true;
+                        self.stop_glow_timer();
+                        self.invalidate_full();
+                        return Some(LRESULT(0));
+                    }
                 } else if pt_in_rect(p, &r.area) && (right || r.tool.manual) {
                     if !r.source.is_empty() {
                         r.tool
@@ -534,6 +652,29 @@ impl OverlaySession {
                     ));
                     SetCapture(self.hwnd);
                 }
+            }
+            WM_LBUTTONUP if r.tool.pressing_notes => {
+                r.tool.pressing_notes = false;
+                if pt_in_rect(unpack_point(lp), &eraser::notes(r.tool.bar)) {
+                    let opening = !self.notes_from_ocr;
+                    if !opening {
+                        self.commit_active_thinking_edit();
+                    }
+                    self.notes_from_ocr = opening;
+                    self.instant_ocr_mode = !opening;
+                    let _ = ReleaseCapture();
+                    crosshair();
+                    if opening {
+                        self.enter_frozen_adjust_phase();
+                    } else {
+                        self.stop_glow_timer();
+                    }
+                    self.invalidate_full();
+                    return Some(LRESULT(0));
+                }
+            }
+            WM_MOUSEMOVE if r.tool.pressing_notes => {
+                r.tool.pointer = Some(unpack_point(lp));
             }
             WM_MOUSEMOVE if r.tool.resizing => r.tool.resize(unpack_point(lp).x),
             WM_LBUTTONUP if r.tool.resizing => {
@@ -568,10 +709,17 @@ impl OverlaySession {
             WM_MOUSEMOVE => {
                 let Some(d) = &mut r.drag else {
                     let p = unpack_point(lp);
+                    let notes = eraser::notes(r.tool.bar);
+                    let changed = r.tool.pointer.is_some_and(|q| pt_in_rect(q, &notes))
+                        != pt_in_rect(p, &notes);
+                    r.tool.pointer = Some(p);
                     if r.tool.handle(p) || pt_in_rect(p, &r.tool.bar) {
                         if let Ok(c) = LoadCursorW(None, IDC_HAND) {
                             SetCursor(c);
                         }
+                    }
+                    if changed {
+                        self.invalidate_full();
                     }
                     return Some(LRESULT(0));
                 };
@@ -607,7 +755,7 @@ impl OverlaySession {
                 if r.tool.moving.take().is_some() {
                     crosshair();
                 }
-                if r.tool.resizing || r.tool.drawing() {
+                if r.tool.pressing_notes || r.tool.resizing || r.tool.drawing() {
                     r.tool.cancel();
                     crosshair();
                 }
@@ -621,7 +769,11 @@ impl OverlaySession {
                     self.close_overlay();
                     return Some(LRESULT(0));
                 }
-                if r.tool.resizing || r.tool.drawing() || r.tool.moving.is_some() {
+                if r.tool.pressing_notes
+                    || r.tool.resizing
+                    || r.tool.drawing()
+                    || r.tool.moving.is_some()
+                {
                     return Some(LRESULT(0));
                 }
                 if r.drag.is_none() && lp.0 & (1 << 30) == 0 && !is_vk_down(VK_CONTROL.0 as i32) {
@@ -637,7 +789,10 @@ impl OverlaySession {
                         _ => {}
                     }
                 }
-                if wp.0 == VK_RETURN.0 as usize && r.count > 0 && r.drag.is_none() {
+                if wp.0 == VK_RETURN.0 as usize
+                    && (r.count > 0 || !self.annotations.is_empty())
+                    && r.drag.is_none()
+                {
                     crosshair();
                     self.review = None;
                     self.instant_ocr_mode = false;
@@ -668,8 +823,12 @@ impl OverlaySession {
             | WM_PASTE | WM_CUT | WM_CLEAR => return Some(LRESULT(0)),
             _ => return None,
         }
+        let redock = self.notes_from_ocr && (r.tool.moving.is_some() || msg == WM_LBUTTONUP);
         if apply {
             r.apply(self.full_dib.as_mut_slice(), self.vw as usize);
+        }
+        if redock {
+            self.rebuild_post_bar_layout();
         }
         if matches!(msg, WM_LBUTTONUP | WM_RBUTTONUP | WM_CANCELMODE) {
             let _ = ReleaseCapture();
@@ -765,30 +924,93 @@ impl OverlaySession {
                 }
             }
         }
-        let label = r.label(self.lang);
+        if !self.annotations.is_empty() {
+            render_annotations_cached_onto_bgra(
+                &mut self.annot_cache,
+                buf,
+                self.vw,
+                self.vh,
+                area,
+                &self.annotations,
+                0,
+                0,
+                self.post_bar_scale,
+                None,
+                None,
+            );
+        }
+        self.draw_review_controls(dc);
+        let _ = BitBlt(hdc, 0, 0, self.vw, self.vh, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, old);
+        let _ = DeleteDC(dc);
+    }
+    pub(super) unsafe fn draw_review_controls(&mut self, dc: HDC) {
+        let Some(r) = &mut self.review else { return };
+        let area = r.area;
+        let buf = self.back_dib.as_mut_slice();
+        let s = self.top_bar_scale;
+        let label = if self.notes_from_ocr {
+            if self.lang == UiLang::Vi {
+                "Ghi chú nhanh  ·  Ctrl+Z hoàn tác  ·  Enter xong".to_string()
+            } else {
+                "Quick notes  ·  Ctrl+Z undo  ·  Enter done".to_string()
+            }
+        } else {
+            r.label(self.lang)
+        };
+
         let font = make_fluent_text_font((13. * s) as i32, FW_NORMAL.0 as i32);
         let prev = SelectObject(dc, font);
         let mon = self.active_mon_local;
         let w = measure_text_px(dc, &label) + (32. * s) as i32;
         let show = self.config.ocr_hint || r.pending.is_some() || r.words.is_empty();
-        r.tool.arrange(mon, area, w, s, show);
+        if !self.notes_from_ocr {
+            r.tool.arrange(mon, area, w, s, show);
+        }
         let (panel, bar) = (r.tool.hint, r.tool.bar);
         let bg = self.theme.flyout_bg;
         let stroke = self.theme.flyout_stroke;
         let fg = self.theme.text_primary;
         SetBkMode(dc, TRANSPARENT);
-        for rect in panel.into_iter().chain([bar]) {
+        let edit = eraser::notes(bar);
+        let body = RECT {
+            right: eraser::slider(bar).right,
+            ..bar
+        };
+        for rect in [body, edit] {
             draw_soft_shadow(buf, self.vw, self.vh, rect, 8. * s, 7. * s, 2. * s, 36);
             fill_round_rect_aa(buf, self.vw, self.vh, rect, 8. * s, bg, Some((s, stroke)));
         }
+        if self.notes_from_ocr {
+            let bridge = RECT {
+                left: body.right - (7. * s) as i32,
+                right: edit.left + (7. * s) as i32,
+                top: bar.top + 1,
+                bottom: bar.bottom - 1,
+            };
+            fill_round_rect_aa(buf, self.vw, self.vh, bridge, 0., bg, None);
+            let join = RECT {
+                left: bar.right - (6. * s) as i32,
+                right: bar.right + (5. * s) as i32,
+                top: bar.top + 1,
+                bottom: bar.bottom - 1,
+            };
+            fill_round_rect_aa(buf, self.vw, self.vh, join, 0., bg, None);
+        }
+        let hover = r.tool.pointer.is_some_and(|p| pt_in_rect(p, &edit));
+        let ready = !r.source.is_empty() && r.pending.is_none();
         if let Some(panel) = panel {
-            SetTextColor(dc, fg.to_colorref());
-            draw_centered_glyph(dc, &label, panel);
+            let alpha = if r.pending.is_some() || r.source.is_empty() {
+                1.
+            } else {
+                toolbar::opacity(overlay_now_ms().saturating_sub(self.guide_start))
+            };
+            r.tool.hint_hidden = alpha <= 0.;
+            toolbar::guide(dc, buf, self.vw, self.vh, panel, s, &label, alpha);
         }
         let icon = make_fluent_icon_font((16. * s) as i32);
         let handle = eraser::grip(bar);
-        let slider = eraser::slider(bar);
-        let mid = (handle.right + slider.left) / 2;
+        let mid = eraser::mode_split(bar);
         let cx = (handle.left + handle.right) / 2;
         let cy = (bar.top + bar.bottom) / 2;
         let dot = (s * 1.3).round().max(1.) as i32;
@@ -816,11 +1038,15 @@ impl OverlaySession {
         for manual in [false, true] {
             let tab = RECT {
                 left: if manual { mid } else { handle.right },
-                right: if manual { slider.left - pad } else { mid },
+                right: if manual {
+                    eraser::slider(bar).left - pad
+                } else {
+                    mid
+                },
                 top: bar.top + pad,
                 bottom: bar.bottom - pad,
             };
-            let active = r.tool.brushing() == manual;
+            let active = !self.notes_from_ocr && r.tool.brushing() == manual;
             if active {
                 fill_round_rect_aa(
                     buf,
@@ -836,17 +1062,6 @@ impl OverlaySession {
                 dc,
                 if active { Rgba::rgb(255, 255, 255) } else { fg }.to_colorref(),
             );
-            let split = tab.left + (34. * s) as i32;
-            SelectObject(dc, icon);
-            draw_centered_glyph(
-                dc,
-                if manual { "\u{E70F}" } else { "\u{EE6F}" },
-                RECT {
-                    right: split,
-                    ..tab
-                },
-            );
-            SelectObject(dc, font);
             let name = if !manual {
                 "Auto"
             } else if self.lang == UiLang::Vi {
@@ -854,16 +1069,65 @@ impl OverlaySession {
             } else {
                 "Manual"
             };
+            let size = (16. * s).round() as i32;
+            let gap = (5. * s).round() as i32;
+            let tw = measure_text_px(dc, name);
+            let left = (tab.left + tab.right - size - gap - tw) / 2;
+            let glyph = RECT {
+                left,
+                right: left + size,
+                ..tab
+            };
+            if manual {
+                toolbar::mosaic_icon(
+                    buf,
+                    self.vw,
+                    self.vh,
+                    glyph,
+                    s,
+                    if active { Rgba::rgb(255, 255, 255) } else { fg },
+                );
+            } else {
+                SelectObject(dc, icon);
+                draw_centered_glyph(dc, "\u{EE6F}", glyph);
+                SelectObject(dc, font);
+            }
             draw_centered_glyph(
                 dc,
                 name,
                 RECT {
-                    left: split - (8. * s) as i32,
-                    right: tab.right - (8. * s) as i32,
+                    left: left + size + gap,
+                    right: left + size + gap + tw,
                     ..tab
                 },
             );
         }
+        if (hover || self.notes_from_ocr) && ready {
+            let tile = RECT {
+                left: edit.left + pad,
+                top: edit.top + pad,
+                right: edit.right - pad,
+                bottom: edit.bottom - pad,
+            };
+            fill_round_rect_aa(
+                buf,
+                self.vw,
+                self.vh,
+                tile,
+                5. * s,
+                Rgba::rgba(0, 120, 212, if r.tool.pressing_notes { 65 } else { 32 }),
+                None,
+            );
+        }
+        toolbar::edit_icon(
+            buf,
+            self.vw,
+            self.vh,
+            edit,
+            s,
+            if ready { fg } else { self.theme.text_disabled },
+            bg,
+        );
         let (start, thumb, end) = r.tool.slider_positions();
         let accent = Rgba::rgb(0, 120, 212);
         let line = (1.5 * s).round().max(1.) as i32;
@@ -911,11 +1175,15 @@ impl OverlaySession {
             &format!("Ø{}", 2 * r.tool.radius(1.)),
             RECT {
                 left: end + knob,
-                right: bar.right - pad,
+                right: eraser::slider(bar).right - pad,
                 ..bar
             },
         );
-        if let Some(p) = r.tool.pointer.filter(|_| r.tool.active(area)) {
+        if let Some(p) = r
+            .tool
+            .pointer
+            .filter(|_| !self.notes_from_ocr && r.tool.active(area))
+        {
             let rad = r.tool.radius(s);
             let ring = RECT {
                 left: p.x - rad,
@@ -933,12 +1201,9 @@ impl OverlaySession {
                 Some((1.5 * s, BLUE)),
             );
         }
-        let _ = DeleteObject(icon);
-        let _ = BitBlt(hdc, 0, 0, self.vw, self.vh, dc, 0, 0, SRCCOPY);
         SelectObject(dc, prev);
-        SelectObject(dc, old);
+        let _ = DeleteObject(icon);
         let _ = DeleteObject(font);
-        let _ = DeleteDC(dc);
     }
 }
 
@@ -1315,4 +1580,36 @@ fn second_pass_only_strengthens_the_repeated_word_and_undo_restores_it() {
         r.apply(&mut frame, 100);
         assert!(once == frame);
     }
+}
+
+#[test]
+fn dock_extends_right_and_moves_with_the_grip() {
+    let mon = RECT {
+        left: 120,
+        top: 0,
+        right: 1720,
+        bottom: 1000,
+    };
+    let mut t = eraser::Tool::default();
+    t.arrange(mon, mon, 560, 1., true);
+    let toggle = eraser::notes(t.bar);
+    assert!(toggle.left > eraser::slider(t.bar).right);
+    let (x, y) = t.dock(mon, 640, 48);
+    assert_eq!(x, t.bar.right);
+    assert!(x + 640 <= mon.right);
+    assert_eq!(y + 24, (t.bar.top + t.bar.bottom) / 2);
+    let h = t.hint.unwrap();
+    assert!(h.top >= y + 48);
+    assert!(t.begin_move(POINT {
+        x: h.left + 8,
+        y: h.top + 8
+    }));
+    t.move_to(POINT {
+        x: h.left - 30,
+        y: h.top - 100,
+    });
+    t.arrange(mon, mon, 560, 1., true);
+    let (nx, ny) = t.dock(mon, 640, 48);
+    assert!(nx < x && ny < y);
+    assert_eq!(nx, t.bar.right);
 }

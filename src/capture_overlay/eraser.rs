@@ -6,9 +6,9 @@ fn layout(mon: RECT, area: RECT, w: i32, s: f32, hint: bool, flip: bool) -> (Opt
     let px = |v: f32| (v * s).round() as i32;
     let gap = px(7.);
     let available = (mon.right - mon.left - 2 * gap).max(2);
-    let bw = px(396.).min(available);
-    let bh = px(36.);
-    let hh = px(34.);
+    let bw = px(354.).min(available);
+    let bh = px(34.);
+    let hh = px(23.);
     let show = hint && w <= available && mon.bottom - mon.top >= hh + bh + 3 * gap;
     let width = if show { w.max(bw) } else { bw };
     let height = if show { hh + gap + bh } else { bh };
@@ -37,12 +37,12 @@ fn layout(mon: RECT, area: RECT, w: i32, s: f32, hint: bool, flip: bool) -> (Opt
     let bar = RECT {
         left,
         right: left + bw,
-        top: group.bottom - bh,
-        bottom: group.bottom,
+        top: group.top,
+        bottom: group.top + bh,
     };
     (
         show.then_some(RECT {
-            bottom: group.top + hh,
+            top: group.bottom - hh,
             ..group
         }),
         bar,
@@ -57,21 +57,33 @@ pub(super) fn grip(bar: RECT) -> RECT {
 }
 
 // Shared bounds for hit testing, track and both mode tabs.
-pub(super) fn slider(bar: RECT) -> RECT {
+pub(super) fn notes(bar: RECT) -> RECT {
     RECT {
-        left: bar.right - (bar.right - bar.left) * 37 / 100,
+        left: bar.right - (bar.bottom - bar.top),
         ..bar
     }
+}
+pub(super) fn slider(bar: RECT) -> RECT {
+    let right = notes(bar).left - (bar.bottom - bar.top) / 5;
+    RECT {
+        left: right - (bar.right - bar.left) * 35 / 100,
+        right,
+        ..bar
+    }
+}
+pub(super) fn mode_split(bar: RECT) -> i32 {
+    let left = grip(bar).right;
+    left + (slider(bar).left - left) * 46 / 100
 }
 fn track(bar: RECT) -> (i32, i32) {
     let h = bar.bottom - bar.top;
     let start = slider(bar).left + h / 3;
-    (start, (bar.right - h * 4 / 3).max(start + 1))
+    (start, (slider(bar).right - h * 4 / 3).max(start + 1))
 }
 
 pub(super) fn hit(bar: RECT, p: POINT) -> Option<bool> {
     (pt_in_rect(p, &bar) && !pt_in_rect(p, &grip(bar)) && p.x < slider(bar).left)
-        .then_some(p.x >= (grip(bar).right + slider(bar).left) / 2)
+        .then_some(p.x >= mode_split(bar))
 }
 
 // Join across whitespace only on the row under the brush. Use the nearest
@@ -301,10 +313,12 @@ fn extract(src: &[u8], area: RECT, rect: RECT) -> Option<Ink> {
 pub(super) struct Tool {
     pub manual: bool,
     pub resizing: bool,
+    pub pressing_notes: bool,
     radius_dip: Option<i32>,
     pub flip: bool,
     pub bar: RECT,
     pub hint: Option<RECT>,
+    pub hint_hidden: bool,
     pub anchor: Option<POINT>,
     pub moving: Option<POINT>,
     pub pointer: Option<POINT>,
@@ -359,8 +373,8 @@ impl Tool {
                 (mon.right - bounds.right).max(mon.left - bounds.left),
             );
             let dy = (anchor.y - (bar.top + bar.bottom) / 2).clamp(
-                mon.top - bounds.top,
-                (mon.bottom - bar.bottom).max(mon.top - bounds.top),
+                mon.top - bar.top,
+                (mon.bottom - bounds.bottom).max(mon.top - bar.top),
             );
             for r in hint.iter_mut().chain([&mut bar]) {
                 r.left += dx;
@@ -372,19 +386,49 @@ impl Tool {
         self.hint = hint;
         self.bar = bar;
     }
+    // Dock against the toggle, shifting the entire group only if it would clip.
+    pub fn dock(&mut self, mon: RECT, w: i32, h: i32) -> (i32, i32) {
+        let b = self.bar;
+        let top = (b.top + b.bottom - h) / 2;
+        let dx = (mon.right - b.right - w - 4)
+            .min(0)
+            .max(mon.left + 4 - b.left);
+        let lift = (b.top - top).max(0);
+        let dy = (mon.bottom - 4 - self.hint.map_or(top + h, |r| r.bottom + lift))
+            .min(0)
+            .max(mon.top + 4 - top);
+        self.bar = RECT {
+            left: b.left + dx,
+            right: b.right + dx,
+            top: b.top + dy,
+            bottom: b.bottom + dy,
+        };
+        if let Some(r) = &mut self.hint {
+            let shift = dx.clamp(mon.left - r.left, mon.right - r.right);
+            r.left += shift;
+            r.right += shift;
+            r.top += dy + lift;
+            r.bottom += dy + lift;
+        }
+        (self.bar.right, top + dy)
+    }
     pub fn handle(&self, p: POINT) -> bool {
-        pt_in_rect(p, &grip(self.bar)) || self.hint.is_some_and(|h| pt_in_rect(p, &h))
+        pt_in_rect(p, &grip(self.bar))
+            || (!self.hint_hidden && self.hint.is_some_and(|h| pt_in_rect(p, &h)))
     }
     pub fn begin_move(&mut self, p: POINT) -> bool {
         if !self.handle(p) {
             return false;
         }
+        self.start_move(p);
+        true
+    }
+    pub fn start_move(&mut self, p: POINT) {
         self.moving = Some(POINT {
             x: p.x - (self.bar.left + self.bar.right) / 2,
             y: p.y - (self.bar.top + self.bar.bottom) / 2,
         });
         self.pointer = None;
-        true
     }
     pub fn move_to(&mut self, p: POINT) {
         if let Some(offset) = self.moving {
@@ -415,6 +459,7 @@ impl Tool {
             })
     }
     pub fn cancel(&mut self) {
+        self.pressing_notes = false;
         self.resizing = false;
         self.release = None;
         self.last = None;
@@ -554,7 +599,7 @@ mod tests {
         let mon = rect(0, 0, 1483, 945);
         let area = rect(67, 58, 1301, 802);
         let (hint, bar) = layout(mon, area, 785, 1.5, true, false);
-        assert!(bar.top >= hint.unwrap().bottom && bar.bottom < 945);
+        assert!(hint.unwrap().top >= bar.bottom && hint.unwrap().bottom < 945);
         assert_eq!(
             hit(
                 bar,
@@ -578,7 +623,7 @@ mod tests {
         let (_, a) = layout(mon, mon, 785, 1.5, true, false);
         let (_, b) = layout(mon, mon, 785, 1.5, true, true);
         assert!(a.top > b.bottom);
-        assert!(a.bottom > mon.bottom - 30);
+        assert!(a.bottom > mon.bottom - 90);
         let mut tool = Tool::default();
         tool.arrange(mon, mon, 760, 1.5, true);
         let h = tool.hint.unwrap();
@@ -589,7 +634,7 @@ mod tests {
         tool.move_to(POINT { x: -200, y: -500 });
         tool.arrange(mon, mon, 760, 1.5, true);
         assert!(tool.hint.unwrap().left >= 0 && tool.hint.unwrap().top >= 0);
-        assert!(tool.bar.top >= tool.hint.unwrap().bottom);
+        assert!(tool.hint.unwrap().top >= tool.bar.bottom);
         tool.move_to(POINT { x: 2500, y: 2200 });
         tool.arrange(mon, mon, 760, 1.5, true);
         assert!(tool.hint.unwrap().right <= mon.right && tool.bar.bottom <= mon.bottom);
@@ -1077,4 +1122,68 @@ fn brush_slider_scales_clamps_and_never_selects_a_mode() {
         tool.cancel();
         assert!(!tool.resizing && !tool.drawing() && !tool.manual && tool.pending.is_empty());
     }
+}
+
+#[test]
+fn compact_modes_and_notes_have_separate_targets() {
+    let mon = RECT {
+        left: 0,
+        top: 0,
+        right: 1440,
+        bottom: 900,
+    };
+    for scale in [1., 1.5, 2.] {
+        let (_, bar) = layout(mon, mon, 700, scale, true, false);
+        let edit = notes(bar);
+        let p = POINT {
+            x: (edit.left + edit.right) / 2,
+            y: (bar.top + bar.bottom) / 2,
+        };
+        assert_eq!(hit(bar, p), None);
+        assert!(edit.left > slider(bar).right);
+        assert!(!pt_in_rect(p, &grip(bar)));
+        assert!(slider(bar).left - grip(bar).right < (190. * scale) as i32);
+        assert_eq!(
+            hit(
+                bar,
+                POINT {
+                    x: slider(bar).left - 4,
+                    ..p
+                }
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            hit(
+                bar,
+                POINT {
+                    x: grip(bar).right + 4,
+                    ..p
+                }
+            ),
+            Some(false)
+        );
+    }
+}
+
+#[test]
+fn hidden_hint_releases_its_hit_box_without_moving_the_bar() {
+    let mon = RECT {
+        left: 0,
+        top: 0,
+        right: 1200,
+        bottom: 800,
+    };
+    let mut t = Tool::default();
+    t.arrange(mon, mon, 500, 1., true);
+    let bar = t.bar;
+    let r = t.hint.unwrap();
+    let p = POINT {
+        x: r.left + 8,
+        y: r.top + 3,
+    };
+    assert!(t.handle(p));
+    t.hint_hidden = true;
+    assert!(!t.begin_move(p));
+    assert_eq!(t.bar, bar);
 }

@@ -4,7 +4,9 @@
 
 **Smart Sweep Hybrid:** Trong ảnh đóng băng, giữ chuột trái trên chữ bị sót và lập tức lắc ngang nhanh hai vòng ngắn. Khi thấy cọ tròn, rê theo dòng rồi nhả để che toàn dải xanh. Giữ Shift trước khi kéo để che toàn vùng cam, kể cả hình ảnh. Ctrl+Z hoàn tác từng lần. Kéo bình thường chỉ chọn chữ OCR.
 
-**Auto / Tự xóa:** Quét chữ lần hai để tăng độ mờ (Mịn thêm một lượt, Pixel gấp đôi cạnh ô). Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Kéo thanh cạnh Tự xóa để chỉnh đường kính đầu tẩy (8–64 DIP). Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
+**Thanh công cụ Win11 Fluent:** Smart Select nằm riêng, sau vạch chia là Sửa ảnh, OCR và Lấy màu. Chọn Sửa ảnh để mở sẵn công cụ ghi chú sau khi chụp; chọn OCR để bắt đầu với thanh thu gọn. Hướng dẫn theo công cụ ở dưới thanh, mờ dần sau 5 giây.
+
+**Auto / Tự xóa:** Quét chữ lần hai để tăng độ mờ (Mịn thêm một lượt, Pixel gấp đôi cạnh ô). Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Thanh trượt chỉnh đường kính đầu tẩy (8–64 DIP). Nhấn nút ảnh bên phải thanh trượt để mở rộng hoặc thu gọn Ghi chú nhanh. Kéo tay nắm hoặc hướng dẫn để dời cả cụm. Ctrl+Z trong ô chữ hoàn tác nội dung trước, sau đó đến đối tượng. Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
 
 **Cài đặt → OCR:** Auto (mặc định khi cài mới) ưu tiên dò vị trí chữ. Chọn RustO Tiny hoặc VI Synth nếu cần nhận dạng nội dung. Chọn Từng từ / Liền khối để nối các từ gần nhau cùng dòng. Chọn Mịn hoặc ô pixel 4, 8, 12, 16 px. Có thể bật OCR khi chụp và ẩn hướng dẫn. [Đo trên ảnh mẫu](OCR_BENCHMARK.md).
 

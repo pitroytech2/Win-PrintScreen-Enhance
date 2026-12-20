@@ -1,4 +1,5 @@
 mod ocr_review;
+mod toolbar;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::PathBuf;
@@ -145,6 +146,12 @@ struct ModeMenuItemBox {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PostBarBtnId {
+    BlurAuto,
+    BlurManual,
+    ToggleEditor,
+    Shape(HighlightShape),
+    Freehand,
+    Palette,
     ToggleToolHighlight,
     ToggleToolThinking,
     UndoAnnotation,
@@ -325,6 +332,11 @@ pub struct OverlaySession {
     mode_menu_open: bool,
     color_picker_active: bool,
     instant_ocr_mode: bool,
+    notes_from_ocr: bool,
+    palette_open: bool,
+    guide_start: u64,
+    guide_edit: bool,
+    guide_rect: RECT,
     review: Option<ocr_review::Review>,
 
     cursor_local: POINT,
@@ -387,6 +399,7 @@ pub struct OverlaySession {
     hovered_annot_sub_idx: Option<usize>,
     annot_cache: AnnotationRenderCache,
     text_edit_hwnd: HWND,
+    composing_note: bool,
     orig_edit_wndproc: isize,
     caret_visible: bool,
     edit_sel_range: (usize, usize),
@@ -535,6 +548,11 @@ impl OverlaySession {
                 mode_menu_open: false,
                 color_picker_active: false,
                 instant_ocr_mode: ocr_default,
+                notes_from_ocr: false,
+                palette_open: false,
+                guide_start: overlay_now_ms(),
+                guide_edit: false,
+                guide_rect: RECT::default(),
                 review: None,
                 cursor_local: cur_local,
                 press_local: cur_local,
@@ -600,6 +618,7 @@ impl OverlaySession {
                 hovered_annot_sub_idx: None,
                 annot_cache: AnnotationRenderCache::new(),
                 text_edit_hwnd: HWND::default(),
+                composing_note: false,
                 orig_edit_wndproc: 0,
                 caret_visible: true,
                 edit_sel_range: (0, 0),
@@ -656,6 +675,7 @@ impl OverlaySession {
             let _ = SetForegroundWindow(hwnd);
 
             let sess_ref = &mut *(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut OverlaySession);
+            sess_ref.restart_guide();
             if sess_ref.active_mode == SnipMode::FullScreen {
                 sess_ref.selection_local = Some(sess_ref.active_mon_local);
                 sess_ref.finish_selection_or_adjust();
@@ -852,7 +872,7 @@ impl OverlaySession {
             rect: mode_rect,
             gate: gates.mode_dropdown,
         });
-        x += mode_btn_w + btn_gap;
+        x += mode_btn_w + div_margin * 2 + 1;
 
         self.top_buttons.push(TopBarBtnBox {
             id: TopBarBtnId::ToggleAdjust,
@@ -864,7 +884,7 @@ impl OverlaySession {
             },
             gate: gates.toggle_adjust,
         });
-        x += icon_btn_w + div_margin + 1 + div_margin;
+        x += icon_btn_w + btn_gap;
 
         self.top_buttons.push(TopBarBtnBox {
             id: TopBarBtnId::TextExtractor,
@@ -973,6 +993,11 @@ impl OverlaySession {
         if ((mon_w as f32) / s) < 1024.0 {
             s *= 0.9;
         }
+        if self.notes_from_ocr && !self.unified() {
+            // Leave room for both sets of controls at high display scaling.
+            let remaining = sel_mon.right - sel_mon.left - (354.0*self.top_bar_scale).round() as i32 - 12;
+            s = s.min((remaining as f32 / 540.0).max(0.65));
+        }
         self.post_bar_scale = s;
         let sc = |px: i32| ((px as f32) * s).round() as i32;
         let grip_w = sc(16);
@@ -1037,7 +1062,7 @@ impl OverlaySession {
             let is_fullscreen_sel = (sel.right - sel.left) >= (sel_mon.right - sel_mon.left - sc(8))
                 && (sel.bottom - sel.top) >= (sel_mon.bottom - sel_mon.top - sc(8));
 
-            let (bar_left, bar_top) = if is_fullscreen_sel && self.config.post_bar_anchor.is_none()
+            let (bar_left, bar_top) = if is_fullscreen_sel && !self.notes_from_ocr && self.config.post_bar_anchor.is_none()
             {
                 let mcx = (sel_mon.left + sel_mon.right) / 2;
                 (
@@ -1184,167 +1209,7 @@ impl OverlaySession {
         }
 
         match self.post_theme {
-            PostCaptureTheme::Win11Fluent => {
-                let pad_x = sc(6);
-                let pad_y = sc(5);
-                let btn_h = sc(34);
-                let icon_w = sc(36);
-                let bar_h = btn_h + pad_y * 2;
-                let gap = sc(4);
-                let div_gap = sc(6);
-
-                let snip_pill_w = unsafe {
-                    let hdc = GetDC(self.hwnd);
-                    let f_txt = make_fluent_text_font(sc(13), FW_NORMAL.0 as i32);
-                    let old = SelectObject(hdc, f_txt);
-                    let w = measure_text_px(hdc, "Snipping Tool") + sc(40);
-                    SelectObject(hdc, old);
-                    let _ = DeleteObject(f_txt);
-                    let _ = ReleaseDC(self.hwnd, hdc);
-                    w
-                };
-
-                let total_w = sc(4)
-                    + grip_w
-                    + sc(4)
-                    + icon_w * 4
-                    + gap * 3
-                    + div_gap * 2
-                    + 1
-                    + icon_w * 3
-                    + gap * 2
-                    + div_gap * 2
-                    + 1
-                    + snip_pill_w
-                    + div_gap * 2
-                    + 1
-                    + icon_w
-                    + pad_x;
-
-                let (bar_left, bar_top) =
-                    self.place_post_bar_near_selection(&sel, &sel_mon, total_w, bar_h, sc(10));
-                self.post_bar_rect = RECT {
-                    left: bar_left,
-                    top: bar_top,
-                    right: bar_left + total_w,
-                    bottom: bar_top + bar_h,
-                };
-
-                let y0 = bar_top + pad_y;
-                let y1 = y0 + btn_h;
-                self.post_grip_rect = RECT {
-                    left: bar_left + sc(4),
-                    top: y0,
-                    right: bar_left + sc(4) + grip_w,
-                    bottom: y1,
-                };
-                let mut x = self.post_grip_rect.right + sc(4);
-
-                for (id, gl, gate, act) in [
-                    (
-                        PostBarBtnId::ToggleToolHighlight,
-                        "\u{F407}",
-                        gates.act_annotate_highlight,
-                        hl_active,
-                    ),
-                    (
-                        PostBarBtnId::ToggleToolThinking,
-                        "\u{E8BD}",
-                        gates.act_annotate_thinking,
-                        thk_active,
-                    ),
-                    (
-                        PostBarBtnId::UndoAnnotation,
-                        "\u{E7A7}",
-                        gates.act_undo_annotation,
-                        false,
-                    ),
-                    (
-                        PostBarBtnId::RedoAnnotation,
-                        "\u{E7A6}",
-                        gates.act_redo_annotation,
-                        false,
-                    ),
-                ] {
-                    self.post_buttons.push(PostBarBtnBox {
-                        id,
-                        rect: RECT {
-                            left: x,
-                            top: y0,
-                            right: x + icon_w,
-                            bottom: y1,
-                        },
-                        gate,
-                        visual: PostBtnVisual::Win11IconBtn,
-                        glyph: gl,
-                        text: "",
-                        is_active_toggle: act,
-                    });
-                    x += icon_w + gap;
-                }
-                x = x - gap + div_gap;
-                self.post_divider3_x = x;
-                x += 1 + div_gap;
-
-                for (id, gl, gate) in [
-                    (PostBarBtnId::CopyOnly, "\u{E8C8}", gates.act_copy_only),
-                    (PostBarBtnId::SavePng, "\u{E896}", gates.act_save_png),
-                    (PostBarBtnId::Reselect, "\u{E722}", gates.act_reselect),
-                ] {
-                    self.post_buttons.push(PostBarBtnBox {
-                        id,
-                        rect: RECT {
-                            left: x,
-                            top: y0,
-                            right: x + icon_w,
-                            bottom: y1,
-                        },
-                        gate,
-                        visual: PostBtnVisual::Win11IconBtn,
-                        glyph: gl,
-                        text: "",
-                        is_active_toggle: false,
-                    });
-                    x += icon_w + gap;
-                }
-                x = x - gap + div_gap;
-                self.post_divider_x = x;
-                x += 1 + div_gap;
-
-                self.post_buttons.push(PostBarBtnBox {
-                    id: PostBarBtnId::OpenSnipOcr,
-                    rect: RECT {
-                        left: x,
-                        top: y0 + sc(1),
-                        right: x + snip_pill_w,
-                        bottom: y1 - sc(1),
-                    },
-                    gate: gates.act_open_snip_ocr,
-                    visual: PostBtnVisual::Win11AccentPill,
-                    glyph: "\u{F406}",
-                    text: "Snipping Tool",
-                    is_active_toggle: false,
-                });
-                x += snip_pill_w + div_gap;
-                self.post_divider2_x = x;
-                x += 1 + div_gap;
-
-                self.post_buttons.push(PostBarBtnBox {
-                    id: PostBarBtnId::Cancel,
-                    rect: RECT {
-                        left: x,
-                        top: y0,
-                        right: x + icon_w,
-                        bottom: y1,
-                    },
-                    gate: gates.act_cancel,
-                    visual: PostBtnVisual::Win11IconBtn,
-                    glyph: "\u{E711}",
-                    text: "",
-                    is_active_toggle: false,
-                });
-            }
-
+            PostCaptureTheme::Win11Fluent => self.layout_editor(sel, sel_mon, gates),
             PostCaptureTheme::MacOs => {
                 let pad_x = sc(8);
                 let pad_y = sc(6);
@@ -1881,7 +1746,9 @@ impl OverlaySession {
             }
         }
 
-        self.rebuild_annot_subbar_layout(&sel, &sel_mon);
+        if !self.unified() || self.palette_open {
+            self.rebuild_annot_subbar_layout(&sel, &sel_mon);
+        }
         self.update_hover_states();
     }
 
@@ -1934,7 +1801,7 @@ impl OverlaySession {
             0
         };
 
-        let total_w = if show_thinking_palette {
+        let total_w = if show_thinking_palette || self.unified() {
             pad_x * 2 + dot_sz * 4 + gap * 3 + del_extra
         } else {
             pad_x * 2 + shape_w * 3 + gap * 2 + sc(10) + 1 + dot_sz * 4 + gap * 3 + del_extra
@@ -1946,7 +1813,7 @@ impl OverlaySession {
         let sub_left = (bar_cx - total_w / 2).clamp(min_x, max_x);
 
         let bar_is_above_sel = self.post_bar_rect.bottom <= sel.top + sc(4);
-        let sub_top = if !bar_is_above_sel
+        let sub_top = if (self.notes_from_ocr || !bar_is_above_sel)
             && self.post_bar_rect.bottom + sc(6) + sub_h <= sel_mon.bottom - sc(6)
         {
             self.post_bar_rect.bottom + sc(6)
@@ -2003,33 +1870,35 @@ impl OverlaySession {
                 _ => self.highlight_rgb,
             };
 
-            for sh in [HighlightShape::RoundedRect, HighlightShape::Ellipse] {
+            if !self.unified() {
+                for sh in [HighlightShape::RoundedRect, HighlightShape::Ellipse] {
+                    self.annot_sub_buttons.push(AnnotSubBtnBox {
+                        action: AnnotSubAction::SelectHighlightShape(sh),
+                        rect: RECT {
+                            left: x,
+                            top: cy - sc(12),
+                            right: x + shape_w,
+                            bottom: cy + sc(12),
+                        },
+                        selected: !is_freehand_sel && active_shape == sh,
+                    });
+                    x += shape_w + gap;
+                }
                 self.annot_sub_buttons.push(AnnotSubBtnBox {
-                    action: AnnotSubAction::SelectHighlightShape(sh),
+                    action: AnnotSubAction::SelectHighlightFreehand,
                     rect: RECT {
                         left: x,
                         top: cy - sc(12),
                         right: x + shape_w,
                         bottom: cy + sc(12),
                     },
-                    selected: !is_freehand_sel && active_shape == sh,
+                    selected: is_freehand_sel,
                 });
-                x += shape_w + gap;
-            }
-            self.annot_sub_buttons.push(AnnotSubBtnBox {
-                action: AnnotSubAction::SelectHighlightFreehand,
-                rect: RECT {
-                    left: x,
-                    top: cy - sc(12),
-                    right: x + shape_w,
-                    bottom: cy + sc(12),
-                },
-                selected: is_freehand_sel,
-            });
-            x += shape_w + sc(5);
-            self.annot_sub_divider_x = x;
-            x += 1 + sc(5);
+                x += shape_w + sc(5);
+                self.annot_sub_divider_x = x;
+                x += 1 + sc(5);
 
+            }
             for rgb in HIGHLIGHT_COLOR_PRESETS {
                 self.annot_sub_buttons.push(AnnotSubBtnBox {
                     action: AnnotSubAction::SelectHighlightColor(rgb),
@@ -2063,7 +1932,7 @@ impl OverlaySession {
     }
 
     fn place_post_bar_near_selection(
-        &self,
+        &mut self,
         sel: &RECT,
         mon: &RECT,
         total_w: i32,
@@ -2074,6 +1943,18 @@ impl OverlaySession {
         let max_x = (mon.right - total_w - margin).max(min_x);
         let min_y = mon.top + margin;
         let max_y = (mon.bottom - bar_h - margin).max(min_y);
+
+        if self.notes_from_ocr && self.unified() {
+            if let Some(review) = &self.review {
+                let origin = review.editor_origin();
+                return (origin.x.clamp(min_x,max_x),(origin.y-bar_h/2).clamp(min_y,max_y));
+            }
+        }
+        if self.notes_from_ocr && !self.unified() {
+            if let Some(review) = &mut self.review {
+                return review.dock(*mon, self.top_bar_scale, total_w, bar_h);
+            }
+        }
 
         if let Some(anc) = self.config.post_bar_anchor {
             let (fx, fy) = anc.to_unit();
@@ -2212,6 +2093,7 @@ impl OverlaySession {
         let norm_len = text.len();
         let initial_txt = text.replace('\n', "\r\n");
         self.selected_annot_idx = Some(idx);
+        self.composing_note = false;
         self.editing_annot_idx = Some(idx);
         self.caret_visible = true;
         self.edit_sel_range = if select_all {
@@ -2313,6 +2195,14 @@ impl OverlaySession {
         }
     }
 
+    unsafe fn undo_while_editing(&mut self) {
+        if is_vk_down(VK_SHIFT.0 as i32) {
+            self.execute_post_action(PostBarBtnId::RedoAnnotation);
+        } else if self.text_edit_hwnd.0.is_null() || !undo_note_text(self.text_edit_hwnd) {
+            self.execute_post_action(PostBarBtnId::UndoAnnotation);
+        }
+    }
+
     fn commit_active_thinking_edit(&mut self) {
         if self.editing_annot_idx.is_none() {
             return;
@@ -2338,6 +2228,8 @@ impl OverlaySession {
     }
 
     fn handle_annot_sub_click(&mut self, action: AnnotSubAction) {
+        self.palette_open = false;
+        self.restart_guide();
         if action == AnnotSubAction::DeleteSelectedAnnotation {
             if let Some(sidx) = self.selected_annot_idx {
                 self.delete_annotation_at(sidx);
@@ -2649,6 +2541,7 @@ impl OverlaySession {
     /// Tính năng `Ctrl + Click` chọn nhiều cửa sổ CHỈ hoạt động khi công tắc trong Tab Phím tắt đang Bật
     /// VÀ đang ở chế độ Chụp ảnh `Chụp thông minh` (`Smart`) hoặc `Chụp cửa sổ` (`Window`)!
     fn can_ctrl_multi_select_windows(&self) -> bool {
+        if self.notes_from_ocr { return false; }
         self.config.ctrl_click_multi_window
             && !self.video_mode
             && !self.color_picker_active
@@ -2837,6 +2730,8 @@ impl OverlaySession {
                 let chosen_mode = self.menu_items[midx].mode;
                 self.mode_menu_open = false;
                 self.active_mode = chosen_mode;
+                self.guide_edit = false;
+                self.restart_guide();
                 self.color_picker_active = false;
                 self.rebuild_top_bar_layout();
 
@@ -2905,12 +2800,24 @@ impl OverlaySession {
                 return;
             }
 
-            if pt_in_rect(pt, &self.post_bar_rect) {
+            if self.palette_open && !pt_in_rect(pt,&self.post_bar_rect) {
+                self.palette_open=false;
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+                return;
+            }
+            let guide_drag = self.unified() && pt_in_rect(pt,&self.guide_rect);
+            if pt_in_rect(pt, &self.post_bar_rect) || guide_drag {
                 self.commit_active_thinking_edit();
-                if let Some(pidx) = self.hovered_post_idx {
+                if let Some(pidx) = self.hovered_post_idx.filter(|_| !guide_drag) {
                     let btn = self.post_buttons[pidx].clone();
                     if btn.gate.enabled {
                         self.execute_post_action(btn.id);
+                    }
+                } else if self.notes_from_ocr && !self.unified() {
+                    if let Some(review) = &mut self.review {
+                        review.move_tray(pt);
+                        unsafe { SetCapture(self.hwnd); }
                     }
                 } else {
                     // Cầm tay nắm ⋮⋮ (hoặc khoảng trống trên khung nút hậu kỳ) để kéo & nhớ chỗ!
@@ -3016,7 +2923,7 @@ impl OverlaySession {
             }
 
             // Ưu tiên kéo 4 góc / cạnh khung vùng chọn (cố định phần ruột vùng chọn, không di chuyển cả khung khi rê vào trong!)
-            if self.freeform_pts.is_empty() {
+            if !self.notes_from_ocr && self.freeform_pts.is_empty() {
                 if let Some(handle) = self.hit_test_selection_handles(pt) {
                     self.selected_annot_idx = None;
                     self.drag_start_sel = self.selection_local.unwrap_or_default();
@@ -3133,6 +3040,8 @@ impl OverlaySession {
     }
 
     fn handle_top_bar_click(&mut self, id: TopBarBtnId) {
+        self.restart_guide();
+        self.guide_edit = id == TopBarBtnId::ToggleAdjust;
         match id {
             TopBarBtnId::SegSnip => {
                 self.video_mode = false;
@@ -3191,7 +3100,8 @@ impl OverlaySession {
                 self.invalidate_full();
             }
             TopBarBtnId::ToggleAdjust => {
-                self.config.freeze_and_adjust = !self.config.freeze_and_adjust;
+                self.config.freeze_and_adjust = self.instant_ocr_mode || !self.config.freeze_and_adjust;
+                self.color_picker_active = false;
                 self.instant_ocr_mode = false;
                 self.rebuild_top_bar_layout();
                 self.invalidate_full();
@@ -3361,7 +3271,11 @@ impl OverlaySession {
                     } else {
                         0.5
                     };
-                    self.config.post_bar_anchor = Some(NormBarAnchor::from_unit(fx, fy));
+                    if self.notes_from_ocr && self.unified() {
+                        if let Some(r) = &mut self.review {r.move_editor(new_left,new_top,bar_h);}
+                    } else {
+                        self.config.post_bar_anchor = Some(NormBarAnchor::from_unit(fx, fy));
+                    }
                     self.rebuild_post_bar_layout();
                 }
             }
@@ -3670,7 +3584,9 @@ impl OverlaySession {
                 self.refresh_hover_at_cursor();
             }
             OverlayPhase::DraggingPostBar => {
-                persist_bar_positions_only(self.config.top_bar_anchor, self.config.post_bar_anchor);
+                if !self.notes_from_ocr {
+                    persist_bar_positions_only(self.config.top_bar_anchor, self.config.post_bar_anchor);
+                }
                 self.phase = OverlayPhase::AdjustingSelection;
                 self.rebuild_post_bar_layout();
             }
@@ -4059,6 +3975,8 @@ impl OverlaySession {
     }
 
     fn enter_frozen_adjust_phase(&mut self) {
+        self.restart_guide();
+        self.palette_open = false;
         self.phase = OverlayPhase::AdjustingSelection;
         self.glow_phase = 0.0;
         if !self.video_mode {
@@ -4130,7 +4048,19 @@ impl OverlaySession {
             if self.has_valid_selection() && self.review.is_none() { self.start_review(); }
             return;
         }
+        self.restart_guide();
+        if btn_id != PostBarBtnId::Palette {self.palette_open=false;}
         match btn_id {
+            PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual | PostBarBtnId::ToggleEditor => {
+                self.switch_to_blur(btn_id);
+            }
+            PostBarBtnId::Shape(shape) => self.handle_annot_sub_click(AnnotSubAction::SelectHighlightShape(shape)),
+            PostBarBtnId::Freehand => self.handle_annot_sub_click(AnnotSubAction::SelectHighlightFreehand),
+            PostBarBtnId::Palette => {
+                self.palette_open=!self.palette_open;
+                self.rebuild_post_bar_layout();
+                self.invalidate_full();
+            }
             PostBarBtnId::ToggleToolHighlight => {
                 self.commit_active_thinking_edit();
                 // Luân chuyển 2 chế độ Khoanh: đang ở Khoanh khung -> nhấn lần nữa sang Khoanh tự do (và ngược lại)!
@@ -4244,6 +4174,8 @@ impl OverlaySession {
                 self.close_overlay();
             }
             PostBarBtnId::Reselect => {
+                self.review=None;
+                self.notes_from_ocr=false;
                 self.stop_glow_timer();
                 self.clear_all_annotations();
                 self.discard_unconfirmed_autosave();
@@ -4544,6 +4476,10 @@ impl OverlaySession {
         if self.editing_annot_idx.is_some() {
             // Phòng trường hợp tiêu điểm tạm rơi về cửa sổ cha `self.hwnd` trong lúc đang sửa Thinking Box:
             // Chuyển tiếp `Ctrl + A`, `Enter`, `Escape` và trả ngay Focus về `text_edit_hwnd`!
+            if vk == 0x5A && is_vk_down(VK_CONTROL.0 as i32) {
+                unsafe { self.undo_while_editing(); }
+                return;
+            }
             if vk == VK_ESCAPE.0 as u32 {
                 self.commit_active_thinking_edit();
                 return;
@@ -5431,7 +5367,13 @@ impl OverlaySession {
         }
 
         // Kết xuất Tooltip độ trễ tự nhiên + hiệu ứng mờ dần (Fade-in / Fade-out) mượt chuẩn Windows 11!
-        self.draw_active_tooltip_faded(hdc_back);
+        if self.notes_from_ocr && !self.unified() {
+            self.draw_review_controls(hdc_back);
+        }
+        self.draw_context_guide(hdc_back);
+        if self.guide_rect.right == 0 && self.tooltip_hover_start_ms > self.guide_start {
+            self.draw_active_tooltip_faded(hdc_back);
+        }
 
         self.last_painted_box = self.compute_current_dirty_box();
 
@@ -5902,7 +5844,8 @@ impl OverlaySession {
                 let f_txt = make_fluent_text_font(sc(13), FW_NORMAL.0 as i32);
                 let old_f = SelectObject(hdc, f_icon);
 
-                for b in &self.post_buttons {
+                for idx in 0..self.post_buttons.len() {
+                    let b=&self.post_buttons[idx];
                     match b.visual {
                         PostBtnVisual::Win11IconBtn => {
                             let fg = if !b.gate.enabled {
@@ -5910,6 +5853,10 @@ impl OverlaySession {
                             } else {
                                 th.text_primary
                             };
+                            if matches!(b.id,PostBarBtnId::BlurManual|PostBarBtnId::ToggleEditor|PostBarBtnId::Shape(_)|PostBarBtnId::Freehand|PostBarBtnId::Palette) {
+                                self.editor_icon(b.id,b.rect,fg);
+                                continue;
+                            }
                             if b.id == PostBarBtnId::ToggleToolThinking {
                                 draw_thinking_cloud_button_glyph(
                                     self.back_dib.as_mut_slice(),
@@ -6776,7 +6723,12 @@ impl OverlaySession {
                     draw_v_divider(buf, vw, vh, div2_x, div_y0, div_y1, th.divider);
                 }
             } else if self.top_buttons.len() >= 6 {
-                let div2_x = self.top_buttons[3].rect.right + sc(6);
+                let mode = self.top_buttons[2].rect;
+                let features = RECT {right:self.top_buttons[5].rect.right,..self.top_buttons[3].rect};
+                for group in [mode,features] {
+                    fill_round_rect_aa(buf,vw,vh,group,r5,th.subtle_track,None);
+                }
+                let div2_x = mode.right + sc(6);
                 let div3_x = self.top_buttons[5].rect.right + sc(6);
                 draw_v_divider(buf, vw, vh, div2_x, div_y0, div_y1, th.divider);
                 draw_v_divider(buf, vw, vh, div3_x, div_y0, div_y1, th.divider);
@@ -6894,7 +6846,10 @@ impl OverlaySession {
                     }
                 }
             }
-            if b.id == TopBarBtnId::ToggleAdjust && self.config.freeze_and_adjust && b.gate.enabled {
+            if b.id == TopBarBtnId::ToggleAdjust {
+                    toolbar::edit_icon(buf,vw,vh,b.rect,scale,if b.gate.enabled {th.text_primary}else{th.text_disabled},th.subtle_track);
+                }
+                if b.id == TopBarBtnId::ToggleAdjust && self.config.freeze_and_adjust && !self.instant_ocr_mode && b.gate.enabled {
                     let ind_w = sc(12);
                     let ind_h = sc(3).max(2);
                     let bcx = (b.rect.left + b.rect.right) / 2;
@@ -6962,7 +6917,7 @@ impl OverlaySession {
                     draw_centered_glyph(hdc, "\u{E70D}", chev_part);
                     SelectObject(hdc, f_icon);
                 }
-                TopBarBtnId::ToggleAdjust => draw_centered_glyph(hdc, "\u{E7A8}", b.rect),
+                TopBarBtnId::ToggleAdjust => {},
                 TopBarBtnId::ColorPicker => draw_centered_glyph(hdc, "\u{EF3C}", b.rect),
                 TopBarBtnId::TextExtractor => draw_centered_glyph(hdc, "\u{EE6F}", b.rect),
                 TopBarBtnId::Close => draw_centered_glyph(hdc, "\u{E711}", b.rect),
@@ -7266,6 +7221,18 @@ unsafe extern "system" fn overlay_wnd_proc(
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
     let sess = &mut *ptr;
+    // Text services can update the EDIT directly, without a keyboard message.
+    if msg == windows::Win32::UI::WindowsAndMessaging::WM_COMMAND
+        && (wparam.0 >> 16) & 0xffff == 0x0300 // EN_CHANGE
+        && lparam.0 != 0 && lparam.0 == sess.text_edit_hwnd.0 as isize
+    {
+        sess.pull_text_from_edit_hwnd();
+        return LRESULT(0);
+    }
+    if msg == WM_TIMER && wparam.0 == toolbar::TIMER_GUIDE {
+        sess.guide_tick();
+        return LRESULT(0);
+    }
     if let Some(result) = sess.review_input(msg, wparam, lparam) {
         return result;
     }
@@ -7305,7 +7272,7 @@ unsafe extern "system" fn overlay_wnd_proc(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            if sess.review.is_some() {
+            if sess.review.is_some() && !sess.notes_from_ocr {
                 sess.paint_review(hdc);
             } else {
                 sess.paint(hdc, ps.rcPaint);
@@ -7345,6 +7312,7 @@ unsafe extern "system" fn overlay_wnd_proc(
             } else if sess.phase == OverlayPhase::AdjustingSelection
                 && pt_in_rect(pt, &sess.post_grip_rect)
             {
+                if sess.notes_from_ocr { return LRESULT(0); }
                 sess.config.post_bar_anchor = None;
                 persist_bar_positions_only(sess.config.top_bar_anchor, sess.config.post_bar_anchor);
                 sess.rebuild_post_bar_layout();
@@ -7488,6 +7456,7 @@ unsafe extern "system" fn overlay_wnd_proc(
             crate::hotkey_hook::HotkeyManager::set_active_overlay_hwnd(None);
             let _ = KillTimer(hwnd, TIMER_GLOW_PULSE);
             let _ = KillTimer(hwnd, TIMER_RECORD_SWITCH);
+            let _ = KillTimer(hwnd, toolbar::TIMER_GUIDE);
             let _ = KillTimer(hwnd, TIMER_TOOLTIP_ANIM);
             let _ = KillTimer(hwnd, TIMER_CARET_BLINK);
             let _ = KillTimer(hwnd, TIMER_CLIPBOARD_SYNC);
@@ -7518,6 +7487,26 @@ unsafe extern "system" fn overlay_wnd_proc(
     }
 }
 
+// A Vietnamese IME may replace the preceding syllable without sending
+// another WM_CHAR. Sync the Unicode EDIT buffer after the native procedure.
+fn note_edit_changed(msg: u32) -> bool {
+    matches!(msg, WM_CHAR | WM_KEYDOWN | WM_KEYUP | WM_PASTE | WM_CUT | WM_CLEAR
+        | 0x000C | 0x00C2 | 0x0304 | 0x00C7 // WM_SETTEXT, EM_REPLACESEL, WM_UNDO, EM_UNDO
+        | 0x010E | 0x010F | 0x0286) // IME end/composition/char
+}
+
+unsafe fn undo_note_text(edit: HWND) -> bool {
+    const EM_CANUNDO: u32 = 0x00C6;
+    const WM_UNDO: u32 = 0x0304;
+    const EM_EMPTYUNDOBUFFER: u32 = 0x00CD;
+    if SendMessageW(edit, EM_CANUNDO, WPARAM(0), LPARAM(0)).0 == 0 {
+        return false;
+    }
+    SendMessageW(edit, WM_UNDO, WPARAM(0), LPARAM(0));
+    SendMessageW(edit, EM_EMPTYUNDOBUFFER, WPARAM(0), LPARAM(0));
+    true
+}
+
 unsafe extern "system" fn annot_edit_subclass_proc(
     edit_hwnd: HWND,
     msg: u32,
@@ -7535,7 +7524,12 @@ unsafe extern "system" fn annot_edit_subclass_proc(
         None
     };
 
-    if msg == WM_KEYDOWN {
+    match msg {
+        0x010D => sess.composing_note = true, // WM_IME_STARTCOMPOSITION
+        0x010E | 0x0008 => sess.composing_note = false, // end or focus lost
+        _ => {}
+    }
+    if msg == WM_KEYDOWN && !sess.composing_note {
         let vk = wparam.0 as u32;
         if vk == VK_ESCAPE.0 as u32 {
             sess.commit_active_thinking_edit();
@@ -7545,6 +7539,12 @@ unsafe extern "system" fn annot_edit_subclass_proc(
             sess.commit_active_thinking_edit();
             return LRESULT(0);
         }
+        if vk == 0x5A && is_vk_down(VK_CONTROL.0 as i32) {
+            // Classic EDIT has a single undo slot: a second WM_UNDO would
+            // toggle redo instead of reaching the annotation history.
+            sess.undo_while_editing();
+            return LRESULT(0);
+        }
         if vk == 0x41 && is_vk_down(VK_CONTROL.0 as i32) {
             let _ = SendMessageW(edit_hwnd, EM_SETSEL_MSG, WPARAM(0), LPARAM(-1));
             if !sess.closing {
@@ -7552,9 +7552,9 @@ unsafe extern "system" fn annot_edit_subclass_proc(
             }
             return LRESULT(0);
         }
-    } else if msg == WM_CHAR {
+    } else if msg == WM_CHAR && !sess.composing_note {
         let ch = wparam.0 as u32;
-        if ch == 0x1B || ch == 0x01 || (ch == 0x0D && !is_vk_down(VK_SHIFT.0 as i32)) {
+        if ch == 0x1A || ch == 0x1B || ch == 0x01 || (ch == 0x0D && !is_vk_down(VK_SHIFT.0 as i32)) {
             return LRESULT(0);
         }
     }
@@ -7565,19 +7565,7 @@ unsafe extern "system" fn annot_edit_subclass_proc(
         DefWindowProcW(edit_hwnd, msg, wparam, lparam)
     };
 
-    if matches!(
-        msg,
-        WM_CHAR
-            | WM_KEYDOWN
-            | WM_KEYUP
-            | WM_PASTE
-            | WM_CUT
-            | WM_CLEAR
-            | 0x010E
-            | 0x010F
-            | 0x0286
-    ) && !sess.closing
-    {
+    if note_edit_changed(msg) && !sess.closing {
         sess.pull_text_from_edit_hwnd();
     }
 
@@ -7782,4 +7770,49 @@ fn embedded_ocr_reads_synthetic_capture() {
         let tiny=crate::text_blur::recognize(crate::config::OcrEngine::ViSynth,dib.as_slice(),400,100).unwrap();
         assert!(tiny.iter().any(|r|r.left<170 && r.right>115));
     }
+}
+
+
+#[test]
+fn note_edit_syncs_unicode_replacements_and_undo() {
+    for msg in [0x00C2,0x000C,0x0304,0x010F,0x010E,0x0286,WM_CHAR,WM_PASTE] {
+        assert!(note_edit_changed(msg));
+    }
+    let text="Ghi chú: Đã sửa tiếng Việt";
+    let (out,_,end)=map_crlf_utf16_sel_to_lf_bytes(text,0,text.encode_utf16().count());
+    assert_eq!(out,text);
+    assert_eq!(end,text.len());
+    assert!(!note_edit_changed(EM_GETSEL_MSG));
+}
+
+
+#[test]
+fn unicode_edit_accepts_vietnamese_and_yields_to_object_undo() {
+    unsafe {
+        let cls: Vec<u16> = "EDIT".encode_utf16().chain([0]).collect();
+        let edit = CreateWindowExW(
+            Default::default(), PCWSTR(cls.as_ptr()), PCWSTR::null(),
+            WINDOW_STYLE(WS_POPUP.0 | ES_MULTILINE as u32), 0, 0, 260, 90,
+            HWND::default(), None, GetModuleHandleW(None).unwrap(), None,
+        ).unwrap();
+        let vi = "Tiếng Việt: đường, ở, ắ, ễ, ộ";
+        let wide: Vec<u16> = vi.encode_utf16().chain([0]).collect();
+        SendMessageW(edit, 0x00C2, WPARAM(1), LPARAM(wide.as_ptr() as isize));
+        let mut buf = [0u16; 100];
+        let len = GetWindowTextW(edit, &mut buf);
+        let text = String::from_utf16_lossy(&buf[..len as usize]);
+        let undone = undo_note_text(edit);
+        let empty = GetWindowTextLengthW(edit) == 0;
+        let yields = !undo_note_text(edit);
+        let _ = DestroyWindow(edit);
+        assert_eq!(text, vi);
+        assert!(undone && empty && yields);
+    }
+}
+
+#[test]
+fn guide_holds_for_five_seconds_then_fades() {
+    assert_eq!(toolbar::opacity(5000), 1.0);
+    assert!((0.1..0.9).contains(&toolbar::opacity(5150)));
+    assert_eq!(toolbar::opacity(5350), 0.0);
 }
