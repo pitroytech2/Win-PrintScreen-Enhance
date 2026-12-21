@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Nâng cấp trình chụp và quay màn hình của Windows 11 nhanh hơn, thông minh hơn nhưng vẫn giữ nguyên giao diện và luồng hậu kỳ quen thuộc như mặc định.</b></p>
+  <p><b>Nhấp để chụp cửa sổ, kéo để chụp vùng. Làm mờ chữ, ghi chú và quay màn hình ngay trên Windows 11.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.4-107C10?style=flat-square&logo=github" alt="Release v1.0.4" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.5%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.5 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -46,26 +46,27 @@
 
 ## Giới thiệu
 
-Công cụ mặc định của Windows 11 làm hậu kỳ rất tốt (**Snipping Tool** nhận diện chữ OCR chuẩn, **Video Trim** cắt video nhanh, đơn giản và các trình chỉnh sửa cơ bản rất dễ dùng), điểm yếu duy nhất là thiếu tính năng chọn đối tượng thông minh, chụp nhiều cửa sổ cũng như thiếu nhiều cài đặt để người dùng tùy chỉnh theo ý mình.
+Anh em có hay bấm `Print Screen`, định chụp một cửa sổ rồi lại đổi ý, chỉ muốn lấy một góc nhỏ? Đó là lý do mình làm **Win PrintScreen Enhance**. Nhấp để chụp cả cửa sổ, kéo để chụp một vùng. Không cần quay lên thanh công cụ đổi chế độ.
 
-**Win PrintScreen Enhance** giải quyết tất cả các vấn đề đó, và giữ nguyên phần hậu kỳ vốn đang rất tốt của Windows.
+Mình vẫn thích cách Windows cho sửa ảnh và cắt video sau khi chụp, nên giữ lại phần đó. Anh em có thể ghi chú, làm mờ chữ ngay trên ảnh rồi mở tiếp trong **Snipping Tool**, hoặc mở bản quay trong **Video Trim** để cắt đoạn thừa.
 
-SmartSnip chạy trực tiếp từ một tệp EXE Windows viết bằng Rust, nhúng sẵn hai mô hình OCR.
+**Miễn phí 100%**, viết bằng Rust. [Tải một file EXE](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) khoảng 13 MB, mở là chạy, có sẵn OCR ngoại tuyến.
 
-## Điểm nâng cấp chính
+## Anh em dùng được gì?
 
-**v1.0.2 · Làm mờ chữ ngoại tuyến:** Chọn biểu tượng OCR nền pixel xám cạnh ống hút màu trên thanh chụp ảnh, chọn cửa sổ hoặc kéo vùng. Ảnh đóng băng; kéo qua chữ để làm mờ từng từ, có thể quét nhiều lần. Ctrl+Z hoàn tác, Enter tiếp tục sau khi đã che ít nhất một từ, Esc hủy. Xem lại ảnh vì OCR có thể bỏ sót chữ hoặc nhận nhầm chi tiết hình ảnh.
+- **Smart Select cho cả chụp và quay.** Rê chuột đến cửa sổ nào, viền sáng sẽ ôm lấy cửa sổ đó. Lăn chuột để chọn khung nhỏ bên trong, hoặc kéo để tự chọn vùng.
+- **Làm mờ chữ bằng OCR.** Muốn khoe giao diện tài khoản mà không lộ email? Bật nút OCR khoanh đỏ bên dưới rồi chụp. Trong **Auto**, kéo qua cả vùng có chữ lẫn ảnh. App tìm chữ và số để làm mờ, thay vì làm mờ cả avatar và biểu tượng. Kiểm tra lại trước khi chia sẻ; nếu sót chữ, giữ chuột phải và rê cọ qua chỗ đó.
+- **Gộp nhiều cửa sổ vào một ảnh.** Ví dụ, muốn gửi cả thông báo lỗi và cửa sổ cài đặt mà không chụp luôn màn hình nền? Trong Chụp thông minh hoặc Chụp cửa sổ, giữ `Ctrl`, nhấp từng cửa sổ rồi nhấn `Enter`. Phần ngoài các cửa sổ được chọn sẽ trong suốt.
+- **Góc bo và bóng đổ.** Làm sạch phần nền thừa ở góc cửa sổ Windows 11, chọn nền trắng hoặc trong suốt, giữ hoặc bỏ bóng đổ.
+- **Ghi chú nhanh.** Khoanh tròn, vẽ khung, vẽ tay hoặc kéo một bong bóng ghi chú từ đúng chỗ cần chỉ. Có thể mở thanh này ngay sau khi làm mờ chữ.
+- **Quay màn hình MP4.** Dùng Smart Select để chọn vùng quay theo cửa sổ. Chọn thu âm thanh máy, mic hoặc cả hai, bật/tắt con trỏ và tạm dừng khi cần.
+- **Tiện ích nhỏ.** Dùng kính lúp để lấy mã màu HEX, đặt phím tắt riêng cho từng chế độ và chọn cách đặt tên file tự lưu.
 
-**Auto / Tự xóa:** Quét chữ lần hai để tăng độ mờ (Mịn thêm một lượt, Pixel gấp đôi cạnh ô). Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Kéo thanh cạnh Tự xóa để chỉnh đường kính đầu tẩy (8–64 DIP). Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
+<p align="center">
+  <img src="../assets/ocr-guide.png" width="580" alt="Nút OCR được khoanh đỏ trên thanh Chụp thông minh" />
+</p>
 
-**Cài đặt → OCR:** Auto (mặc định khi cài mới) ưu tiên dò vị trí chữ. Chọn RustO Tiny hoặc VI Synth nếu cần nhận dạng nội dung. Chọn Từng từ / Liền khối để nối các từ gần nhau cùng dòng. Chọn Mịn hoặc ô pixel 4, 8, 12, 16 px. Có thể bật OCR khi chụp và ẩn hướng dẫn. [Đo trên ảnh mẫu](OCR_BENCHMARK.md).
-
-- **Smart Select (cho cả Chụp ảnh & Quay phim):** Đưa chuột tới đâu tự bắt cửa sổ tới đó — nhấp 1 lần chọn cửa sổ, lăn chuột thu vào khung con, hoặc nhấn kéo để quét vùng tự do mà không cần đổi chế độ trước.
-- **`Ctrl + Click` chụp gộp nhiều cửa sổ:** Giữ `Ctrl` nhấp chọn nhiều cửa sổ rồi nhấn `Enter`, toàn bộ phần nền thừa bên ngoài tự động trong suốt 100%.
-- **Xử lý góc bo tròn cửa sổ:** Tự tách sạch 4 góc nền tối của cửa sổ Windows 11 sang trong suốt (hoặc trắng), tùy chọn giữ/bỏ bóng đổ.
-- **Ghi chú nhanh ngay sau khi chụp:** Khoanh vùng (khung vuông, khung tròn, vẽ tay tự do) ngay khi vừa chọn vùng xong, kéo chèn hộp chữ đám mây **Thinking Box** từ đúng điểm cần chỉ và tiến/lùi thao tác bằng `Ctrl + Z` / `Ctrl + Shift + Z`.
-- **Quay màn hình MP4 tích hợp sẵn:** Nén phần cứng H.264/AAC (thu Loa máy + Mic, tạm dừng không lệch tiếng, bật/tắt trỏ chuột); dừng quay tự lưu vào `Videos\Screen Recordings`, chép Clipboard và mở thẳng **Video Trim**.
-- **Tiện ích bổ sung vừa đủ:** Chụp ảnh kèm con trỏ chuột, 6 phím tắt riêng từng chế độ (nhận cả trên cửa sổ Admin), ống hút màu `#HEX`, 4 kiểu đặt tên tệp tự lưu, tùy chỉnh màu viền/nét đứt/Glow riêng cho chụp và quay, tạm dừng hoặc thoát là trả lại ngay phím gốc cho Windows.
+**Mẹo:** Quét lại cùng một vùng chữ tối đa **5 lần** để tăng độ mờ. Chọn **Tự xóa** để chỉnh cỡ cọ. Trong **Cài đặt → OCR**, chọn làm mờ từng từ hoặc liền khối, kiểu Mịn hoặc Pixel (4, 8, 12, 16 px).
 
 ## Giao diện thực tế
 
@@ -98,20 +99,14 @@ SmartSnip chạy trực tiếp từ một tệp EXE Windows viết bằng Rust, 
   </tr>
 </table>
 
-## So sánh với trình chụp gốc Windows 11
+## Phím tắt khi làm mờ chữ
 
-| Hạng mục | Trình chụp gốc Windows 11 | Win PrintScreen Enhance |
-| :--- | :--- | :--- |
-| **Tốc độ mở màn hình chụp / quay** | Trễ `300 - 900 ms` | Mở ngay `< 5 ms` từ bộ nhớ đệm |
-| **Chọn vùng chụp ảnh & quay phim** | Bắt chọn chế độ hoặc tự kẻ khung thủ công | **Smart Select** cho cả Ảnh & Video: nhấp chọn cửa sổ, lăn chọn vùng con, kéo quét vùng tự do |
-| **Chụp nhiều cửa sổ cùng lúc** | Không hỗ trợ | **Giữ `Ctrl` + Click** chọn nhiều cửa sổ, phần nền bên ngoài tự động trong suốt 100% |
-| **Quay màn hình (`MP4`)** | Chỉ kẻ vùng chữ nhật thủ công | Smart Select bắt cửa sổ/vùng + nén phần cứng H.264/AAC + Loa/Mic + bật/tắt trỏ chuột + mở thẳng **Video Trim** |
-| **Góc bo tròn & đổ bóng cửa sổ** | Dễ dính 4 góc nền tối phía sau cửa sổ | Tự tách sạch 4 góc sang trong suốt hoặc trắng; tùy chọn giữ / bỏ bóng đổ |
-| **Căn chỉnh biên & khung viền** | Viền cố định, không chỉnh lại sau khi nhả chuột | Màu viền riêng cho Ảnh/Video, nét liền/nét đứt, Glow `40%`, tùy chọn khung 8 điểm chỉnh biên |
-| **Phím tắt & Khôi phục phím gốc** | Chỉ có phím mở chung | 6 ô phím tắt riêng từng chế độ + Tạm dừng / Thoát trả lại ngay phím gốc cho Windows |
-| **Thư mục lưu & Đặt tên tệp** | 1 kiểu tên cố định | Tách riêng `Pictures\Screenshots` & `Videos\Screen Recordings` + 4 kiểu đặt tên tệp |
-| **Ống hút màu `#HEX`** | Không có | Có sẵn trên thanh chụp kèm kính lúp điểm ảnh |
-| **Dung lượng & RAM chạy nền** | `40 - 90 MB` RAM | 1 tệp `.exe` `~12.07 MiB`, `~8 - 14 MB` RAM, `0%` CPU khi chờ |
+| Thao tác | Kết quả |
+| --- | --- |
+| Giữ chuột phải và rê | Dùng cọ tạm thời, thả ra để trở lại chế độ trước |
+| `Shift` + kéo trong Auto | Che cả vùng, kể cả ảnh và biểu tượng |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Hoàn tác / làm lại |
+| `Enter` / `Esc` | Hoàn tất / hủy |
 
 ## Cài đặt và biên dịch
 
@@ -132,6 +127,8 @@ cd Win-PrintScreen-Enhance
 cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
+
+*Co-work giữa founder AG Carbon, nâng cấp bởi Astra 6.3, Claude ở ngoài bơm đểu.*
 
 ## Giấy phép
 
