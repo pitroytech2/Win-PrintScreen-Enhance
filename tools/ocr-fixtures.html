@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SmartSnip · OCR web fixtures</title>
+<p>Save each image below. List the 12 absolute PNG paths in the file named by SS_WEB_FIXTURES.</p>
+<script>
+const labels = [
+  ..."ở ô ứ ạ đã và số độ về có chữ lỗi gõ để bộ gửi ảnh Việt mới tại".split(" "),
+  ..."0123456789",
+  ..."đi mở Tết muốn hiểu nội Đã Ứng phí tài".split(" "),
+  ..."←→✓×+○□>⋯★"
+];
+for (const font of ["Segoe UI", "Arial", "Tahoma", "Calibri"]) {
+  for (const size of [13, 16, 21]) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 800;
+    canvas.height = 480;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, 800, 240);
+    g.fillStyle = "#181818";
+    g.fillRect(0, 240, 800, 240);
+    g.font = size + "px " + font;
+    for (let i = 0; i < 100; i++) {
+      g.fillStyle = i < 50 ? "#202020" : "#eee";
+      g.fillText(labels[i % 50], 15 + i % 10 * 80, 32 + Math.floor(i / 10) * 48);
+    }
+    const a = document.createElement("a");
+    a.download = "web-" + font + "-" + size + ".png";
+    a.href = canvas.toDataURL();
+    a.append(a.download);
+    document.body.append(a, document.createElement("br"));
+  }
+}
+</script>

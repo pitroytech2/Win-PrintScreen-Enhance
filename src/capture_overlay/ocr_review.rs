@@ -27,7 +27,66 @@ pub(super) struct Review {
     pixel: u32,
 }
 
+// Sorted, disjoint source intervals per row. A later mask only removes
+// the part it covers. Never store an extra screenshot for undo.
+#[derive(Default, Clone)]
+struct Restored(std::collections::BTreeMap<i32, Vec<(i32, i32)>>);
+impl Restored {
+    fn add(&mut self, y: i32, mut l: i32, mut r: i32) {
+        if l >= r {
+            return;
+        }
+        let row = self.0.entry(y).or_default();
+        let i = row.partition_point(|&(_, b)| b < l);
+        let j = row.partition_point(|&(a, _)| a <= r);
+        if j > i {
+            l = l.min(row[i].0);
+            r = r.max(row[j - 1].1);
+        }
+        row.splice(i..j, [(l, r)]);
+    }
+    fn covers_any(&self, r: RECT) -> bool {
+        r.top < r.bottom
+            && self
+                .0
+                .range(r.top..r.bottom)
+                .any(|(_, row)| row.iter().any(|&(a, b)| a < r.right && b > r.left))
+    }
+    fn cover(&mut self, r: RECT) {
+        if self.0.is_empty() || r.top >= r.bottom {
+            return;
+        }
+        for (_, row) in self.0.range_mut(r.top..r.bottom) {
+            let i = row.partition_point(|&(_, b)| b <= r.left);
+            let j = row.partition_point(|&(a, _)| a < r.right);
+            if j <= i {
+                continue;
+            }
+            let left = row[i].0;
+            let right = row[j - 1].1;
+            row.splice(
+                i..j,
+                [(left, r.left), (r.right, right)]
+                    .into_iter()
+                    .filter(|(l, r)| l < r),
+            );
+        }
+    }
+    fn paint(&self, src: &[u8], area: RECT, buf: &mut [u8], stride: usize) {
+        for (&y, row) in &self.0 {
+            for &(x, end) in row {
+                let start =
+                    (((y - area.top) * (area.right - area.left) + x - area.left) as usize) * 4;
+                let dest = (y as usize * stride + x as usize) * 4;
+                let n = (end - x) as usize * 4;
+                buf[dest..dest + n].copy_from_slice(&src[start..start + n]);
+            }
+        }
+    }
+}
+
 struct MaskLevels {
+    restored: Restored,
     levels: Vec<(RECT, usize)>,
     patches: Vec<(RECT, usize)>,
     forced: Vec<RECT>,
@@ -36,16 +95,41 @@ struct MaskLevels {
 
 fn apply_brush_levels(
     levels: &mut Vec<(RECT, usize)>,
+    patches: &[(RECT, usize)],
     words: &[RECT],
     links: &[RECT],
     strength: usize,
 ) {
+    // Compute strengths before applying this stroke. Grazing a neighbour
+    // when filling a gap must not increase that neighbour's pass count.
+    let adjacent = |r: RECT, gap: RECT| {
+        let h = (gap.bottom - gap.top).max(r.bottom - r.top);
+        (r.right == gap.left || r.left == gap.right)
+            && (gap.bottom.min(r.bottom) - gap.top.max(r.top)) * 3 >= h * 2
+    };
+    let local: Vec<_> = links
+        .iter()
+        .map(|gap| {
+            levels
+                .iter()
+                .chain(patches)
+                .filter(|(r, level)| *level > 0 && adjacent(*r, *gap))
+                .map(|(_, level)| *level)
+                .max()
+                .unwrap_or(strength)
+        })
+        .collect();
     for &word in words {
+        if links.iter().any(|gap| adjacent(word, *gap))
+            && levels.iter().any(|&(r, n)| r == word && n > 0)
+        {
+            continue;
+        }
         bump_level(levels, word, strength);
     }
     // A bridge can extend into a word already painted by this same stroke.
     // Keep only the gap, so the overlap doesn't get a second dose.
-    for &link in links {
+    for (&link, strength) in links.iter().zip(local) {
         let mut gaps = vec![link];
         for word in words {
             if word.top > link.top || word.bottom < link.bottom {
@@ -88,7 +172,11 @@ fn bump_level(levels: &mut Vec<(RECT, usize)>, rect: RECT, strength: usize) {
 
 fn hits(word: RECT, s: &Sweep) -> bool {
     let hit = intersect_rect(&word, &s.rect);
-    hit.right > hit.left && hit.bottom > hit.top
+    // Exclude the OCR padding, while preserving a thin deliberate drag.
+    let dx = ((word.right - word.left) / 5).min(2);
+    let dy = ((word.bottom - word.top) / 5).min(2);
+    hit.right.min(word.right - dx) > hit.left.max(word.left + dx)
+        && hit.bottom.min(word.bottom - dy) > hit.top.max(word.top + dy)
 }
 
 // Unlike the PNG crop, keep the DIB alpha bytes intact for exact undo.
@@ -148,12 +236,20 @@ impl Review {
     }
 
     fn erase_at(&mut self, p: POINT, radius: i32) {
+        if self.tool.restoring() {
+            self.tool.restore_at(p, radius, self.area, &self.masked);
+            return;
+        }
         self.tool
             .link(p, self.area, &self.source, &self.masked, radius);
         self.tool
             .stroke(p, self.area, &self.source, &self.words, radius);
     }
     fn preview_erase(&self, buf: &mut [u8], width: usize) {
+        if self.tool.restoring() {
+            self.tool.restore.paint(&self.source, self.area, buf, width);
+            return;
+        }
         if self.tool.pending.is_empty() && self.tool.links.is_empty() {
             return;
         }
@@ -162,10 +258,14 @@ impl Review {
         if !words.is_empty() || !self.tool.links.is_empty() {
             apply_brush_levels(
                 &mut state.levels,
+                &state.patches,
                 &words,
                 &self.tool.links,
                 state.brush_level,
             );
+            for &rect in words.iter().chain(&self.tool.links) {
+                state.restored.cover(rect);
+            }
             self.render_masks(buf, width, state);
         }
     }
@@ -181,12 +281,24 @@ impl Review {
                     .iter()
                     .find(|(r, _)| *r == ink.rect)
                     .map_or(0, |(_, level)| *level);
-                level < MAX_LEVEL && (level > 0 || ink.visible(&protected))
+                (level < MAX_LEVEL || state.restored.covers_any(ink.rect))
+                    && (level > 0 || ink.visible(&protected))
             })
             .map(|ink| ink.rect)
             .collect()
     }
     fn finish_erase(&mut self) -> bool {
+        if self.tool.restoring() {
+            let mut sweep = Sweep::normal(RECT::default());
+            sweep.manual = true;
+            sweep.restore = std::mem::take(&mut self.tool.restore);
+            self.tool.cancel();
+            if sweep.restore.0.is_empty() {
+                return false;
+            }
+            self.commit(sweep);
+            return true;
+        }
         let words = self.brush_words(&self.mask_levels());
         let changed = !words.is_empty() || !self.tool.links.is_empty();
         if changed {
@@ -378,12 +490,9 @@ impl Review {
             // A sixth sweep over saturated text must not consume an Undo.
             if self.sweeps.len() >= MAX_LEVEL && sweep.extra.is_empty() && !self.source.is_empty() {
                 let state = self.mask_levels();
-                if !state
-                    .levels
-                    .iter()
-                    .chain(&state.patches)
-                    .any(|(r, level)| *level < MAX_LEVEL && hits(*r, &sweep))
-                {
+                if !state.levels.iter().chain(&state.patches).any(|(r, level)| {
+                    (*level < MAX_LEVEL || state.restored.covers_any(*r)) && hits(*r, &sweep)
+                }) {
                     return;
                 }
             }
@@ -402,17 +511,37 @@ impl Review {
         let mut brush_level = 1;
         let mut patches: Vec<(RECT, usize)> = Vec::new();
         let mut forced = Vec::new();
+        let mut restored = Restored::default();
         for sweep in &self.sweeps {
+            if !sweep.restore.0.is_empty() {
+                for (&y, row) in &sweep.restore.0 {
+                    for &(l, r) in row {
+                        restored.add(y, l, r);
+                    }
+                }
+                continue;
+            }
+            for &r in sweep.extra.iter().chain(&sweep.brush_words) {
+                restored.cover(r);
+            }
             if sweep.manual {
                 if sweep.brush_words.is_empty() && sweep.extra.is_empty() {
                     // Shift / gesture masks are not text, and must never join text rows.
+                    restored.cover(sweep.rect);
                     forced.push(sweep.rect);
                 } else {
-                    apply_brush_levels(&mut levels, &sweep.brush_words, &sweep.extra, brush_level);
+                    apply_brush_levels(
+                        &mut levels,
+                        &patches,
+                        &sweep.brush_words,
+                        &sweep.extra,
+                        brush_level,
+                    );
                 }
             } else {
                 for (rect, level) in levels.iter_mut().chain(&mut patches) {
                     if hits(*rect, sweep) {
+                        restored.cover(*rect);
                         *level = (*level + 1).min(MAX_LEVEL);
                         brush_level = brush_level.max(*level);
                     }
@@ -425,6 +554,7 @@ impl Review {
             }
         }
         MaskLevels {
+            restored,
             levels,
             patches,
             forced,
@@ -497,6 +627,9 @@ impl Review {
                 masked = regions;
             }
         }
+        state
+            .restored
+            .paint(&self.source, self.area, pixels, stride);
         masked
     }
     fn label(&self, lang: UiLang) -> String {
@@ -532,6 +665,14 @@ impl Review {
                 "Lỗi OCR  ·  Esc để hủy"
             } else {
                 "OCR failed  ·  Esc to cancel"
+            }
+            .into();
+        }
+        if self.tool.restoring() {
+            return if vi {
+                "Bỏ mờ · Rê cọ để khôi phục ảnh gốc"
+            } else {
+                "Unblur · Brush to restore the original image"
             }
             .into();
         }
@@ -571,7 +712,8 @@ impl OverlaySession {
         }
         if let Some(r) = &mut self.review {
             if id != PostBarBtnId::ToggleEditor {
-                r.tool.manual = id == PostBarBtnId::BlurManual;
+                r.tool.manual = id != PostBarBtnId::BlurAuto;
+                r.tool.unblur = id == PostBarBtnId::Unblur;
             }
             r.tool.pointer = None;
             if self.post_bar_rect.right > self.post_bar_rect.left {
@@ -757,7 +899,8 @@ impl OverlaySession {
                         SetCursor(c);
                     }
                 } else if let Some(mode) = eraser::hit(r.tool.bar, r.tool.manual, p) {
-                    r.tool.manual = mode;
+                    r.tool.manual = mode != eraser::Mode::Auto;
+                    r.tool.unblur = mode == eraser::Mode::Unblur;
                     r.tool.pointer = Some(p);
                     if self.notes_from_ocr {
                         self.commit_active_thinking_edit();
@@ -911,6 +1054,7 @@ impl OverlaySession {
                     match wp.0 {
                         0x4D => {
                             r.tool.manual = !r.tool.manual;
+                            r.tool.unblur = false;
                             crosshair();
                         }
                         0x09 => {
@@ -1124,6 +1268,7 @@ impl OverlaySession {
 
         let handle = eraser::grip(bar);
         let mid = eraser::mode_split(bar, r.tool.manual);
+        let restore = eraser::unblur_tab(bar, r.tool.manual);
         let cx = (handle.left + handle.right) / 2;
         let cy = (bar.top + bar.bottom) / 2;
         draw_drag_grip_dots(
@@ -1139,11 +1284,11 @@ impl OverlaySession {
         for manual in [false, true] {
             let tab = RECT {
                 left: if manual { mid } else { handle.right },
-                right: if manual { size_control.left - pad } else { mid },
+                right: if manual { restore.left - pad } else { mid },
                 top: bar.top + pad,
                 bottom: bar.bottom - pad,
             };
-            let active = !self.notes_from_ocr && r.tool.brushing() == manual;
+            let active = !self.notes_from_ocr && !r.tool.restoring() && r.tool.brushing() == manual;
             SetTextColor(dc, fg.to_colorref());
             let name = Tr(self.lang).blur_mode(manual);
             let size = ((if manual { 16. } else { 26. }) * s).round() as i32;
@@ -1172,6 +1317,29 @@ impl OverlaySession {
                 );
             }
             draw_centered_glyph(dc, name, label_rect);
+        }
+        let restore_label = toolbar::unblur_button(
+            dc,
+            buf,
+            self.vw,
+            self.vh,
+            restore,
+            s,
+            &self.theme,
+            self.lang,
+        );
+        if !self.notes_from_ocr && r.tool.restoring() {
+            toolbar::underline(
+                buf,
+                self.vw,
+                self.vh,
+                RECT {
+                    bottom: restore.bottom - pad,
+                    ..restore_label
+                },
+                s,
+                self.theme.accent_indicator,
+            );
         }
         if (hover || self.notes_from_ocr) && ready {
             let tile = RECT {
@@ -1292,7 +1460,14 @@ impl OverlaySession {
                 ring,
                 rad as f32,
                 Rgba::rgba(0, 0, 0, 0),
-                Some((1.5 * s, BLUE)),
+                Some((
+                    1.5 * s,
+                    if r.tool.restoring() {
+                        Rgba::rgb(0, 175, 118)
+                    } else {
+                        BLUE
+                    },
+                )),
             );
         }
         SelectObject(dc, prev);
@@ -1334,6 +1509,7 @@ fn sweep_only_masks_intersecting_words_and_undo_restores_pixels() {
             manual: false,
             extra: vec![],
             brush_words: vec![],
+            restore: Default::default(),
             rect: RECT {
                 left: 1,
                 top: 1,
@@ -1362,6 +1538,7 @@ fn sweep_only_masks_intersecting_words_and_undo_restores_pixels() {
         manual: true,
         extra: vec![],
         brush_words: vec![],
+        restore: Default::default(),
     });
     r.apply(&mut pixels, 10);
     assert_eq!(r.count, 2);
@@ -1375,6 +1552,7 @@ fn sweep_only_masks_intersecting_words_and_undo_restores_pixels() {
         manual: true,
         extra: vec![],
         brush_words: vec![],
+        restore: Default::default(),
     }];
     r.apply(&mut pixels, 10);
     assert_eq!(r.count, 1);
@@ -1847,6 +2025,167 @@ fn bridge_does_not_double_apply_the_same_word() {
         ..word
     };
     let mut levels = vec![(word, 0)];
-    apply_brush_levels(&mut levels, &[word], &[link], 3);
+    apply_brush_levels(&mut levels, &[], &[word], &[link], 3);
     assert_eq!(levels, vec![(word, 3), (RECT { right: 30, ..link }, 3)]);
+}
+
+#[test]
+fn unblur_is_local_and_reversible() {
+    let area = RECT {
+        left: 4,
+        top: 4,
+        right: 52,
+        bottom: 36,
+    };
+    let mut frame: Vec<_> = (0..60 * 40)
+        .flat_map(|i| {
+            let c = ((i % 60) % 5 * 50) as u8;
+            [c, c, c, 255]
+        })
+        .collect();
+    let original = frame.clone();
+    let mut r = Review {
+        area,
+        source: raw_crop(&frame, 60, area),
+        pending: None,
+        words: vec![area],
+        sweeps: vec![],
+        redo: vec![],
+        masked: vec![],
+        drag: None,
+        tool: Default::default(),
+        count: 0,
+        block: true,
+        pixel: 8,
+    };
+    for _ in 0..5 {
+        r.commit(Sweep::normal(area));
+    }
+    r.apply(&mut frame, 60);
+    let blurred = frame.clone();
+    r.tool.manual = true;
+    r.tool.unblur = true;
+    r.tool.start_brush(WM_LBUTTONUP);
+    r.erase_at(POINT { x: 12, y: 18 }, 4);
+    r.erase_at(POINT { x: 34, y: 18 }, 4);
+    r.preview_erase(&mut frame, 60);
+    let preview = frame.clone();
+    assert!(r.finish_erase());
+    r.apply(&mut frame, 60);
+    assert!(frame == preview);
+    for y in 0..40 {
+        for x in 0..60 {
+            let i = (60 * y + x) * 4;
+            if (12..=34).contains(&x) && y == 18 {
+                assert_eq!(frame[i], original[i]);
+            }
+            if y < 14 || y > 22 || x > 38 || x < 8 {
+                assert_eq!(frame[i], blurred[i]);
+            }
+        }
+    }
+    assert!(r.history(false));
+    r.apply(&mut frame, 60);
+    assert!(frame == blurred);
+    assert!(r.history(true));
+    r.apply(&mut frame, 60);
+    assert!(frame == preview);
+    r.commit(Sweep::normal(area));
+    r.apply(&mut frame, 60);
+    assert!(frame == blurred);
+}
+
+#[test]
+fn unblur_clip_cancel_and_right_override() {
+    let mut tool = eraser::Tool::default();
+    tool.manual = true;
+    tool.unblur = true;
+    let area = RECT {
+        left: 7,
+        top: 6,
+        right: 60,
+        bottom: 30,
+    };
+    let p = POINT { x: 7, y: 6 };
+    tool.start_brush(WM_LBUTTONUP);
+    tool.restore_at(p, 12, area, &[]);
+    assert!(tool.restore.0.is_empty());
+    tool.restore_at(p, 12, area, &[area]);
+    assert_eq!(tool.restore.0[&6], [(7, 20)]);
+    tool.restore.cover(RECT {
+        left: 10,
+        right: 16,
+        ..area
+    });
+    assert_eq!(tool.restore.0[&6], [(7, 10), (16, 20)]);
+    tool.cancel();
+    assert!(tool.restore.0.is_empty());
+    tool.start_brush(WM_RBUTTONUP);
+    assert!(!tool.restoring());
+    tool.cancel();
+    assert!(tool.restoring());
+}
+
+#[test]
+#[ignore = "Local annotated SS_OCR_SAMPLES"]
+fn v4_word_sweeps_do_not_hit_neighbour_centres() {
+    let paths = std::env::var_os("SS_OCR_SAMPLES").unwrap();
+    let mut total = 0;
+    for (i, path) in std::env::split_paths(&paths).enumerate().skip(9).take(2) {
+        let mut dec = png::Decoder::new(std::fs::File::open(path).unwrap());
+        dec.set_transformations(png::Transformations::EXPAND);
+        let mut reader = dec.read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        let pixels: Vec<_> = buf[..info.buffer_size()]
+            .chunks_exact(info.color_type.samples())
+            .flat_map(|p| [p[2], p[1], p[0], 255])
+            .collect();
+        let boxes = crate::text_blur::recognize(
+            crate::config::OcrEngine::Auto,
+            &pixels,
+            info.width,
+            info.height,
+        )
+        .unwrap();
+        let labels: Vec<_> = include_str!("../text_blur/coverage.csv")
+            .lines()
+            .skip(1)
+            .filter_map(|line| {
+                let mut c = line.split(',');
+                if c.next()?.parse::<usize>().ok()? != i + 1 {
+                    return None;
+                }
+                c.next()?;
+                let mut num = || c.next()?.parse::<i32>().ok();
+                let (left, right, top) = (num()?, num()?, num()?);
+                Some(RECT {
+                    left,
+                    right,
+                    top,
+                    bottom: top + 1,
+                })
+            })
+            .collect();
+        for &target in &labels {
+            total += 1;
+            let sweep = Sweep::normal(target);
+            let selected: Vec<_> = boxes.iter().filter(|&&b| hits(b, &sweep)).collect();
+            assert!(!selected.is_empty(), "miss {target:?}");
+            for &other in &labels {
+                if target == other {
+                    continue;
+                }
+                let p = POINT {
+                    x: (other.left + other.right) / 2,
+                    y: other.top,
+                };
+                assert!(
+                    !selected.iter().any(|b| pt_in_rect(p, b)),
+                    "{target:?} also selected {other:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(total, 293);
 }

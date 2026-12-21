@@ -2,7 +2,8 @@ use super::*;
 
 pub(super) const BAR_HEIGHT: i32 = 34;
 // Reserve space for the wider layout in either mode so switching never changes DPI.
-const EDITOR_WIDTH: i32 = 26 + 13 * 36 + 48 + 134 + 20 + 16 + 3 * 7;
+pub(super) const UNBLUR_DIP: i32 = 84;
+const EDITOR_WIDTH: i32 = 26 + 13 * 36 + UNBLUR_DIP + 2 + 48 + 134 + 20 + 16 + 3 * 7;
 pub(super) fn bar_scale(mon: RECT, scale: f32) -> f32 {
     scale.min(((mon.right - mon.left - 28) as f32 / EDITOR_WIDTH as f32).max(0.5))
 }
@@ -336,6 +337,7 @@ impl OverlaySession {
                 ControlGate::open(Tr(self.lang).blur_mode(true)),
                 false,
             ),
+            (Unblur, "", ControlGate::open(unblur_name(self.lang)), false),
             (
                 ToggleEditor,
                 "",
@@ -378,6 +380,7 @@ impl OverlaySession {
         let item_width = |id| match id {
             OpenSnipOcr => 134,
             Palette => 46,
+            Unblur => UNBLUR_DIP,
             _ => 34,
         };
         let spacing = |id| match id {
@@ -525,6 +528,86 @@ fn auto_mosaic(buf: &mut [u8], vw: i32, vh: i32, rect: RECT, scale: f32, light: 
                 bottom: cy + edge(row + 1),
             };
             fill_round_rect_aa(buf, vw, vh, tile, 0.0, Rgba::rgb(gray, gray, gray), None);
+        }
+    }
+}
+
+fn unblur_name(lang: UiLang) -> &'static str {
+    match lang {
+        UiLang::Vi => "Bỏ mờ",
+        UiLang::En => "Unblur",
+    }
+}
+
+// Both toolbars select the normal text font before drawing this button.
+pub(super) unsafe fn unblur_button(
+    dc: HDC,
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    r: RECT,
+    s: f32,
+    theme: &FluentTheme,
+    lang: UiLang,
+) -> RECT {
+    let name = unblur_name(lang);
+    let size = (16. * s).round() as i32;
+    let gap = (5. * s).round() as i32;
+    let width = measure_text_px(dc, name);
+    let left = (r.left + r.right - size - gap - width) / 2;
+    unblur_icon(
+        buf,
+        w,
+        h,
+        RECT {
+            left,
+            right: left + size,
+            ..r
+        },
+        s,
+        theme,
+    );
+    let text = RECT {
+        left: left + size + gap,
+        right: left + size + gap + width,
+        ..r
+    };
+    draw_centered_glyph(dc, name, text);
+    text
+}
+
+fn unblur_icon(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, theme: &FluentTheme) {
+    mosaic_icon(buf, w, h, r, s, theme.text_primary);
+    let x = (r.left + r.right) / 2;
+    let y = (r.top + r.bottom) / 2;
+    let rad = (7.5 * s).round() as i32;
+    for (width, color) in [
+        (
+            2.0,
+            if theme.is_light {
+                Rgba::rgb(250, 250, 250)
+            } else {
+                Rgba::rgb(38, 38, 38)
+            },
+        ),
+        (0.92, theme.text_primary),
+    ] {
+        let d = (width * s).round().max(1.) as i32;
+        for i in -rad..=rad {
+            fill_round_rect_aa(
+                buf,
+                w,
+                h,
+                RECT {
+                    left: x + i - d,
+                    right: x + i + d,
+                    top: y - i - d,
+                    bottom: y - i + d,
+                },
+                d as f32,
+                color,
+                None,
+            );
         }
     }
 }

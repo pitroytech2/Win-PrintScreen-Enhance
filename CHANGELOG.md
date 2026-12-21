@@ -2,6 +2,37 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.6] - 2026-12-21
+
+### New
+
+- Use the **Unblur** brush to restore parts of the original screenshot while editing.
+
+### Improvements
+
+- Improved OCR detection of Vietnamese diacritics, digits and text on colored backgrounds.
+- Made single-word selection more precise to reduce accidental blurring of images and icons.
+- The manual brush now connects adjacent text regions and matches their blur strength.
+- Improved preservation of button backgrounds and borders.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.6</b></summary>
+
+### Tính năng mới
+
+- Thêm cọ **Bỏ mờ (Unblur)**, cho phép khôi phục từng phần ảnh đã làm mờ ngay trong quá trình chỉnh sửa.
+
+### Cải tiến
+
+- Nâng cấp OCR, cải thiện khả năng nhận diện tiếng Việt có dấu, chữ số và văn bản trên nền màu.
+- Tăng độ chính xác khi quét chọn từng từ, hạn chế làm mờ nhầm hình ảnh và biểu tượng.
+- Cải tiến cọ làm mờ thủ công, tự động nối các vùng chữ liền kề và đồng bộ độ mờ.
+- Cải thiện khả năng giữ nguyên nền và đường viền của các nút giao diện.
+
+</details>
+
+---
+
 ## [v1.0.5] - 2026-12-21
 
 - Made small layout improvements to the Quick notes and OCR text blur toolbars.

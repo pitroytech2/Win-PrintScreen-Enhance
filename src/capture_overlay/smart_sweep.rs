@@ -6,6 +6,7 @@ pub(super) struct Sweep {
     pub manual: bool,
     pub extra: Vec<RECT>,
     pub brush_words: Vec<RECT>,
+    pub(super) restore: Restored,
 }
 impl Sweep {
     pub fn normal(rect: RECT) -> Self {
@@ -14,6 +15,7 @@ impl Sweep {
             manual: false,
             extra: vec![],
             brush_words: vec![],
+            restore: Default::default(),
         }
     }
 }

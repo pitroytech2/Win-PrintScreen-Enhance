@@ -578,3 +578,51 @@ fn contains_point(boxes: &[RECT], x: i32, y: i32) -> bool {
         .iter()
         .any(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
+
+// Like the overlay, measure the boxes, not the transcription.
+#[test]
+#[ignore = "Local WebHarness PNGs listed in SS_WEB_FIXTURES"]
+fn web_short_words() {
+    let mut missed = [0usize; 3];
+    let mut samples = 0;
+    for path in std::fs::read_to_string(std::env::var_os("SS_WEB_FIXTURES").unwrap())
+        .unwrap()
+        .lines()
+    {
+        let mut dec = png::Decoder::new(std::fs::File::open(path).unwrap());
+        dec.set_transformations(png::Transformations::EXPAND);
+        let mut rd = dec.read_info().unwrap();
+        let mut buf = vec![0; rd.output_buffer_size()];
+        let info = rd.next_frame(&mut buf).unwrap();
+        assert_eq!((info.width, info.height), (800, 480));
+        let data: Vec<_> = buf[..info.buffer_size()]
+            .chunks_exact(info.color_type.samples())
+            .flat_map(|p| [p[2], p[1], p[0], 255])
+            .collect();
+        let boxes = recognize(OcrEngine::Auto, &data, 800, 480).unwrap();
+        for cell in 0..100 {
+            let (x, y) = (cell % 10 * 80, cell / 10 * 48);
+            let bg = if y < 240 { 255 } else { 24 };
+            let (mut ink, mut hits) = (0, 0);
+            for v in y..y + 48 {
+                for u in x..x + 80 {
+                    if data[(v * 800 + u) * 4 + 1].abs_diff(bg) > 80 {
+                        ink += 1;
+                        hits += usize::from(contains_point(&boxes, u as i32, v as i32));
+                    }
+                }
+            }
+            assert!(ink > 0);
+            let group = match cell % 50 {
+                40.. => 2,
+                20..30 => 1,
+                _ => 0,
+            };
+            missed[group] += usize::from(if group == 2 { hits > 0 } else { hits < ink });
+        }
+        samples += 1;
+    }
+    assert_eq!(samples, 12);
+    println!("Web: missed words/digits and symbols hit: {missed:?}");
+    assert!(missed[0] < 57 && missed[1] <= 5 && missed[2] < 35);
+}

@@ -1,5 +1,7 @@
-pub(crate) mod solo;
 pub(crate) mod glyph;
+mod hybrid;
+pub(crate) mod solo;
+pub(crate) mod surface;
 use crate::config::OcrEngine;
 use glyph::{glyph_logit, isolated_glyphs};
 use rusto_core::{engine::TextDetector, InitializeConfig, Mat};
@@ -9,13 +11,23 @@ type ResultBoxes = Result<Vec<RECT>, Box<dyn std::error::Error>>;
 
 pub fn recognize(engine: OcrEngine, pixels: &[u8], w: u32, h: u32) -> ResultBoxes {
     match engine {
-        OcrEngine::Auto => match locate(pixels, w, h) {
-            Ok(regions) if !regions.is_empty() => Ok(regions),
-            // No usable glyphs: let a recognizer judge the original boxes.
-            // If the first pass failed entirely, retry with a new Tiny session.
-            Ok(_) => read_words(pixels, w, h, true).or_else(|_| read_words(pixels, w, h, false)),
-            Err(_) => read_words(pixels, w, h, false),
-        },
+        OcrEngine::Auto => {
+            let mut boxes = match locate(pixels, w, h) {
+                Ok(regions) if !regions.is_empty() => Ok(regions),
+                // No usable glyphs: let a recognizer judge the original boxes.
+                // If the first pass failed entirely, retry with a new Tiny session.
+                Ok(_) => {
+                    let mut backup = read_words(pixels, w, h, true)
+                        .or_else(|_| read_words(pixels, w, h, false))?;
+                    hybrid::validate(pixels, w as usize, &mut backup);
+                    Ok(backup)
+                }
+                Err(_) => read_words(pixels, w, h, false),
+            }?;
+            hybrid::exclude_controls(pixels, w as usize, &mut boxes);
+            hybrid::split_words(pixels, w as usize, &mut boxes);
+            Ok(boxes)
+        }
         OcrEngine::Tiny => read_words(pixels, w, h, false),
         OcrEngine::ViSynth => {
             read_words(pixels, w, h, true).or_else(|_| read_words(pixels, w, h, false))
@@ -45,6 +57,7 @@ fn locate(pixels: &[u8], w: u32, h: u32) -> ResultBoxes {
             .collect();
         let mat = Mat::from_rgb_stride(w, h, w as usize * 3, &rgb)?;
         let mut out = vec![];
+        let mut rejected = vec![];
         for quad in detector.run(&mat)?.boxes.unwrap_or_default() {
             let x = quad.map(|p| p.x);
             let y = quad.map(|p| p.y);
@@ -60,9 +73,33 @@ fn locate(pixels: &[u8], w: u32, h: u32) -> ResultBoxes {
                 bottom: max(y).min(h as i32),
             };
             if r.right > r.left && r.bottom > r.top {
+                let before = out.len();
                 refine(pixels, w as usize, r, None, &mut out);
+                if out.len() == before {
+                    let area = RECT {
+                        left: 0,
+                        top: 0,
+                        right: w as i32,
+                        bottom: h as i32,
+                    };
+                    let y = (r.top + r.bottom) / 2;
+                    for x in (r.left..r.right).step_by(12) {
+                        if let surface::Surface::Label(label) =
+                            surface::surface(pixels, area, x, y, 10)
+                        {
+                            if !out.contains(&label) {
+                                out.push(label);
+                            }
+                        }
+                    }
+                    if out.len() == before {
+                        rejected.push(r);
+                    }
+                }
             }
         }
+        hybrid::validate(pixels, w as usize, &mut out);
+        hybrid::refine_boxes(pixels, w as usize, &mut out, rejected);
         Ok(out)
     })?;
     recover_edges(pixels, w as usize, &mut boxes);
@@ -105,27 +142,34 @@ fn unpack_vi(mut bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+fn vi_config(cfg: &mut InitializeConfig, dir: &std::path::Path) -> std::io::Result<()> {
+    let keys = dir.join("vi_dict.txt");
+    cfg.rec.model_path = dir.join("vi.onnx");
+    std::fs::write(
+        &cfg.rec.model_path,
+        unpack_vi(include_bytes!("../assets/vi-synth/vi.pack"))?,
+    )?;
+    std::fs::write(&keys, include_bytes!("../assets/vi-synth/vi_dict.txt"))?;
+    cfg.rec.rec_keys_path = Some(keys);
+    Ok(())
+}
 fn read_words(pixels: &[u8], w: u32, h: u32, vi: bool) -> ResultBoxes {
     use rusto_core::{engine::RustO, DetectTextResult, OcrRunOptions, OutputGranularity};
     let dir = tempfile::tempdir()?;
     let mut cfg = detector_config(dir.path())?;
-    let keys = dir.path().join("dict.txt");
     if vi {
-        cfg.rec.model_path = dir.path().join("vi.onnx");
-        std::fs::write(
-            &cfg.rec.model_path,
-            unpack_vi(include_bytes!("../assets/vi-synth/vi.pack"))?,
-        )?;
-        std::fs::write(&keys, include_bytes!("../assets/vi-synth/vi_dict.txt"))?;
+        vi_config(&mut cfg, dir.path())?;
     } else {
+        let keys = dir.path().join("dict.txt");
+
         cfg.rec.model_path = dir.path().join("rec.rten");
         std::fs::write(
             &cfg.rec.model_path,
             include_bytes!("../assets/ppocrv6-tiny/rec.rten"),
         )?;
         std::fs::write(&keys, include_bytes!("../assets/ppocrv6-tiny/dict.txt"))?;
+        cfg.rec.rec_keys_path = Some(keys);
     }
-    cfg.rec.rec_keys_path = Some(keys);
     let mut ocr = RustO::initialize(cfg)?;
     let opts = OcrRunOptions {
         output: OutputGranularity::Lines,
@@ -153,7 +197,18 @@ fn read_words(pixels: &[u8], w: u32, h: u32, vi: bool) -> ResultBoxes {
                         pixels,
                         w as usize,
                         r,
-                        Some(item.text.chars().count()),
+                        if vi
+                            && item.text.chars().count() == 1
+                            && item.text.chars().any(|c| {
+                                matches!(c, 'À'..='ỹ')
+                                    && c.is_alphabetic()
+                                    && (c <= 'ư' || c >= 'Ạ')
+                            })
+                        {
+                            None
+                        } else {
+                            Some(item.text.chars().count())
+                        },
                         &mut boxes,
                     );
                 }

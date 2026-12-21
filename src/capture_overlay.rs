@@ -148,6 +148,7 @@ struct ModeMenuItemBox {
 enum PostBarBtnId {
     BlurAuto,
     BlurManual,
+    Unblur,
     ToggleEditor,
     Shape(HighlightShape),
     Freehand,
@@ -4066,7 +4067,7 @@ impl OverlaySession {
         self.restart_guide();
         if btn_id != PostBarBtnId::Palette {self.palette_open=false;}
         match btn_id {
-            PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual | PostBarBtnId::ToggleEditor => {
+            PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual | PostBarBtnId::Unblur | PostBarBtnId::ToggleEditor => {
                 self.switch_to_blur(btn_id);
             }
             PostBarBtnId::Shape(shape) => self.handle_annot_sub_click(AnnotSubAction::SelectHighlightShape(shape)),
@@ -5829,6 +5830,13 @@ impl OverlaySession {
                             } else {
                                 th.text_primary
                             };
+                            if b.id == PostBarBtnId::Unblur {
+                                SelectObject(hdc, f_txt);
+                                SetTextColor(hdc, fg.to_colorref());
+                                toolbar::unblur_button(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, s, &th, self.lang);
+                                SelectObject(hdc, f_icon);
+                                continue;
+                            }
                             if matches!(b.id, PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual) {
                                 toolbar::blur_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, s, &th,
                                     b.id == PostBarBtnId::BlurManual);
@@ -7829,7 +7837,10 @@ fn exercise_overlay_close(rounds: usize) {
                 session.rebuild_post_bar_layout();
                 let button = |id| session.post_buttons.iter().find(|b| b.id == id).unwrap().rect;
                 let gap = (6. * session.post_bar_scale).round() as i32;
-                assert!(button(PostBarBtnId::BlurManual).right < session.post_divider3_x - gap);
+                let unblur = button(PostBarBtnId::Unblur);
+                assert!(button(PostBarBtnId::BlurManual).right <= unblur.left);
+                assert!(unblur.right - unblur.left >= (80. * session.post_bar_scale) as i32);
+                assert!(unblur.right < session.post_divider3_x - gap);
                 assert!(button(PostBarBtnId::ToggleEditor).left > session.post_divider3_x + gap);
                 let snip = button(PostBarBtnId::OpenSnipOcr);
                 assert!(snip.left - button(PostBarBtnId::Cancel).right >= 2 * gap);

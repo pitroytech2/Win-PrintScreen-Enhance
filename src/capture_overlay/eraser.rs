@@ -1,6 +1,7 @@
 use super::*;
+use crate::text_blur::surface::{surface, Surface};
 
-pub(super) const BAR_DIP: i32 = 464;
+pub(super) const BAR_DIP: i32 = 464 + toolbar::UNBLUR_DIP;
 const NOTES_DIP: i32 = 140;
 const GAP_DIP: i32 = 12;
 const SLIDER_DIP: i32 = 124;
@@ -19,7 +20,7 @@ fn units(bar: RECT, manual: bool, dip: i32) -> i32 {
     ((bar.right - bar.left) * dip + width / 2) / width
 }
 
-// Auto and Manual are mutually exclusive. The tray is drawn only in the
+// Auto, Manual and Unblur are mutually exclusive. The tray is drawn only in the
 // overlay's back buffer, never in the capture. Tab moves a floating tray.
 fn layout(
     mon: RECT,
@@ -103,9 +104,23 @@ pub(super) fn slider(bar: RECT, manual: bool) -> RECT {
         ..bar
     }
 }
+pub(super) fn unblur_tab(bar: RECT, manual: bool) -> RECT {
+    let right = slider(bar, manual).left;
+    RECT {
+        left: right - units(bar, manual, toolbar::UNBLUR_DIP),
+        right,
+        ..bar
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    Auto,
+    Manual,
+    Unblur,
+}
 pub(super) fn mode_split(bar: RECT, manual: bool) -> i32 {
     let left = grip(bar).right;
-    left + (slider(bar, manual).left - left) * 46 / 100
+    left + (unblur_tab(bar, manual).left - left) * 46 / 100
 }
 fn track(bar: RECT) -> (i32, i32) {
     let h = bar.bottom - bar.top;
@@ -113,9 +128,104 @@ fn track(bar: RECT) -> (i32, i32) {
     (start, (slider(bar, true).right - h * 4 / 3).max(start + 1))
 }
 
-pub(super) fn hit(bar: RECT, manual: bool, p: POINT) -> Option<bool> {
-    (pt_in_rect(p, &bar) && !pt_in_rect(p, &grip(bar)) && p.x < slider(bar, manual).left)
-        .then_some(p.x >= mode_split(bar, manual))
+pub(super) fn hit(bar: RECT, manual: bool, p: POINT) -> Option<Mode> {
+    if !pt_in_rect(p, &bar) || pt_in_rect(p, &grip(bar)) || p.x >= slider(bar, manual).left {
+        return None;
+    }
+    Some(if p.x >= unblur_tab(bar, manual).left {
+        Mode::Unblur
+    } else if p.x >= mode_split(bar, manual) {
+        Mode::Manual
+    } else {
+        Mode::Auto
+    })
+}
+
+// When OCR correctly rejects all the icons, don't let the local glyph
+// fallback turn a row of equally spaced square controls back into text.
+fn icon_strip(src: &[u8], area: RECT, x: i32, y: i32) -> bool {
+    let stride = (area.right - area.left) as usize;
+    if y - 14 < area.top || y + 14 >= area.bottom {
+        return false;
+    }
+    let mut spans = Vec::new();
+    let mut last: Option<RECT> = None;
+    for u in (x - 112).max(area.left)..(x + 113).min(area.right) {
+        let gray =
+            |v: i32| src[((v - area.top) as usize * stride + (u - area.left) as usize) * 4 + 1];
+        let bg = gray(y - 14);
+        if bg.abs_diff(gray(y + 14)) > 30 {
+            continue;
+        }
+        let mut top = y + 14;
+        let mut bottom = y - 14;
+        for v in y - 13..=y + 13 {
+            if gray(v).abs_diff(bg) >= 55 {
+                top = top.min(v);
+                bottom = v;
+            }
+        }
+        if top > bottom {
+            continue;
+        }
+        if let Some(mut r) = last.take() {
+            if u - r.right <= 3 {
+                r.right = u + 1;
+                r.top = r.top.min(top);
+                r.bottom = r.bottom.max(bottom + 1);
+                last = Some(r);
+                continue;
+            }
+            spans.push(r);
+        }
+        last = Some(RECT {
+            left: u,
+            right: u + 1,
+            top,
+            bottom: bottom + 1,
+        });
+    }
+    spans.extend(last);
+    spans.windows(3).any(|group| {
+        let pitch = |a: RECT, b: RECT| (b.left + b.right - a.left - a.right) / 2;
+        group[0].left - 3 <= x
+            && group[2].right + 3 >= x
+            && group.iter().all(|r| {
+                let w = r.right - r.left;
+                let h = r.bottom - r.top;
+                (12..=26).contains(&h) && w * 4 >= h * 3 && w * 2 <= h * 3
+            })
+            && group.windows(2).all(|p| p[1].left - p[0].right >= 7)
+            && (pitch(group[0], group[1]) - pitch(group[1], group[2])).abs() <= 5
+    })
+}
+
+// A sample just outside a button may look neutral even though the
+// proposed bridge crosses its coloured edge. Inspect the full boundary.
+fn crosses_control(src: &[u8], area: RECT, r: RECT, colored: bool) -> bool {
+    if r.left >= r.right || r.top >= r.bottom {
+        return true;
+    }
+    let width = (area.right - area.left) as usize;
+    let chroma = |x: i32, y: i32| {
+        let i = ((y - area.top) as usize * width + (x - area.left) as usize) * 4;
+        let p = &src[i..i + 3];
+        p.iter().max().unwrap() - p.iter().min().unwrap() > 105
+    };
+    for x in r.left..r.right {
+        let top = chroma(x, r.top);
+        let bottom = chroma(x, r.bottom - 1);
+        if colored {
+            if !top && !bottom {
+                return true;
+            }
+        } else if top && bottom
+            || (r.top..r.bottom).filter(|&y| chroma(x, y)).count() * 2 > (r.bottom - r.top) as usize
+        {
+            return true;
+        }
+    }
+    false
 }
 
 // Join across whitespace only on the row under the brush. Use the nearest
@@ -125,7 +235,7 @@ fn bridge(p: POINT, radius: i32, masks: &[RECT]) -> Option<RECT> {
     let mut right: Option<RECT> = None;
     for &r in masks {
         let h = r.bottom - r.top;
-        if h < 6 || h > radius * 5 || p.y < r.top || p.y >= r.bottom {
+        if h < 6 || h > (radius * 5).clamp(48, 96) || p.y < r.top || p.y >= r.bottom {
             continue;
         }
         if r.right <= p.x {
@@ -140,27 +250,42 @@ fn bridge(p: POINT, radius: i32, masks: &[RECT]) -> Option<RECT> {
             return None;
         }
     }
+    // A short label can start near one edge yet end beyond the
+    // one-sided snap distance. Judge the whole gap before clipping.
+    if let (Some(l), Some(r)) = (left, right) {
+        let h = (l.bottom - l.top).max(r.bottom - r.top);
+        let overlap = l.bottom.min(r.bottom) - l.top.max(r.top);
+        if overlap * 3 >= 2 * h && r.left - l.right <= 3 * h {
+            return Some(RECT {
+                left: l.right,
+                right: r.left,
+                top: l.top.min(r.top),
+                bottom: l.bottom.max(r.bottom),
+            });
+        }
+    }
     let near = |r: &RECT| (r.left - p.x).max(p.x - r.right) <= 2 * (r.bottom - r.top);
     let l = left.filter(near);
     let r = right.filter(near);
-    let a = l.or(r)?;
-    let mut rect = RECT {
-        left: l.map_or(p.x - radius, |b| b.right),
-        right: r.map_or(p.x + radius + 1, |b| b.left),
-        top: a.top,
-        bottom: a.bottom,
+    // Never let an oversized tip cross the opposite column.
+    let a = match (l, r) {
+        (Some(l), Some(r)) if p.x - l.right > r.left - p.x => r,
+        (Some(l), _) => l,
+        (_, Some(r)) => r,
+        _ => return None,
     };
-    if let (Some(l), Some(r)) = (l, r) {
-        let overlap = l.bottom.min(r.bottom) - l.top.max(r.top);
-        let height = (l.bottom - l.top).max(r.bottom - r.top);
-        if overlap * 3 < 2 * height || r.left - l.right > 3 * height {
-            return None;
-        }
-        rect.top = l.top.min(r.top);
-        rect.bottom = l.bottom.max(r.bottom);
-    }
-    Some(rect)
+    let reach = radius.min(a.bottom - a.top);
+    Some(RECT {
+        left: if a.right <= p.x { a.right } else { p.x - reach },
+        right: if a.left > p.x {
+            a.left
+        } else {
+            p.x + reach + 1
+        },
+        ..a
+    })
 }
+
 pub(super) struct Ink {
     pub(super) rect: RECT,
     #[cfg(test)]
@@ -209,6 +334,12 @@ impl Ink {
 // Reject photos, strong textures, or frames with no contrasting text.
 // Include low-contrast anti-aliasing only next to a strong ink pixel.
 fn extract(src: &[u8], area: RECT, rect: RECT) -> Option<Ink> {
+    extract_inner(src, area, rect, false)
+}
+
+// A deliberate manual stroke is stronger evidence than an OCR guess.
+// Keep background checks but don't require the classifier to read the glyph.
+fn extract_inner(src: &[u8], area: RECT, rect: RECT, manual: bool) -> Option<Ink> {
     let rect = intersect_rect(&area, &rect);
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
     if !(2..=1024).contains(&w) || !(6..=96).contains(&h) || src.is_empty() {
@@ -294,7 +425,11 @@ fn extract(src: &[u8], area: RECT, rect: RECT) -> Option<Ink> {
             runs.push((y, l, rect.right));
         }
     }
-    if strong < 6 || flat * 5 < w * h * 2 || strong * 5 > w * h * 3 || saturated * 4 > strong * 3 {
+    if strong < 6
+        || flat * 5 < w * h * 2
+        || strong * 5 > w * h * 3
+        || (!manual && saturated * 4 > strong * 3)
+    {
         return None;
     }
     let left = runs.iter().map(|v| v.1).min()?;
@@ -303,7 +438,7 @@ fn extract(src: &[u8], area: RECT, rect: RECT) -> Option<Ink> {
     let bottom = runs.last()?.0 + 1;
     let (iw, ih) = (right - left, bottom - top);
     // Recheck compact detections: toolbar icons may be tagged as words.
-    if iw * 4 <= ih * 5 && iw * 5 >= ih * 4 {
+    if !manual && iw * 4 <= ih * 5 && iw * 5 >= ih * 4 {
         let score = crate::text_blur::glyph::glyph_logit(iw as usize, ih as usize, |x, y| {
             diff(rgb(left + x as i32, top + y as i32)) >= 48
         });
@@ -344,6 +479,8 @@ fn extract(src: &[u8], area: RECT, rect: RECT) -> Option<Ink> {
 #[derive(Default)]
 pub(super) struct Tool {
     pub manual: bool,
+    pub unblur: bool,
+    pub(super) restore: Restored,
     pub resizing: bool,
     pub pressing_notes: bool,
     radius_dip: Option<i32>,
@@ -477,6 +614,42 @@ impl Tool {
     pub fn drawing(&self) -> bool {
         self.release.is_some()
     }
+    pub fn restoring(&self) -> bool {
+        self.manual && self.unblur && self.release != Some(WM_RBUTTONUP)
+    }
+    pub fn restore_at(&mut self, p: POINT, radius: i32, area: RECT, masks: &[RECT]) {
+        self.pointer = Some(p);
+        if !pt_in_rect(p, &area) {
+            self.last = None;
+            return;
+        }
+        let from = self.last.replace(p).unwrap_or(p);
+        let n = (p.x - from.x).abs().max((p.y - from.y).abs()).max(1);
+        let radius = radius.max(1);
+        for i in 1..=n {
+            let x = from.x + (p.x - from.x) * i / n;
+            let y = from.y + (p.y - from.y) * i / n;
+            for m in masks {
+                if m.right <= x - radius
+                    || m.left > x + radius
+                    || m.bottom <= y - radius
+                    || m.top > y + radius
+                {
+                    continue;
+                }
+                for row in (y - radius).max(m.top).max(area.top)
+                    ..(y + radius + 1).min(m.bottom).min(area.bottom)
+                {
+                    let dx = ((radius * radius - (row - y) * (row - y)) as f32).sqrt() as i32;
+                    self.restore.add(
+                        row,
+                        (x - dx).max(area.left).max(m.left),
+                        (x + dx + 1).min(area.right).min(m.right),
+                    );
+                }
+            }
+        }
+    }
     pub fn brushing(&self) -> bool {
         self.manual || self.drawing()
     }
@@ -497,10 +670,31 @@ impl Tool {
         self.last = None;
         self.pending.clear();
         self.links.clear();
+        self.restore.0.clear();
         self.checked.clear();
     }
 
     // Interpolate samples so a quick pass across a gap behaves like a slow one.
+    fn add_link(&mut self, mut rect: RECT) {
+        // Coalesce overlapping samples before rendering even in Word mode.
+        self.links.retain(|r| {
+            let h = (r.bottom - r.top).max(rect.bottom - rect.top);
+            if r.left <= rect.right
+                && rect.left <= r.right
+                && (r.bottom.min(rect.bottom) - r.top.max(rect.top)) * 3 >= 2 * h
+            {
+                rect.left = rect.left.min(r.left);
+                rect.right = rect.right.max(r.right);
+                rect.top = rect.top.min(r.top);
+                rect.bottom = rect.bottom.max(r.bottom);
+                false
+            } else {
+                true
+            }
+        });
+        self.links.push(rect);
+    }
+
     pub fn link(&mut self, p: POINT, area: RECT, source: &[u8], masks: &[RECT], radius: i32) {
         if masks.is_empty() || !pt_in_rect(p, &area) {
             return;
@@ -515,8 +709,27 @@ impl Tool {
             let Some(candidate) = bridge(pos, radius, masks) else {
                 continue;
             };
-            let rect = intersect_rect(&area, &candidate);
-            if rect.right <= rect.left || rect.bottom <= rect.top {
+            if icon_strip(source, area, pos.x, pos.y) {
+                continue;
+            }
+            let mut rect = intersect_rect(&area, &candidate);
+            let colored = match surface(source, area, pos.x, pos.y, radius) {
+                Surface::Graphic => continue,
+                Surface::Label(label) => {
+                    // Keep the snap within the label and short spaces on either side.
+                    if label.left - rect.left > radius || rect.right - label.right > radius {
+                        continue;
+                    }
+                    rect.left = rect.left.min(label.left);
+                    rect.right = rect.right.max(label.right);
+                    if rect.bottom - rect.top > 2 * (label.bottom - label.top) {
+                        continue;
+                    }
+                    true
+                }
+                Surface::Plain => false,
+            };
+            if crosses_control(source, area, rect, colored) {
                 continue;
             }
             if self.links.iter().any(|r| {
@@ -527,33 +740,54 @@ impl Tool {
             }) {
                 continue;
             }
-            // Avoid crossing a photograph or a large saturated graphic.
-            let stride = (area.right - area.left) as usize;
-            let mut hist = [0; 32];
-            let mut color = 0;
-            let mut count = 0;
-            for y in rect.top..rect.bottom {
-                for x in rect.left..rect.right {
-                    let j = ((y - area.top) as usize * stride + (x - area.left) as usize) * 4;
-                    let px = &source[j..j + 3];
-                    hist[(px[1] / 8) as usize] += 1;
-                    color += i32::from(px.iter().max().unwrap() - px.iter().min().unwrap() > 105);
-                    count += 1;
+            // Use contrast relative to the local background, including blue buttons.
+            if let Some(ink) = extract_inner(source, area, rect, true) {
+                if ink
+                    .runs
+                    .iter()
+                    .any(|&(_, l, r)| l <= pos.x + radius && r > pos.x - radius)
+                {
+                    self.add_link(rect);
                 }
             }
-            let peak = *hist.iter().max().unwrap();
-            if peak * 3 < count || peak == count || color * 3 > count {
-                continue;
-            }
-            self.links.retain(|r| {
-                !(rect.left <= r.left
-                    && rect.right >= r.right
-                    && rect.top <= r.top
-                    && rect.bottom >= r.bottom)
-            });
-            self.links.push(rect);
         }
     }
+
+    fn local_ink(&mut self, p: POINT, area: RECT, src: &[u8], radius: i32) {
+        let half = radius.clamp(9, 32);
+        let crop = RECT {
+            left: p.x - radius,
+            top: p.y - half - 2,
+            right: p.x + radius + 1,
+            bottom: p.y + half + 3,
+        };
+        let Some(ink) = extract_inner(src, area, crop, true) else {
+            return;
+        };
+        // A thin strip running the full height/width of the tip is often a control edge.
+        let mut rect = ink.rect;
+        if ink
+            .runs
+            .iter()
+            .any(|&(_, l, r)| r - l >= rect.right - rect.left - 1)
+            || ink.runs.last().unwrap().0 - ink.runs.first().unwrap().0
+                >= rect.bottom - rect.top - 2
+        {
+            return;
+        }
+        rect.left = ink.runs.iter().map(|v| v.1).min().unwrap();
+        rect.right = ink.runs.iter().map(|v| v.2).max().unwrap();
+        rect.top = ink.runs.first().unwrap().0;
+        rect.bottom = ink.runs.last().unwrap().0 + 1;
+        if rect.right - rect.left >= 2
+            && rect.bottom - rect.top >= 4
+            && rect.top <= p.y + radius
+            && rect.bottom > p.y - radius
+        {
+            self.add_link(rect);
+        }
+    }
+
     pub fn stroke(&mut self, p: POINT, area: RECT, src: &[u8], words: &[RECT], radius: i32) {
         self.pointer = Some(p);
         if !pt_in_rect(p, &area) {
@@ -565,6 +799,14 @@ impl Tool {
         for i in 1..=steps {
             let x = from.x + (p.x - from.x) * i / steps;
             let y = from.y + (p.y - from.y) * i / steps;
+            match surface(src, area, x, y, radius) {
+                Surface::Graphic => continue,
+                Surface::Label(label) => {
+                    self.add_link(label);
+                    continue;
+                }
+                Surface::Plain => {}
+            }
             let touches = |r: &RECT| {
                 let dx = (r.left - x).max(x - r.right + 1).max(0);
                 let dy = (r.top - y).max(y - r.bottom + 1).max(0);
@@ -574,6 +816,9 @@ impl Tool {
             for &word in words.iter().filter(|r| touches(r)) {
                 known = true;
                 self.add(src, area, word);
+            }
+            if !known && icon_strip(src, area, x, y) {
+                continue;
             }
             if !known && !self.pending.iter().any(|ink| touches(&ink.rect)) {
                 let d = radius * 2;
@@ -592,6 +837,12 @@ impl Tool {
                 {
                     self.add(src, area, word);
                 }
+            }
+            let pos = POINT { x, y };
+            if !self.pending.iter().any(|ink| touches(&ink.rect))
+                && !self.links.iter().any(|r| pt_in_rect(pos, r))
+            {
+                self.local_ink(pos, area, src, radius);
             }
         }
     }
@@ -641,7 +892,7 @@ mod tests {
                     y: bar.top + 5
                 }
             ),
-            Some(false)
+            Some(Mode::Auto)
         );
         assert_eq!(
             hit(
@@ -652,7 +903,7 @@ mod tests {
                     y: bar.top + 5
                 }
             ),
-            Some(true)
+            Some(Mode::Unblur)
         );
         let (_, a) = layout(mon, mon, 785, 1.5, true, false, true);
         let (_, b) = layout(mon, mon, 785, 1.5, true, true, true);
@@ -1145,7 +1396,7 @@ fn brush_slider_scales_clamps_and_never_selects_a_mode() {
                     y: auto.top + 5
                 }
             ),
-            Some(true)
+            Some(Mode::Unblur)
         );
         assert_eq!(
             hit(
@@ -1217,11 +1468,22 @@ fn compact_modes_and_notes_have_separate_targets() {
             y: (bar.top + bar.bottom) / 2,
         };
         assert_eq!(hit(bar, true, p), None);
+        assert_eq!(
+            hit(
+                bar,
+                true,
+                POINT {
+                    x: unblur_tab(bar, true).left - 5,
+                    ..p
+                }
+            ),
+            Some(Mode::Manual)
+        );
         assert!(edit.left - slider(bar, true).right >= (11. * scale) as i32);
         assert!(edit.right - edit.left >= (128. * scale) as i32);
         assert!(slider(bar, true).right - slider(bar, true).left >= (115. * scale) as i32);
         assert!(!pt_in_rect(p, &grip(bar)));
-        assert!(slider(bar, true).left - grip(bar).right < (190. * scale) as i32);
+        assert!(unblur_tab(bar, true).left - grip(bar).right < (190. * scale) as i32);
         assert_eq!(
             hit(
                 bar,
@@ -1231,7 +1493,7 @@ fn compact_modes_and_notes_have_separate_targets() {
                     ..p
                 }
             ),
-            Some(true)
+            Some(Mode::Unblur)
         );
         assert_eq!(
             hit(
@@ -1242,7 +1504,7 @@ fn compact_modes_and_notes_have_separate_targets() {
                     ..p
                 }
             ),
-            Some(false)
+            Some(Mode::Auto)
         );
     }
 }
@@ -1267,4 +1529,296 @@ fn hidden_hint_releases_its_hit_box_without_moving_the_bar() {
     t.hint_hidden = true;
     assert!(!t.begin_move(p));
     assert_eq!(t.bar, bar);
+}
+
+#[test]
+fn smart_brush_small_tip_and_local_strength() {
+    let a = RECT {
+        left: 5,
+        top: 5,
+        right: 45,
+        bottom: 33,
+    };
+    let b = RECT {
+        left: 118,
+        right: 162,
+        ..a
+    };
+    let other = RECT {
+        top: 40,
+        bottom: 68,
+        ..a
+    };
+    let link = bridge(POINT { x: 53, y: 19 }, 4, &[a, b, other]).unwrap();
+    assert_eq!((link.left, link.right), (45, 118));
+    let mut levels = vec![(a, 3), (b, 3), (other, 5)];
+    apply_brush_levels(&mut levels, &[], &[b], &[link], 5);
+    assert_eq!(levels[1].1, 3);
+    assert_eq!(levels.last(), Some(&(link, 3)));
+}
+
+#[test]
+#[ignore = "SS_BRUSH_IMAGES: five local screenshots"]
+fn smart_brush_real_gaps() {
+    let paths = std::env::var("SS_BRUSH_IMAGES").unwrap();
+    let rect = |left, top, right, bottom| RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    for (i, path) in paths.split(';').enumerate() {
+        let mut decoder = png::Decoder::new(std::fs::File::open(path).unwrap());
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let mut rd = decoder.read_info().unwrap();
+        let mut buf = vec![0; rd.output_buffer_size()];
+        let info = rd.next_frame(&mut buf).unwrap();
+        let src: Vec<_> = buf[..info.buffer_size()]
+            .chunks_exact(info.color_type.samples())
+            .flat_map(|p| [p[2], p[1], p[0], 255])
+            .collect();
+        let w = info.width as usize;
+        let area = rect(0, 0, w as i32, info.height as i32);
+        // Deliberately omit the target word. Prior masks are reconstructed
+        // from the visible edges in these already-redacted screenshots.
+        let cases = match i {
+            0 => vec![
+                (0, 1537, 869, 897, 1498, 1531),
+                (0, 0, 869, 897, 1498, 1531),
+                (0, 0, 320, 347, 840, 912),
+            ],
+            1 => vec![
+                (443, 485, 188, 215, 447, 473),
+                (651, 684, 217, 242, 656, 679),
+            ],
+            2 => vec![(916, 949, 18, 46, 922, 944), (433, 452, 142, 169, 438, 445)],
+            3 => vec![(190, 227, 165, 188, 196, 221)],
+            4 => vec![(0, 0, 249, 275, 285, 295)],
+            _ => unreachable!(),
+        };
+        let mut cases = cases;
+        let actual = if i == 0 {
+            cases.push((0, -1, 869, 897, 1498, 1531));
+            crate::text_blur::recognize(
+                crate::config::OcrEngine::Auto,
+                &src,
+                info.width,
+                info.height,
+            )
+            .unwrap()
+        } else {
+            vec![]
+        };
+        for (left, right, top, bottom, x0, x1) in cases {
+            for release in [WM_LBUTTONUP, WM_RBUTTONUP] {
+                let mut words = vec![];
+                if left != 0 {
+                    words.push(rect(left - 35, top, left, bottom));
+                }
+                if right < 0 {
+                    words = actual.clone();
+                } else if right != 0 {
+                    words.push(rect(right, top, right + 35, bottom));
+                }
+                let mut r = Review {
+                    area,
+                    pending: None,
+                    source: src.clone(),
+                    words,
+                    masked: vec![],
+                    redo: vec![],
+                    sweeps: vec![],
+                    tool: Tool::default(),
+                    drag: None,
+                    count: 0,
+                    block: true,
+                    pixel: if release == WM_RBUTTONUP { 8 } else { 0 },
+                };
+                if !r.words.is_empty() {
+                    for _ in 0..3 {
+                        r.commit(Sweep::normal(if right < 0 {
+                            rect(1537, top, 1611, bottom)
+                        } else {
+                            area
+                        }));
+                    }
+                }
+                let mut frame = src.clone();
+                r.apply(&mut frame, w);
+                let before = frame.clone();
+                r.tool.manual = release == WM_LBUTTONUP;
+                r.tool.start_brush(release);
+                for x in (x0 + 2..x1).step_by(4) {
+                    r.erase_at(
+                        POINT {
+                            x,
+                            y: (top + bottom) / 2,
+                        },
+                        10,
+                    );
+                }
+                r.preview_erase(&mut frame, w);
+                let preview = frame.clone();
+                assert!(r.finish_erase(), "no stroke image={i} x={x0}");
+                r.apply(&mut frame, w);
+                assert!(frame == preview);
+                let y = (top + bottom) / 2;
+                for x in x0..x1 {
+                    assert!(
+                        r.masked.iter().any(|m| pt_in_rect(POINT { x, y }, m)),
+                        "miss image={i} x={x} {:?}",
+                        r.masked
+                    );
+                }
+                if right > 0 {
+                    assert!(
+                        r.masked
+                            .iter()
+                            .any(|m| m.left <= if left != 0 { left - 35 } else { x0 }
+                                && m.right >= right + 35
+                                && m.top <= top
+                                && m.bottom >= bottom),
+                        "not joined {i} {x0}: {:?}",
+                        r.masked
+                    );
+                }
+                if right > 0 {
+                    assert!(
+                        r.mask_levels().levels.iter().all(|(_, n)| *n == 3),
+                        "unexpected strength {:?}",
+                        r.mask_levels().levels
+                    );
+                }
+                if i == 0 && x0 == 1498 {
+                    let mut lost = 0;
+                    for y in 869..897 {
+                        for x in 1497..1533 {
+                            let j = ((y * w as i32 + x) * 4) as usize;
+                            if src[j + 2] > 85
+                                && !r.masked.iter().any(|m| pt_in_rect(POINT { x, y }, m))
+                            {
+                                lost += 1;
+                            }
+                        }
+                    }
+                    assert_eq!(lost, 0, "Tải incomplete {:?}", r.masked);
+                }
+                assert!(frame != before);
+                assert!(
+                    frame[..(top - 4) as usize * w * 4] == before[..(top - 4) as usize * w * 4]
+                );
+                assert!(
+                    frame[(bottom + 4) as usize * w * 4..]
+                        == before[(bottom + 4) as usize * w * 4..]
+                );
+                assert!(r.history(false));
+                r.apply(&mut frame, w);
+                assert!(frame == before);
+                assert!(r.history(true));
+                r.apply(&mut frame, w);
+                assert!(frame == preview);
+                println!("brush image={i} x={x0} release={release} ok");
+            }
+        }
+    }
+}
+
+#[test]
+fn v3_ignore_grazed_word_padding() {
+    let word = RECT {
+        left: 50,
+        top: 5,
+        right: 90,
+        bottom: 28,
+    };
+    assert!(!hits(
+        word,
+        &Sweep::normal(RECT {
+            left: 10,
+            right: 51,
+            ..word
+        })
+    ));
+    assert!(hits(
+        word,
+        &Sweep::normal(RECT {
+            left: 60,
+            right: 64,
+            ..word
+        })
+    ));
+}
+
+#[test]
+#[ignore = "SS_BRUSH_IMAGES original button image"]
+fn v3_button_edges() {
+    let path = std::env::var("SS_BRUSH_IMAGES").unwrap();
+    let mut dec = png::Decoder::new(std::fs::File::open(path.split(';').next().unwrap()).unwrap());
+    dec.set_transformations(png::Transformations::EXPAND);
+    let mut rd = dec.read_info().unwrap();
+    let mut buf = vec![0; rd.output_buffer_size()];
+    let info = rd.next_frame(&mut buf).unwrap();
+    let src: Vec<_> = buf[..info.buffer_size()]
+        .chunks_exact(info.color_type.samples())
+        .flat_map(|p| [p[2], p[1], p[0], 255])
+        .collect();
+    let area = RECT {
+        left: 0,
+        top: 0,
+        right: info.width as i32,
+        bottom: info.height as i32,
+    };
+    let mut bad = 0;
+    for (name, x0, x1, y) in [
+        ("edge", 1448, 1492, 883),
+        ("top", 1500, 1580, 842),
+        ("flag", 113, 176, 768),
+        ("calendar", 1576, 1609, 105),
+        ("chevron", 273, 295, 883),
+    ] {
+        let mut tool = Tool::default();
+        for x in (x0..=x1).step_by(4) {
+            let mask = RECT {
+                left: x0 - 45,
+                right: x0 - 5,
+                top: y - 12,
+                bottom: y + 12,
+            };
+            tool.link(POINT { x, y }, area, &src, &[mask], 10);
+            tool.stroke(POINT { x, y }, area, &src, &[], 10);
+        }
+        println!(
+            "V3 {name} links={:?} ink={}",
+            tool.links,
+            tool.pending.len()
+        );
+        if !tool.links.is_empty() || !tool.pending.is_empty() {
+            bad += 1;
+        }
+    }
+    assert_eq!(bad, 0);
+}
+
+#[test]
+fn unblur_label_has_room_in_both_modes() {
+    let mon = RECT {
+        left: 0,
+        top: 0,
+        right: 2400,
+        bottom: 1200,
+    };
+    for manual in [true, false] {
+        for scale in [1., 1.5, 2.] {
+            let (_, bar) = layout(mon, mon, 600, scale, true, false, manual);
+            let tab = unblur_tab(bar, manual);
+            assert!(tab.right - tab.left >= (80. * scale) as i32);
+            assert_eq!(tab.right, slider(bar, manual).left);
+            for x in [tab.left + 2, tab.right - 2] {
+                assert_eq!(
+                    hit(bar, manual, POINT { x, y: tab.top + 4 }),
+                    Some(Mode::Unblur)
+                );
+            }
+        }
+    }
 }

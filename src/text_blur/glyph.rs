@@ -4,9 +4,6 @@ use windows::Win32::Foundation::RECT;
 // Normalize to the same binary 12x12 grid and aspect feature as training.
 pub(crate) fn glyph_logit(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool) -> f32 {
     let bytes: &[u8; 68612] = include_bytes!("../../assets/glyph.bin");
-    let mut weights = bytes
-        .chunks_exact(4)
-        .map(|v| f32::from_le_bytes(v.try_into().unwrap()));
     let mut input = [0.; 145];
     for i in 0..144 {
         input[i] = u8::from(ink(
@@ -15,6 +12,18 @@ pub(crate) fn glyph_logit(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool
         )) as f32;
     }
     input[144] = w as f32 / h as f32;
+    predict(bytes, &input)
+}
+
+pub(super) fn patch_logit(input: &[f32; 257]) -> f32 {
+    let bytes: &[u8; 111620] = include_bytes!("../../assets/patch.bin");
+    predict(bytes, input)
+}
+
+fn predict(bytes: &[u8], input: &[f32]) -> f32 {
+    let mut weights = bytes
+        .chunks_exact(4)
+        .map(|v| f32::from_le_bytes(v.try_into().unwrap()));
     let mut dense = |src: &[f32], dst: &mut [f32]| {
         for v in dst.iter_mut() {
             *v = src.iter().map(|x| x * weights.next().unwrap()).sum();
@@ -24,7 +33,7 @@ pub(crate) fn glyph_logit(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool
         }
     };
     let mut a = [0.; 96];
-    dense(&input, &mut a);
+    dense(input, &mut a);
     let mut b = [0.; 32];
     dense(&a.map(|x| x.max(0.)), &mut b);
     let mut score = [0.];
