@@ -1,13 +1,40 @@
 use super::*;
 
+pub(super) const BAR_DIP: i32 = 464;
+const NOTES_DIP: i32 = 140;
+const GAP_DIP: i32 = 12;
+const SLIDER_DIP: i32 = 124;
+pub(super) fn fitted_scale(mon: RECT, scale: f32) -> f32 {
+    toolbar::bar_scale(mon, scale).min((mon.right - mon.left).max(1) as f32 / (BAR_DIP + 16) as f32)
+}
+pub(super) fn bar_dip(manual: bool) -> i32 {
+    if manual {
+        BAR_DIP
+    } else {
+        BAR_DIP - SLIDER_DIP
+    }
+}
+fn units(bar: RECT, manual: bool, dip: i32) -> i32 {
+    let width = bar_dip(manual);
+    ((bar.right - bar.left) * dip + width / 2) / width
+}
+
 // Auto and Manual are mutually exclusive. The tray is drawn only in the
 // overlay's back buffer, never in the capture. Tab moves a floating tray.
-fn layout(mon: RECT, area: RECT, w: i32, s: f32, hint: bool, flip: bool) -> (Option<RECT>, RECT) {
+fn layout(
+    mon: RECT,
+    area: RECT,
+    w: i32,
+    s: f32,
+    hint: bool,
+    flip: bool,
+    manual: bool,
+) -> (Option<RECT>, RECT) {
     let px = |v: f32| (v * s).round() as i32;
     let gap = px(7.);
     let available = (mon.right - mon.left - 2 * gap).max(2);
-    let bw = px(354.).min(available);
-    let bh = px(34.);
+    let bw = px(bar_dip(manual) as f32).min(available);
+    let bh = px(toolbar::BAR_HEIGHT as f32);
     let hh = px(23.);
     let show = hint && w <= available && mon.bottom - mon.top >= hh + bh + 3 * gap;
     let width = if show { w.max(bw) } else { bw };
@@ -57,33 +84,38 @@ pub(super) fn grip(bar: RECT) -> RECT {
 }
 
 // Shared bounds for hit testing, track and both mode tabs.
-pub(super) fn notes(bar: RECT) -> RECT {
+pub(super) fn notes(bar: RECT, manual: bool) -> RECT {
     RECT {
-        left: bar.right - (bar.bottom - bar.top),
+        left: bar.right - units(bar, manual, NOTES_DIP),
         ..bar
     }
 }
-pub(super) fn slider(bar: RECT) -> RECT {
-    let right = notes(bar).left - (bar.bottom - bar.top) / 5;
+pub(super) fn slider(bar: RECT, manual: bool) -> RECT {
+    let right = notes(bar, manual).left - units(bar, manual, GAP_DIP);
     RECT {
-        left: right - (bar.right - bar.left) * 35 / 100,
+        left: right
+            - if manual {
+                units(bar, manual, SLIDER_DIP)
+            } else {
+                0
+            },
         right,
         ..bar
     }
 }
-pub(super) fn mode_split(bar: RECT) -> i32 {
+pub(super) fn mode_split(bar: RECT, manual: bool) -> i32 {
     let left = grip(bar).right;
-    left + (slider(bar).left - left) * 46 / 100
+    left + (slider(bar, manual).left - left) * 46 / 100
 }
 fn track(bar: RECT) -> (i32, i32) {
     let h = bar.bottom - bar.top;
-    let start = slider(bar).left + h / 3;
-    (start, (slider(bar).right - h * 4 / 3).max(start + 1))
+    let start = slider(bar, true).left + h / 3;
+    (start, (slider(bar, true).right - h * 4 / 3).max(start + 1))
 }
 
-pub(super) fn hit(bar: RECT, p: POINT) -> Option<bool> {
-    (pt_in_rect(p, &bar) && !pt_in_rect(p, &grip(bar)) && p.x < slider(bar).left)
-        .then_some(p.x >= mode_split(bar))
+pub(super) fn hit(bar: RECT, manual: bool, p: POINT) -> Option<bool> {
+    (pt_in_rect(p, &bar) && !pt_in_rect(p, &grip(bar)) && p.x < slider(bar, manual).left)
+        .then_some(p.x >= mode_split(bar, manual))
 }
 
 // Join across whitespace only on the row under the brush. Use the nearest
@@ -338,7 +370,7 @@ impl Tool {
             .max(1.) as i32
     }
     pub fn begin_resize(&mut self, p: POINT) -> bool {
-        if !pt_in_rect(p, &slider(self.bar)) {
+        if !self.manual || !pt_in_rect(p, &slider(self.bar, true)) {
             return false;
         }
         self.resizing = true;
@@ -364,7 +396,7 @@ impl Tool {
     }
 
     pub fn arrange(&mut self, mon: RECT, area: RECT, w: i32, s: f32, show: bool) {
-        let (mut hint, mut bar) = layout(mon, area, w, s, show, self.flip);
+        let (mut hint, mut bar) = layout(mon, area, w, s, show, self.flip, self.manual);
         if let Some(anchor) = self.anchor {
             // Anchor by tray center so changes to the hint don't shift the buttons.
             let bounds = hint.unwrap_or(bar);
@@ -598,11 +630,12 @@ mod tests {
     fn two_modes_fit_below_hint_or_move_out_of_the_way() {
         let mon = rect(0, 0, 1483, 945);
         let area = rect(67, 58, 1301, 802);
-        let (hint, bar) = layout(mon, area, 785, 1.5, true, false);
+        let (hint, bar) = layout(mon, area, 785, 1.5, true, false, true);
         assert!(hint.unwrap().top >= bar.bottom && hint.unwrap().bottom < 945);
         assert_eq!(
             hit(
                 bar,
+                true,
                 POINT {
                     x: bar.left + 60,
                     y: bar.top + 5
@@ -613,15 +646,16 @@ mod tests {
         assert_eq!(
             hit(
                 bar,
+                true,
                 POINT {
-                    x: slider(bar).left - 15,
+                    x: slider(bar, true).left - 15,
                     y: bar.top + 5
                 }
             ),
             Some(true)
         );
-        let (_, a) = layout(mon, mon, 785, 1.5, true, false);
-        let (_, b) = layout(mon, mon, 785, 1.5, true, true);
+        let (_, a) = layout(mon, mon, 785, 1.5, true, false, true);
+        let (_, b) = layout(mon, mon, 785, 1.5, true, true, true);
         assert!(a.top > b.bottom);
         assert!(a.bottom > mon.bottom - 90);
         let mut tool = Tool::default();
@@ -674,6 +708,7 @@ mod tests {
                     source: src.clone(),
                     words: vec![glyph],
                     masked: vec![],
+                    redo: vec![],
                     sweeps: vec![],
                     tool: Tool::default(),
                     drag: None,
@@ -785,6 +820,7 @@ fn manual_review_fixture() {
                 source: crop.clone(),
                 words: words.clone(),
                 masked: vec![],
+                redo: vec![],
                 sweeps: vec![],
                 tool,
                 drag: None,
@@ -979,6 +1015,7 @@ fn manual_bridge_without_ocr_previews_and_undoes_as_one_stroke() {
             source: source.clone(),
             words: vec![],
             masked: vec![],
+            redo: vec![],
             sweeps: vec![],
             tool: Tool::default(),
             drag: None,
@@ -1043,6 +1080,7 @@ fn manual_matches_auto_on_button_text() {
         source: src.clone(),
         words,
         masked: vec![],
+        redo: vec![],
         sweeps: vec![],
         tool: Tool::default(),
         drag: None,
@@ -1057,7 +1095,7 @@ fn manual_matches_auto_on_button_text() {
         for x in (75..288).step_by(6) {
             r.erase_at(POINT { x, y: 1283 }, 10);
         }
-        let picked = r.brush_words();
+        let picked = r.brush_words(&r.mask_levels());
         assert!(!picked.is_empty());
         assert!(picked.iter().all(|w| r.words.contains(w)));
         let mut expected = src.clone();
@@ -1095,7 +1133,38 @@ fn brush_slider_scales_clamps_and_never_selects_a_mode() {
     for scale in [1., 1.5, 2.] {
         let mut tool = Tool::default();
         tool.arrange(mon, mon, 600, scale, true);
-        let track = slider(tool.bar);
+        let auto = tool.bar;
+        let hidden = slider(auto, false);
+        assert_eq!(hidden.left, hidden.right);
+        assert_eq!(
+            hit(
+                auto,
+                false,
+                POINT {
+                    x: hidden.left - 10,
+                    y: auto.top + 5
+                }
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            hit(
+                auto,
+                false,
+                POINT {
+                    x: notes(auto, false).left + 5,
+                    y: auto.top + 5
+                }
+            ),
+            None
+        );
+        tool.manual = true;
+        tool.arrange(mon, mon, 600, scale, true);
+        assert_eq!(
+            tool.bar.right - tool.bar.left - (auto.right - auto.left),
+            (SLIDER_DIP as f32 * scale).round() as i32
+        );
+        let track = slider(tool.bar, true);
         let y = track.top + 10;
         assert_eq!(tool.radius(scale), (10. * scale).round() as i32);
         assert!(!tool.begin_resize(POINT {
@@ -1109,6 +1178,7 @@ fn brush_slider_scales_clamps_and_never_selects_a_mode() {
         assert_eq!(
             hit(
                 tool.bar,
+                true,
                 POINT {
                     x: track.left + 1,
                     y
@@ -1120,6 +1190,13 @@ fn brush_slider_scales_clamps_and_never_selects_a_mode() {
         tool.resize(track.right + 500);
         assert_eq!(tool.radius(scale), (32. * scale).round() as i32);
         tool.cancel();
+        tool.manual = false;
+        tool.arrange(mon, mon, 600, scale, true);
+        assert!(!tool.begin_resize(POINT {
+            x: track.left + 1,
+            y
+        }));
+        assert_eq!(tool.radius(scale), (32. * scale).round() as i32);
         assert!(!tool.resizing && !tool.drawing() && !tool.manual && tool.pending.is_empty());
     }
 }
@@ -1133,21 +1210,24 @@ fn compact_modes_and_notes_have_separate_targets() {
         bottom: 900,
     };
     for scale in [1., 1.5, 2.] {
-        let (_, bar) = layout(mon, mon, 700, scale, true, false);
-        let edit = notes(bar);
+        let (_, bar) = layout(mon, mon, 700, scale, true, false, true);
+        let edit = notes(bar, true);
         let p = POINT {
             x: (edit.left + edit.right) / 2,
             y: (bar.top + bar.bottom) / 2,
         };
-        assert_eq!(hit(bar, p), None);
-        assert!(edit.left > slider(bar).right);
+        assert_eq!(hit(bar, true, p), None);
+        assert!(edit.left - slider(bar, true).right >= (11. * scale) as i32);
+        assert!(edit.right - edit.left >= (128. * scale) as i32);
+        assert!(slider(bar, true).right - slider(bar, true).left >= (115. * scale) as i32);
         assert!(!pt_in_rect(p, &grip(bar)));
-        assert!(slider(bar).left - grip(bar).right < (190. * scale) as i32);
+        assert!(slider(bar, true).left - grip(bar).right < (190. * scale) as i32);
         assert_eq!(
             hit(
                 bar,
+                true,
                 POINT {
-                    x: slider(bar).left - 4,
+                    x: slider(bar, true).left - 4,
                     ..p
                 }
             ),
@@ -1156,6 +1236,7 @@ fn compact_modes_and_notes_have_separate_targets() {
         assert_eq!(
             hit(
                 bar,
+                true,
                 POINT {
                     x: grip(bar).right + 4,
                     ..p

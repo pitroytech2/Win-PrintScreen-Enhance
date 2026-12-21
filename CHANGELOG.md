@@ -2,6 +2,23 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.5] - 2026-12-21
+
+- Made small layout improvements to the Quick notes and OCR text blur toolbars.
+- You can now blur the same text up to five times for a stronger effect.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.5</b></summary>
+
+<br />
+
+- Tinh chỉnh giao diện thanh Ghi chú nhanh và thanh làm mờ chữ OCR.
+- Cho phép quét lại cùng một vùng chữ tối đa 5 lần để tăng độ mờ.
+
+</details>
+
+---
+
 ## [v1.0.4] - 2026-12-21
 
 - Fixed a bug that could cause the app to close unexpectedly after taking a screenshot.

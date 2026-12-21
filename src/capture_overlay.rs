@@ -377,6 +377,7 @@ pub struct OverlaySession {
     post_divider_x: i32,
     post_divider2_x: i32,
     post_divider3_x: i32,
+    post_close_divider_x: i32,
     post_buttons: Vec<PostBarBtnBox>,
     hovered_post_idx: Option<usize>,
 
@@ -606,6 +607,7 @@ impl OverlaySession {
                 post_divider_x: 0,
                 post_divider2_x: 0,
                 post_divider3_x: 0,
+            post_close_divider_x: 0,
                 post_buttons: Vec::new(),
                 hovered_post_idx: None,
                 annot_tool: AnnotationTool::None,
@@ -739,7 +741,7 @@ impl OverlaySession {
         let div_margin = sc(6);
         let mode_btn_w = sc(52);
         let icon_btn_w = sc(38);
-        let btn_gap = sc(4);
+        let btn_gap = sc(8);
 
         let total_w = if self.video_mode {
             sc(4)
@@ -887,18 +889,6 @@ impl OverlaySession {
         x += mode_btn_w + div_margin * 2 + 1;
 
         self.top_buttons.push(TopBarBtnBox {
-            id: TopBarBtnId::ToggleAdjust,
-            rect: RECT {
-                left: x,
-                top: y0,
-                right: x + icon_btn_w,
-                bottom: y1,
-            },
-            gate: gates.toggle_adjust,
-        });
-        x += icon_btn_w + btn_gap;
-
-        self.top_buttons.push(TopBarBtnBox {
             id: TopBarBtnId::TextExtractor,
             rect: RECT {
                 left: x,
@@ -907,6 +897,18 @@ impl OverlaySession {
                 bottom: y1,
             },
             gate: gates.text_extractor,
+        });
+        x += icon_btn_w + btn_gap;
+
+        self.top_buttons.push(TopBarBtnBox {
+            id: TopBarBtnId::ToggleAdjust,
+            rect: RECT {
+                left: x,
+                top: y0,
+                right: x + icon_btn_w,
+                bottom: y1,
+            },
+            gate: gates.toggle_adjust,
         });
         x += icon_btn_w + btn_gap;
 
@@ -972,6 +974,7 @@ impl OverlaySession {
         self.post_divider_x = 0;
         self.post_divider2_x = 0;
         self.post_divider3_x = 0;
+        self.post_close_divider_x = 0;
         self.annot_subbar_rect = RECT::default();
         self.annot_sub_divider_x = 0;
         self.annot_sub_divider2_x = 0;
@@ -1002,12 +1005,12 @@ impl OverlaySession {
         let (sel_mon, mut s) =
             query_monitor_local_and_scale(center_screen, self.vx, self.vy, self.vw, self.vh);
         let mon_w = (sel_mon.right - sel_mon.left).max(640);
-        if ((mon_w as f32) / s) < 1024.0 {
+        if !self.unified() && ((mon_w as f32) / s) < 1024.0 {
             s *= 0.9;
         }
         if self.notes_from_ocr && !self.unified() {
             // Leave room for both sets of controls at high display scaling.
-            let remaining = sel_mon.right - sel_mon.left - (354.0*self.top_bar_scale).round() as i32 - 12;
+            let remaining = sel_mon.right - sel_mon.left - self.review.as_ref().map_or(0, |r| r.controls_width(sel_mon, self.top_bar_scale)) - 12;
             s = s.min((remaining as f32 / 540.0).max(0.65));
         }
         self.post_bar_scale = s;
@@ -5756,61 +5759,37 @@ impl OverlaySession {
         match self.post_theme {
             PostCaptureTheme::Win11Fluent => {
                 // Chuẩn 100% Microsoft Windows 11 `CommandBarFlyout` (giống hệt Thanh chụp đỉnh màn hình gốc)
-                let r8 = 8.0 * s;
                 let r5 = 5.0 * s;
                 {
                     let buf = self.back_dib.as_mut_slice();
-                    draw_soft_shadow(buf, vw, vh, bar, r8, 16.0 * s, 4.0 * s, 44);
-                    fill_round_rect_aa(
-                        buf,
-                        vw,
-                        vh,
-                        bar,
-                        r8,
-                        th.flyout_bg,
-                        Some((1.0, th.flyout_stroke)),
-                    );
-
+                    let split = self.post_divider3_x;
+                    let ocr = RECT { right: split - sc(6), ..bar };
+                    let snip = self.post_buttons.iter().find(|b| b.id == PostBarBtnId::OpenSnipOcr);
+                    let editor = RECT {
+                        left: split + sc(6),
+                        right: snip.map_or(bar.right, |b| b.rect.left - sc(12)),
+                        ..bar
+                    };
+                    for panel in [ocr, editor] {
+                        toolbar::panel(buf, vw, vh, panel, s, th.flyout_bg, th.flyout_stroke);
+                    }
                     let div_y0 = bar.top + sc(11);
                     let div_y1 = bar.bottom - sc(11);
-                    if self.post_divider3_x > 0 {
-                        draw_v_divider(buf, vw, vh, self.post_divider3_x, div_y0, div_y1, th.divider);
-                    }
                     draw_v_divider(buf, vw, vh, self.post_divider_x, div_y0, div_y1, th.divider);
                     draw_v_divider(buf, vw, vh, self.post_divider2_x, div_y0, div_y1, th.divider);
+                    draw_v_divider(buf, vw, vh, self.post_close_divider_x, div_y0, div_y1, th.divider);
 
                     for (idx, b) in self.post_buttons.iter().enumerate() {
                         let is_hov = self.hovered_post_idx == Some(idx);
                         match b.visual {
                             PostBtnVisual::Win11IconBtn => {
-                                if b.is_active_toggle {
-                                    fill_round_rect_aa(
-                                        buf,
-                                        vw,
-                                        vh,
-                                        b.rect,
-                                        r5,
-                                        th.card_bg,
-                                        Some((1.0, th.card_stroke)),
-                                    );
-                                    let iw = sc(14);
-                                    let ih = sc(3).max(2);
-                                    let bcx = (b.rect.left + b.rect.right) / 2;
-                                    fill_round_rect_aa(
-                                        buf,
-                                        vw,
-                                        vh,
-                                        RECT {
-                                            left: bcx - iw / 2,
-                                            top: b.rect.bottom - ih - 1,
-                                            right: bcx + iw / 2,
-                                            bottom: b.rect.bottom - 1,
-                                        },
-                                        1.5 * s,
-                                        th.accent_indicator,
-                                        None,
-                                    );
-                                } else if is_hov && b.gate.enabled {
+                                if b.id == PostBarBtnId::ToggleEditor {
+                                fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.accent, None);
+                            } else if b.id == PostBarBtnId::Palette && b.is_active_toggle {
+                                fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
+                            } else if b.is_active_toggle {
+                                toolbar::underline(buf, vw, vh, b.rect, s, th.accent_indicator);
+                            } else if is_hov && b.gate.enabled {
                                     fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
                                 }
                             }
@@ -5822,12 +5801,7 @@ impl OverlaySession {
                                 } else {
                                     th.accent
                                 };
-                                let stroke = if b.gate.enabled {
-                                    Some((1.0, Rgba::rgba(255, 255, 255, 36)))
-                                } else {
-                                    Some((1.0, th.card_stroke))
-                                };
-                                fill_round_rect_aa(buf, vw, vh, b.rect, r5, fill, stroke);
+                                toolbar::panel(buf, vw, vh, b.rect, s, fill, th.flyout_stroke);
                             }
                             _ => {}
                         }
@@ -5838,17 +5812,7 @@ impl OverlaySession {
                     let buf = self.back_dib.as_mut_slice();
                     let gcx = (self.post_grip_rect.left + self.post_grip_rect.right) / 2;
                     let gcy = (self.post_grip_rect.top + self.post_grip_rect.bottom) / 2;
-                    let grip_col = if self.phase == OverlayPhase::DraggingPostBar {
-                        if th.is_light {
-                            Rgba::rgba(70, 74, 82, 185)
-                        } else {
-                            Rgba::rgba(230, 232, 240, 185)
-                        }
-                    } else if th.is_light {
-                        Rgba::rgba(105, 110, 118, 115)
-                    } else {
-                        Rgba::rgba(210, 214, 224, 115)
-                    };
+                    let grip_col = toolbar::grip_color(th.is_light, self.phase == OverlayPhase::DraggingPostBar);
                     draw_drag_grip_dots(buf, vw, vh, gcx, gcy, s, grip_col);
                 }
 
@@ -5865,8 +5829,18 @@ impl OverlaySession {
                             } else {
                                 th.text_primary
                             };
-                            if matches!(b.id,PostBarBtnId::BlurManual|PostBarBtnId::ToggleEditor|PostBarBtnId::Shape(_)|PostBarBtnId::Freehand|PostBarBtnId::Palette) {
-                                self.editor_icon(b.id,b.rect,fg);
+                            if matches!(b.id, PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual) {
+                                toolbar::blur_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, s, &th,
+                                    b.id == PostBarBtnId::BlurManual);
+                                continue;
+                            }
+                            let (id, rect) = (b.id, b.rect);
+                            if matches!(id, PostBarBtnId::ToggleEditor | PostBarBtnId::Shape(_) | PostBarBtnId::Freehand | PostBarBtnId::Palette) {
+                                self.editor_icon(id, rect, fg);
+                                if id == PostBarBtnId::Palette {
+                                    let arrow = RECT { left: rect.right - sc(20), right: rect.right - sc(5), ..rect };
+                                    toolbar::symbol(hdc, arrow, s, 13., fg, "\u{E70D}");
+                                }
                                 continue;
                             }
                             if b.id == PostBarBtnId::ToggleToolThinking {
@@ -6736,12 +6710,11 @@ impl OverlaySession {
                 }
             } else if self.top_buttons.len() >= 6 {
                 let mode = self.top_buttons[2].rect;
-                let features = RECT {right:self.top_buttons[5].rect.right,..self.top_buttons[3].rect};
-                for group in [mode,features] {
+                for group in [mode, self.top_buttons[3].rect, self.top_buttons[4].rect] {
                     fill_round_rect_aa(buf,vw,vh,group,r5,th.subtle_track,None);
                 }
                 let div2_x = mode.right + sc(6);
-                let div3_x = self.top_buttons[5].rect.right + sc(6);
+                let div3_x = (self.top_buttons[4].rect.right + self.top_buttons[5].rect.left) / 2;
                 draw_v_divider(buf, vw, vh, div2_x, div_y0, div_y1, th.divider);
                 draw_v_divider(buf, vw, vh, div3_x, div_y0, div_y1, th.divider);
             }
@@ -6770,30 +6743,32 @@ impl OverlaySession {
                     th.card_bg,
                     Some((1.0, th.card_stroke)),
                 );
-                let moving = (self.seg_anim_pos - self.seg_anim_target).abs() > 0.01;
-                let stretch = if moving {
-                    (1.0 - (2.0 * u - 1.0).abs()) * (sc(8) as f32)
-                } else {
-                    0.0
-                };
-                let ind_w = sc(16) + (stretch.round() as i32);
-                let ind_h = sc(3).max(2);
-                let bcx = (slide_rc.left + slide_rc.right) / 2;
-                let ind_rc = RECT {
-                    left: bcx - ind_w / 2,
-                    top: slide_rc.bottom - ind_h - 1,
-                    right: bcx + ind_w / 2,
-                    bottom: slide_rc.bottom - 1,
-                };
-                fill_round_rect_aa(
-                    buf,
-                    vw,
-                    vh,
-                    ind_rc,
-                    (ind_h as f32) * 0.5,
-                    th.accent_indicator,
-                    None,
-                );
+                if self.video_mode || !(self.instant_ocr_mode || self.config.freeze_and_adjust) {
+                    let moving = (self.seg_anim_pos - self.seg_anim_target).abs() > 0.01;
+                    let stretch = if moving {
+                        (1.0 - (2.0 * u - 1.0).abs()) * (sc(8) as f32)
+                    } else {
+                        0.0
+                    };
+                    let ind_w = sc(16) + (stretch.round() as i32);
+                    let ind_h = sc(3).max(2);
+                    let bcx = (slide_rc.left + slide_rc.right) / 2;
+                    let ind_rc = RECT {
+                        left: bcx - ind_w / 2,
+                        top: slide_rc.bottom - ind_h - 1,
+                        right: bcx + ind_w / 2,
+                        bottom: slide_rc.bottom - 1,
+                    };
+                    fill_round_rect_aa(
+                        buf,
+                        vw,
+                        vh,
+                        ind_rc,
+                        (ind_h as f32) * 0.5,
+                        th.accent_indicator,
+                        None,
+                    );
+                }
             }
 
             for (idx, b) in self.top_buttons.iter().enumerate() {
@@ -6840,38 +6815,16 @@ impl OverlaySession {
                     fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
                 }
 
-                if b.id == TopBarBtnId::TextExtractor && b.gate.enabled {
-                let cx = (b.rect.left + b.rect.right) / 2;
-                let cy = (b.rect.top + b.rect.bottom) / 2;
-                // Neutral mosaic behind the glyph; only the active indicator uses blue.
-                for row in -4i32..=4 {
-                    for col in -4i32..=4 {
-                        if row * row + col * col > 19 { continue; }
-                        let level = ((row * 17 + col * 23 + row * col * 7).rem_euclid(5) * 11) as u8;
-                        let gray = if th.is_light { 193 + level } else { 62 + level };
-                        let edge = |n: i32| ((n as f32 - 0.5) * 3.0 * scale).round() as i32;
-                        let tile = RECT {
-                            left: cx + edge(col), right: cx + edge(col + 1),
-                            top: cy + edge(row), bottom: cy + edge(row + 1),
-                        };
-                        fill_round_rect_aa(buf, vw, vh, tile, 0.0, Rgba::rgb(gray, gray, gray), None);
-                    }
-                }
-            }
-            if b.id == TopBarBtnId::ToggleAdjust {
-                    toolbar::edit_icon(buf,vw,vh,b.rect,scale,if b.gate.enabled {th.text_primary}else{th.text_disabled},th.subtle_track);
-                }
-                if b.id == TopBarBtnId::ToggleAdjust && self.config.freeze_and_adjust && !self.instant_ocr_mode && b.gate.enabled {
-                    let ind_w = sc(12);
-                    let ind_h = sc(3).max(2);
-                    let bcx = (b.rect.left + b.rect.right) / 2;
-                    let ind_rc = RECT {
-                        left: bcx - ind_w / 2,
-                        top: b.rect.bottom - ind_h - 2,
-                        right: bcx + ind_w / 2,
-                        bottom: b.rect.bottom - 2,
+                if b.id == TopBarBtnId::ToggleAdjust {
+                    let selected = self.config.freeze_and_adjust && !self.instant_ocr_mode
+                        && !self.color_picker_active && b.gate.enabled;
+                    let (ink, bg) = if selected {
+                        fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.accent, None);
+                        (th.text_on_accent, th.accent)
+                    } else {
+                        (if b.gate.enabled { th.text_primary } else { th.text_disabled }, th.subtle_track)
                     };
-                    fill_round_rect_aa(buf, vw, vh, ind_rc, 1.5 * scale, th.accent_indicator, None);
+                    toolbar::edit_icon(buf, vw, vh, b.rect, scale, ink, bg);
                 }
             }
         }
@@ -6931,7 +6884,7 @@ impl OverlaySession {
                 }
                 TopBarBtnId::ToggleAdjust => {},
                 TopBarBtnId::ColorPicker => draw_centered_glyph(hdc, "\u{EF3C}", b.rect),
-                TopBarBtnId::TextExtractor => draw_centered_glyph(hdc, "\u{EE6F}", b.rect),
+                TopBarBtnId::TextExtractor => toolbar::blur_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, scale, &th, false),
                 TopBarBtnId::Close => draw_centered_glyph(hdc, "\u{E711}", b.rect),
             }
         }
@@ -7860,12 +7813,35 @@ fn exercise_overlay_close(rounds: usize) {
         unsafe {
             let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut OverlaySession;
             assert!(!raw.is_null());
+            let top = &(*raw).top_buttons;
+            let index = |id| top.iter().position(|b| b.id == id).unwrap();
+            assert!(index(TopBarBtnId::TextExtractor) < index(TopBarBtnId::ToggleAdjust));
             let edit = (*raw).text_edit_hwnd;
             assert!(IsWindow(edit).as_bool());
             if n % 2 == 0 {
                 SetWindowTextW(edit, windows::core::w!("Ghi chú tiếng Việt")).unwrap();
             }
             (*raw).selection_local = Some(RECT { left: 8, top: 8, right: 328, bottom: 188 });
+            if n == 0 {
+                let session = &mut *raw;
+                session.post_theme = PostCaptureTheme::Win11Fluent;
+                session.phase = OverlayPhase::AdjustingSelection;
+                session.rebuild_post_bar_layout();
+                let button = |id| session.post_buttons.iter().find(|b| b.id == id).unwrap().rect;
+                let gap = (6. * session.post_bar_scale).round() as i32;
+                assert!(button(PostBarBtnId::BlurManual).right < session.post_divider3_x - gap);
+                assert!(button(PostBarBtnId::ToggleEditor).left > session.post_divider3_x + gap);
+                let snip = button(PostBarBtnId::OpenSnipOcr);
+                assert!(snip.left - button(PostBarBtnId::Cancel).right >= 2 * gap);
+                let close_gap = button(PostBarBtnId::Cancel).left - button(PostBarBtnId::Reselect).right;
+                assert!(close_gap >= gap, "no space for close divider");
+                assert!(session.post_close_divider_x > button(PostBarBtnId::Reselect).right);
+                assert!(session.post_close_divider_x < button(PostBarBtnId::Cancel).left);
+                assert_eq!(snip.right, session.post_bar_rect.right);
+                assert_eq!(snip.bottom - snip.top, (34. * session.post_bar_scale).round() as i32);
+                assert_eq!(snip.top, session.post_bar_rect.top);
+                assert_eq!(snip.bottom, session.post_bar_rect.bottom);
+            }
             let (w,h,pixels) = (*raw).extract_final_selection_bgra().unwrap();
             assert_eq!((w,h,pixels.len()), (320,180,320*180*4));
             (*raw).close_overlay();

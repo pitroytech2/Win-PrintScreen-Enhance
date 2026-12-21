@@ -1689,12 +1689,12 @@ impl HubAppController {
                 let gate = g.tgl_capture_show_cursor.clone();
                 let first = ry;
                 let choices = [
-                    ("\u{EE6F}", if vi {"Nhận diện chữ"} else {"Recognition"},
+                    ("\u{EE6F}", if vi {"Nhận diện chữ"} else {"Text recognition"},
                      [("Auto",crate::config::OcrEngine::Auto),
                       ("RustO Tiny",crate::config::OcrEngine::Tiny),
                       ("VI Synth",crate::config::OcrEngine::ViSynth)]
                          .into_iter().map(|(label,v)|(label,HubControlId::OcrEngine(v),cfg.ocr_engine==v)).collect::<Vec<_>>()),
-                    ("\u{E8A9}", if vi {"Vùng làm mờ"} else {"Mask area"},
+                    ("\u{E8A9}", if vi {"Vùng làm mờ"} else {"Blur area"},
                      vec![(if vi {"Từng từ"} else {"Words"},HubControlId::OcrBlock(false),!cfg.ocr_block),
                           (if vi {"Liền khối"} else {"Blocks"},HubControlId::OcrBlock(true),cfg.ocr_block)]),
                     ("\u{E80A}", if vi {"Kích thước pixel"} else {"Pixel size"},
@@ -1724,7 +1724,7 @@ impl HubAppController {
                 }
                 for (id,icon,title,checked) in [
                     (HubControlId::OcrDefault,"\u{E722}",if vi {"Bật OCR khi bắt đầu chụp"} else {"Start captures in OCR mode"},cfg.ocr_default),
-                    (HubControlId::OcrHint,"\u{E946}",if vi {"Hiện hướng dẫn khi quét"} else {"Show drag instructions"},cfg.ocr_hint),
+                    (HubControlId::OcrHint,"\u{E946}",if vi {"Hiện hướng dẫn OCR"} else {"Show OCR tips"},cfg.ocr_hint),
                 ]{
                     let row=RECT{left:pane_left,right:pane_right,top:ry,bottom:ry+single_row_h};
                     self.sheet_rows.push(SheetRowSpec{row_rect:row,icon,title:title.into(),value_subtext:String::new(),
@@ -1736,24 +1736,33 @@ impl HubAppController {
                     card_rect:RECT{left:pane_left,top:first,right:pane_right,bottom:ry}});
                 ry+=sec_gap;
                 let guide_top=ry;
-                ry+=self.sc(86);
+                if let Some((w,h,_)) = ocr_guide() {
+                    let (_,_,visible) = guide_layout(lang,self.sc(GUIDE_WIDTH_DIP),pane_right-pane_left-self.sc(24),*w,*h);
+                    ry += visible + self.sc(8);
+                }
                 let steps=if vi {[
-                    ("\u{E7C9}", "Quét lại cùng chữ để làm mờ gấp đôi."),
-                    ("\u{E70F}", "Giữ chuột phải và rê để tẩy chữ sót."),
-                    ("\u{E91B}", "Auto: Shift + kéo để che cả ảnh và chữ."),
-                    ("\u{E765}", "Ctrl+Z hoàn tác   ·   Enter xong   ·   Esc hủy"),
+                    ("\u{E7C9}", "Có 2 chế độ chọn gồm Auto: Tự động làm mờ chữ. Tự xóa: Làm mờ bằng cọ."),
+                    ("\u{E70F}", "Quét nhiều lần để tăng độ mờ (tối đa 5 lần)."),
+                    ("\u{E7A7}", "Ctrl+Z hoàn tác   ·   Ctrl+Shift+Z làm lại."),
+                    ("\u{E765}", "Enter hoàn tất   ·   Esc hủy."),
                 ]} else {[
-                    ("\u{E7C9}", "Go over the same text twice for stronger blur."),
-                    ("\u{E70F}", "Right-drag to brush over missed text."),
-                    ("\u{E91B}", "Auto: Shift + drag to mask images and text."),
-                    ("\u{E765}", "Ctrl+Z undo   ·   Enter done   ·   Esc cancel"),
+                    ("\u{E7C9}", "Two modes: Auto blurs text automatically. Manual lets you use a brush."),
+                    ("\u{E70F}", "Repeat to increase blur strength (up to 5 times)."),
+                    ("\u{E7A7}", "Ctrl+Z Undo   ·   Ctrl+Shift+Z Redo."),
+                    ("\u{E765}", "Enter Finish   ·   Esc Cancel."),
                 ]};
-                for (icon,title) in steps {
-                    let row=RECT{left:pane_left,right:pane_right,top:ry,bottom:ry+self.sc(26)};
-                    self.sheet_rows.push(SheetRowSpec{row_rect:row,icon,
-                        title:title.into(),value_subtext:String::new(),right_reserve_px:10,
-                        is_section_header_only:false,show_bottom_divider:false});
-                    ry=row.bottom;
+                for (index,(icon,title)) in steps.into_iter().enumerate() {
+                    // Keep both mode descriptions readable on narrow displays.
+                    let wrap = index == 0 && pane_right - pane_left < self.sc(530);
+                    let (first,second) = title.find(". ").filter(|_| wrap)
+                        .map_or((title,None), |i| (&title[..=i],Some(&title[i+2..])));
+                    for (line,text) in std::iter::once(first).chain(second).enumerate() {
+                        let row=RECT{left:pane_left,right:pane_right,top:ry,bottom:ry+self.sc(26)};
+                        self.sheet_rows.push(SheetRowSpec{row_rect:row,icon:if line==0 {icon} else {""},
+                            title:text.into(),value_subtext:String::new(),right_reserve_px:10,
+                            is_section_header_only:false,show_bottom_divider:false});
+                        ry=row.bottom;
+                    }
                 }
                 self.section_cards.push(SectionCardSpec{title:String::new(),title_rect:RECT::default(),
                     card_rect:RECT{left:pane_left,top:guide_top,right:pane_right,bottom:ry+self.sc(9)}});
@@ -3923,11 +3932,11 @@ impl HubAppController {
         if self.active_tab == HubTab::Ocr {
             if let (Some(card), Some((w,h,src))) = (self.section_cards.get(1), ocr_guide()) {
                 let r=card.card_rect;
-                let (width,height)=guide_size(self.sc(360),r.right-r.left-self.sc(24),*w,*h);
+                let (width,height,visible)=guide_layout(self.current_ui_lang(),self.sc(GUIDE_WIDTH_DIP),r.right-r.left-self.sc(24),*w,*h);
                 let x0=(r.left+r.right-width)/2;
-                let y0=r.top+(self.sc(86)-height)/2;
+                let y0=r.top+self.sc(4);
                 let render=|source:&[u8],dst:&mut [u8]| {
-                    for y in y0.max(vp.top).max(0)..(y0+height).min(vp.bottom).min(ch) {
+                    for y in y0.max(vp.top).max(0)..(y0+visible).min(vp.bottom).min(ch) {
                         let left=x0.max(0);
                         let right=(x0+width).min(cw);
                         if right<=left {continue;}
@@ -5887,10 +5896,13 @@ fn now_ms() -> u64 {
 #[test]
 fn ocr_guide_has_expected_dimensions() {
     let (w,h,data)=ocr_guide().unwrap();
-    assert_eq!((*w,*h),(513,95));
-    assert_eq!(data.len(),513*95*4);
-    assert_eq!(guide_size(660,550,513,95),(513,95));
-    assert_eq!(guide_size(360,500,513,95),(360,67));
+    assert_eq!((*w,*h),(775,225));
+    assert_eq!(data.len(),775*225*4);
+    assert_eq!(guide_size(880,900,*w,*h),(775,225));
+    assert_eq!(guide_size(660,810,*w,*h),(660,192));
+    assert_eq!(guide_size(440,360,*w,*h),(360,105));
+    assert_eq!(guide_layout(UiLang::Vi,660,810,*w,*h),(660,192,192));
+    assert_eq!(guide_layout(UiLang::En,660,810,*w,*h),(660,192,136));
 }
 
 type GuidePixels = (i32,i32,Vec<u8>);
@@ -5907,6 +5919,16 @@ fn ocr_guide() -> Option<&'static GuidePixels> {
             .flat_map(|p|[p[2],p[1],p[0],255]).collect();
         Some((info.width as i32,info.height as i32,pixels))
     }).as_ref()
+}
+
+const GUIDE_WIDTH_DIP: i32 = 440;
+
+fn guide_layout(lang: UiLang, target: i32, available: i32, w: i32, h: i32) -> (i32,i32,i32) {
+    let (width,height) = guide_size(target,available,w,h);
+    // The Vietnamese caption starts below row 160. Clip only the viewport,
+    // so both languages can share the same cached, aspect-correct image.
+    let visible = if lang == UiLang::En { height * 160 / h } else { height };
+    (width,height,visible)
 }
 
 fn guide_size(target:i32, available:i32, w:i32,h:i32)->(i32,i32){

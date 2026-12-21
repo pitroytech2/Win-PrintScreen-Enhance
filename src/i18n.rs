@@ -184,8 +184,8 @@ impl Tr {
 
     pub fn row_ctrl_click_multi_win(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Giữ Ctrl + Click để chọn nhiều cửa sổ",
-            UiLang::En => "Hold Ctrl + Click to select multiple windows",
+            UiLang::Vi => "Giữ Ctrl và nhấp để chọn nhiều cửa sổ",
+            UiLang::En => "Hold Ctrl and click to select multiple windows",
         }
     }
 
@@ -203,7 +203,7 @@ impl Tr {
     pub fn hk_slot_smart(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Chụp thông minh",
-            UiLang::En => "Smart select",
+            UiLang::En => "Smart Select",
         }
     }
 
@@ -281,7 +281,7 @@ impl Tr {
     pub fn mode_smart(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Chụp thông minh",
-            UiLang::En => "Smart select",
+            UiLang::En => "Smart Select",
         }
     }
 
@@ -323,7 +323,7 @@ impl Tr {
 
     pub fn row_capture_show_cursor(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Chụp kèm con trỏ chuột khi chụp ảnh",
+            UiLang::Vi => "Chụp cả con trỏ chuột",
             UiLang::En => "Include mouse cursor in screenshots",
         }
     }
@@ -499,8 +499,8 @@ impl Tr {
 
     pub fn seg_flow_quick_notes(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Hiện Thanh công cụ",
-            UiLang::En => "Show Toolbar",
+            UiLang::Vi => "Ghi chú nhanh",
+            UiLang::En => "Quick notes",
         }
     }
 
@@ -514,7 +514,7 @@ impl Tr {
     pub fn sec_after_screenshot_only(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Sau khi chụp ảnh xong",
-            UiLang::En => "After taking screenshot",
+            UiLang::En => "After capture",
         }
     }
 
@@ -528,7 +528,7 @@ impl Tr {
     pub fn after_shot_notify_snip(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Nhấn thông báo để mở Snipping Tool",
-            UiLang::En => "Click notification to open Snipping Tool",
+            UiLang::En => "Click the notification to open Snipping Tool",
         }
     }
 
@@ -541,8 +541,8 @@ impl Tr {
 
     pub fn after_shot_clipboard_only(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Chỉ lưu vào Clipboard",
-            UiLang::En => "Copy to Clipboard only",
+            UiLang::Vi => "Chỉ sao chép vào Clipboard",
+            UiLang::En => "Copy to clipboard only",
         }
     }
 
@@ -576,8 +576,8 @@ impl Tr {
 
     pub fn after_vid_open_trim_now(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Mở trình cắt Video (Trim) ngay",
-            UiLang::En => "Open Video Trim immediately",
+            UiLang::Vi => "Mở ngay trình cắt video",
+            UiLang::En => "Open the video trimmer immediately",
         }
     }
 
@@ -597,8 +597,8 @@ impl Tr {
 
     pub fn sec_border_appearance(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Khung viền vùng chọn (Chụp & Quay)",
-            UiLang::En => "Selection border (Capture & Record)",
+            UiLang::Vi => "Viền vùng chọn (chụp ảnh và quay phim)",
+            UiLang::En => "Selection border (screenshots and recordings)",
         }
     }
 
@@ -703,14 +703,14 @@ impl Tr {
 
     pub fn row_post_capture_toolbar(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Giao diện Thanh công cụ (Phím T đổi nhanh)",
-            UiLang::En => "Toolbar style (Press T to switch)",
+            UiLang::Vi => "Kiểu thanh công cụ (nhấn T để đổi)",
+            UiLang::En => "Toolbar style (press T to switch)",
         }
     }
 
     pub fn row_bar_position_memory(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Vị trí Thanh công cụ ở lần chụp tiếp",
+            UiLang::Vi => "Vị trí thanh công cụ khi chụp lần tới",
             UiLang::En => "Toolbar position on next capture",
         }
     }
@@ -788,7 +788,7 @@ impl Tr {
     pub fn gate_glow_disabled(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Hãy bật Hiệu ứng phát sáng viền (Glow) để chỉnh độ dày.",
-            UiLang::En => "Turn on Border glow effect to adjust thickness.",
+            UiLang::En => "Turn on the border glow effect to adjust thickness.",
         }
     }
 
@@ -1128,7 +1128,7 @@ impl Tr {
 
     pub fn gate_color_picker_active(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Đang bật Ống hút màu.",
+            UiLang::Vi => "Đang bật công cụ lấy màu.",
             UiLang::En => "Color picker is active.",
         }
     }
@@ -1227,7 +1227,7 @@ impl Tr {
 
     pub fn tip_record_screen(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Quay màn hình (Smart Select)",
+            UiLang::Vi => "Quay màn hình (Chụp thông minh)",
             UiLang::En => "Record screen (Smart Select)",
         }
     }
@@ -1294,17 +1294,25 @@ impl Tr {
         }
     }
 
+    pub fn blur_mode(self, manual: bool) -> &'static str {
+        match (self.0, manual) {
+            (_, false) => "Auto",
+            (UiLang::Vi, true) => "Tự xóa",
+            (UiLang::En, true) => "Manual",
+        }
+    }
+
     pub fn tip_toggle_toolbar(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Hiện thanh chỉnh sửa sau khi chọn vùng",
-            UiLang::En => "Show toolbar after selecting area",
+            UiLang::Vi => "Ghi chú nhanh sau khi chọn vùng",
+            UiLang::En => "Quick notes after selecting an area",
         }
     }
 
     pub fn tip_color_picker(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Hút mã màu #HEX",
-            UiLang::En => "Pick color (#HEX)",
+            UiLang::Vi => "Lấy màu (HEX)",
+            UiLang::En => "Color picker (HEX)",
         }
     }
 
@@ -1331,8 +1339,8 @@ impl Tr {
 
     pub fn tip_save_png_ctrl_s(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Lưu PNG (Ctrl + S)",
-            UiLang::En => "Save PNG (Ctrl + S)",
+            UiLang::Vi => "Lưu PNG (Ctrl+S)",
+            UiLang::En => "Save PNG (Ctrl+S)",
         }
     }
 
@@ -1345,9 +1353,9 @@ impl Tr {
 
     pub fn tip_annotate_highlight(self, mode: u8) -> &'static str {
         match (self.0, mode) {
-            (UiLang::Vi, 1) => "Đang bật Khoanh khung · Nhấp lần nữa để chuyển sang Khoanh tự do (Phím R)",
-            (UiLang::Vi, 2) => "Đang bật Khoanh tự do · Nhấp lần nữa để về Khoanh khung (Phím R)",
-            (UiLang::Vi, _) => "Khoanh vùng nhấn mạnh · Nhấp để bật Khoanh khung / Khoanh tự do (Phím R)",
+            (UiLang::Vi, 1) => "Đang bật Khoanh khung · Nhấp lần nữa để chuyển sang Vẽ tự do (Phím R)",
+            (UiLang::Vi, 2) => "Đang bật Vẽ tự do · Nhấp lần nữa để về Khoanh khung (Phím R)",
+            (UiLang::Vi, _) => "Khoanh vùng nhấn mạnh · Nhấp để bật Khoanh khung / Vẽ tự do (Phím R)",
             (UiLang::En, 1) => "Shape highlight active · Click again for Freehand draw (Press R)",
             (UiLang::En, 2) => "Freehand highlight active · Click again for Shape highlight (Press R)",
             (UiLang::En, _) => "Highlight region · Click for Shape / Freehand mode (Press R)",
@@ -1356,24 +1364,24 @@ impl Tr {
 
     pub fn tip_annotate_thinking(self, active: bool) -> &'static str {
         match (self.0, active) {
-            (UiLang::Vi, false) => "Chèn ghi chú đám mây Thinking Box (Phím B)",
-            (UiLang::Vi, true) => "Đang bật Thinking Box · Nhấn từ điểm đầu nhọn cần chú thích rồi kéo lên/xuống để tạo hộp chữ",
-            (UiLang::En, false) => "Insert Thinking Box callout note (Press B)",
-            (UiLang::En, true) => "Thinking Box active · Press at target tip and drag up/down to place cloud",
+            (UiLang::Vi, false) => "Thêm bong bóng ghi chú (B)",
+            (UiLang::Vi, true) => "Ghi chú · Kéo từ điểm cần chú thích để tạo bong bóng",
+            (UiLang::En, false) => "Add a speech bubble (B)",
+            (UiLang::En, true) => "Note · Drag from the target to create a speech bubble",
         }
     }
 
     pub fn tip_undo_annotation(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Lùi / Hoàn tác thao tác khoanh & ghi chú (Ctrl + Z)",
-            UiLang::En => "Undo annotation action (Ctrl + Z)",
+            UiLang::Vi => "Hoàn tác (Ctrl+Z)",
+            UiLang::En => "Undo (Ctrl+Z)",
         }
     }
 
     pub fn tip_redo_annotation(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Tiến / Làm lại thao tác vừa hoàn tác (Ctrl + Shift + Z)",
-            UiLang::En => "Redo annotation action (Ctrl + Shift + Z)",
+            UiLang::Vi => "Làm lại (Ctrl+Shift+Z)",
+            UiLang::En => "Redo (Ctrl+Shift+Z)",
         }
     }
 
@@ -1430,8 +1438,8 @@ impl Tr {
 
     pub fn ov_shape_freehand(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Khoanh tự do",
-            UiLang::En => "Freehand draw",
+            UiLang::Vi => "Vẽ tự do",
+            UiLang::En => "Freehand",
         }
     }
 
@@ -1556,8 +1564,8 @@ impl Tr {
 
     pub fn ov_color_copied_sub(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Nhấn Ctrl + V để dán.",
-            UiLang::En => "Press Ctrl + V to paste.",
+            UiLang::Vi => "Nhấn Ctrl+V để dán.",
+            UiLang::En => "Press Ctrl+V to paste.",
         }
     }
 
@@ -1706,6 +1714,17 @@ impl Tr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_labels_match_in_settings_and_overlay() {
+        for lang in [UiLang::Vi, UiLang::En] {
+            let t = Tr(lang);
+            assert_eq!(t.hk_slot_smart(), t.mode_smart());
+            assert!(t.tip_toggle_toolbar().contains(t.seg_flow_quick_notes()));
+            assert!(t.tip_undo_annotation().contains("Ctrl+Z"));
+            assert!(t.tip_redo_annotation().contains("Ctrl+Shift+Z"));
+        }
+    }
 
     #[test]
     fn en_vi_catalog_has_non_empty_ste100_strings() {

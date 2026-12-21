@@ -1,5 +1,31 @@
 use super::*;
 
+pub(super) const BAR_HEIGHT: i32 = 34;
+// Reserve space for the wider layout in either mode so switching never changes DPI.
+const EDITOR_WIDTH: i32 = 26 + 13 * 36 + 48 + 134 + 20 + 16 + 3 * 7;
+pub(super) fn bar_scale(mon: RECT, scale: f32) -> f32 {
+    scale.min(((mon.right - mon.left - 28) as f32 / EDITOR_WIDTH as f32).max(0.5))
+}
+
+pub(super) fn grip_color(light: bool, dragging: bool) -> Rgba {
+    if dragging {
+        if light {
+            Rgba::rgba(70, 74, 82, 185)
+        } else {
+            Rgba::rgba(230, 232, 240, 185)
+        }
+    } else if light {
+        Rgba::rgba(105, 110, 118, 115)
+    } else {
+        Rgba::rgba(210, 214, 224, 115)
+    }
+}
+
+pub(super) fn panel(buf: &mut [u8], w: i32, h: i32, rect: RECT, s: f32, bg: Rgba, stroke: Rgba) {
+    draw_soft_shadow(buf, w, h, rect, 8. * s, 7. * s, 2. * s, 36);
+    fill_round_rect_aa(buf, w, h, rect, 8. * s, bg, Some((s, stroke)));
+}
+
 pub(super) const TIMER_GUIDE: usize = 807;
 pub(super) fn opacity(ms: u64) -> f32 {
     let t = (ms.saturating_sub(5000) as f32 / 300.).min(1.);
@@ -68,7 +94,14 @@ pub(super) fn edit_icon(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, fg: Rgb
         rect(3., -11., 12., -2.),
         4.5 * s,
         bg,
-        Some((1.9 * s, Rgba::rgb(0, 132, 245))),
+        Some((
+            1.9 * s,
+            if fg.0 > 230 && bg.0 < 80 {
+                fg
+            } else {
+                Rgba::rgb(0, 132, 245)
+            },
+        )),
     );
 }
 
@@ -117,13 +150,13 @@ impl OverlaySession {
             }
             if self.guide_edit && self.config.freeze_and_adjust {
                 return tr(
-                    "Chỉnh sửa · Chọn vùng để ghi chú",
-                    "Edit · Select an area to annotate",
+                    "Ghi chú nhanh · Chọn vùng để ghi chú",
+                    "Quick notes · Select an area to annotate",
                 );
             }
             return match self.active_mode {
                 SnipMode::Smart => tr(
-                    "Smart Select · Nhấp chọn cửa sổ hoặc kéo chọn vùng",
+                    "Chụp thông minh · Nhấp chọn cửa sổ hoặc kéo chọn vùng",
                     "Smart Select · Click a window or drag a region",
                 ),
                 SnipMode::Window => tr("Cửa sổ · Nhấp để chụp", "Window · Click to capture"),
@@ -144,7 +177,7 @@ impl OverlaySession {
         match self.annot_tool {
             AnnotationTool::ThinkingCloud => tr(
                 "Ghi chú · Kéo để tạo bong bóng",
-                "Note · Drag to add a speech balloon",
+                "Note · Drag to add a speech bubble",
             ),
             AnnotationTool::HighlightFreehand => {
                 tr("Vẽ tự do · Giữ và rê chuột", "Freehand · Drag to draw")
@@ -153,7 +186,7 @@ impl OverlaySession {
                 tr("Khoanh tròn · Kéo để vẽ elip", "Ellipse · Drag to draw")
             }
             _ => tr(
-                "Khoanh vùng · Kéo để vẽ khung",
+                "Khoanh khung · Kéo để vẽ hình chữ nhật",
                 "Rectangle · Drag to draw a frame",
             ),
         }
@@ -293,15 +326,20 @@ impl OverlaySession {
         let items = [
             (
                 BlurAuto,
-                "\u{EE6F}",
-                tip("Làm mờ tự động", "Auto blur"),
+                "",
+                ControlGate::open(Tr(self.lang).blur_mode(false)),
                 false,
             ),
-            (BlurManual, "", tip("Tự xóa", "Manual brush"), false),
+            (
+                BlurManual,
+                "",
+                ControlGate::open(Tr(self.lang).blur_mode(true)),
+                false,
+            ),
             (
                 ToggleEditor,
                 "",
-                tip("Thu gọn chỉnh sửa", "Collapse editor"),
+                tip("Thu gọn ghi chú nhanh", "Collapse quick notes"),
                 true,
             ),
             (
@@ -334,41 +372,50 @@ impl OverlaySession {
             (CopyOnly, "\u{E8C8}", g.act_copy_only, false),
             (SavePng, "\u{E74E}", g.act_save_png, false),
             (Reselect, "\u{E722}", g.act_reselect, false),
-            (OpenSnipOcr, "\u{F406}", g.act_open_snip_ocr, false),
             (Cancel, "\u{E711}", g.act_cancel, false),
+            (OpenSnipOcr, "\u{F406}", g.act_open_snip_ocr, false),
         ];
         let item_width = |id| match id {
             OpenSnipOcr => 134,
             Palette => 46,
             _ => 34,
         };
-        let divider = |id| matches!(id, ToggleEditor | UndoAnnotation | CopyOnly | Cancel);
-        let total = 30
+        let spacing = |id| match id {
+            ToggleEditor => 20, // 4 DIP padding on each side of a 12 DIP gap.
+            OpenSnipOcr => 16,  // 4 DIP trailing padding and a 12 DIP gap.
+            UndoAnnotation | CopyOnly | Cancel => 7,
+            _ => 0,
+        };
+        let trailing = |id| if id == OpenSnipOcr { 0 } else { 2 };
+        let total = 26
             + items
                 .iter()
-                .map(|(id, ..)| item_width(*id) + 2 + if divider(*id) { 7 } else { 0 })
+                .map(|(id, ..)| item_width(*id) + spacing(*id) + trailing(*id))
                 .sum::<i32>();
-        let s = self
-            .post_bar_scale
-            .min(((mon.right - mon.left - 28) as f32 / total as f32).max(0.5));
+        debug_assert_eq!(total, EDITOR_WIDTH);
+        let s = bar_scale(mon, self.post_bar_scale);
         self.post_bar_scale = s;
         let sc = |v: i32| (v as f32 * s).round() as i32;
         let mut x = 26;
         let mut divs = [0; 4];
         let mut next_div = 0;
         for (id, glyph, gate, active) in items {
-            if divider(id) {
-                divs[next_div] = sc(x + 3);
+            if spacing(id) > 0 && id != OpenSnipOcr {
+                divs[next_div] = sc(x + spacing(id) / 2);
                 next_div += 1;
-                x += 7;
             }
+            x += spacing(id);
             let pill = id == OpenSnipOcr;
             let w = item_width(id);
             let rect = RECT {
                 left: sc(x),
-                top: sc(5),
+                top: if pill { 0 } else { sc(3) },
                 right: sc(x + w),
-                bottom: sc(39),
+                bottom: if pill {
+                    sc(BAR_HEIGHT)
+                } else {
+                    sc(BAR_HEIGHT) - sc(3)
+                },
             };
             self.post_buttons.push(PostBarBtnBox {
                 id,
@@ -383,9 +430,9 @@ impl OverlaySession {
                 },
                 is_active_toggle: active,
             });
-            x += w + 2;
+            x += w + trailing(id);
         }
-        let (w, h) = (sc(x + 4), sc(44));
+        let (w, h) = (sc(x), sc(BAR_HEIGHT));
         let (l, t) = self.place_post_bar_near_selection(&sel, &mon, w, h, sc(10));
         self.post_bar_rect = RECT {
             left: l,
@@ -396,12 +443,13 @@ impl OverlaySession {
         self.post_grip_rect = RECT {
             left: l + sc(4),
             right: l + sc(23),
-            top: t + sc(5),
-            bottom: t + sc(39),
+            top: t + sc(3),
+            bottom: t + sc(BAR_HEIGHT) - sc(3),
         };
         self.post_divider3_x = l + divs[0];
         self.post_divider_x = l + divs[1];
         self.post_divider2_x = l + divs[2];
+        self.post_close_divider_x = l + divs[3];
         for b in &mut self.post_buttons {
             b.rect.left += l;
             b.rect.right += l;
@@ -411,7 +459,77 @@ impl OverlaySession {
     }
 }
 
-pub(super) fn mosaic_icon(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, tint: Rgba) {
+pub(super) fn underline(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, color: Rgba) {
+    let x = (r.left + r.right) / 2;
+    let a = (7. * s).round() as i32;
+    fill_round_rect_aa(
+        buf,
+        w,
+        h,
+        RECT {
+            left: x - a,
+            right: x + a,
+            top: r.bottom - (3. * s).round().max(2.) as i32 - 1,
+            bottom: r.bottom - 1,
+        },
+        1.5 * s,
+        color,
+        None,
+    );
+}
+
+pub(super) unsafe fn blur_icon(
+    dc: HDC,
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    rect: RECT,
+    s: f32,
+    theme: &FluentTheme,
+    manual: bool,
+) {
+    if manual {
+        mosaic_icon(buf, w, h, rect, s, theme.text_primary);
+        return;
+    }
+    auto_mosaic(buf, w, h, rect, s, theme.is_light);
+    symbol(dc, rect, s, 16., theme.text_primary, "\u{EE6F}");
+}
+
+pub(super) unsafe fn symbol(dc: HDC, rect: RECT, s: f32, size: f32, fg: Rgba, glyph: &str) {
+    let font = make_fluent_icon_font((size * s).round().max(1.) as i32);
+    let old = SelectObject(dc, font);
+    let previous = SetTextColor(dc, fg.to_colorref());
+    draw_centered_glyph(dc, glyph, rect);
+    SetTextColor(dc, previous);
+    SelectObject(dc, old);
+    let _ = DeleteObject(font);
+}
+
+fn auto_mosaic(buf: &mut [u8], vw: i32, vh: i32, rect: RECT, scale: f32, light: bool) {
+    let cx = (rect.left + rect.right) / 2;
+    let cy = (rect.top + rect.bottom) / 2;
+    // Neutral mosaic behind the glyph; only the active indicator uses blue.
+    for row in -4i32..=4 {
+        for col in -4i32..=4 {
+            if row * row + col * col > 19 {
+                continue;
+            }
+            let level = ((row * 17 + col * 23 + row * col * 7).rem_euclid(5) * 11) as u8;
+            let gray = if light { 193 + level } else { 62 + level };
+            let edge = |n: i32| ((n as f32 - 0.5) * 3.0 * scale).round() as i32;
+            let tile = RECT {
+                left: cx + edge(col),
+                right: cx + edge(col + 1),
+                top: cy + edge(row),
+                bottom: cy + edge(row + 1),
+            };
+            fill_round_rect_aa(buf, vw, vh, tile, 0.0, Rgba::rgb(gray, gray, gray), None);
+        }
+    }
+}
+
+fn mosaic_icon(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, tint: Rgba) {
     let x = (r.left + r.right) / 2;
     let y = (r.top + r.bottom) / 2;
     let rad = (8. * s).round() as i32;
@@ -469,8 +587,15 @@ impl OverlaySession {
             bottom: cy + b,
         };
         match id {
-            ToggleEditor => edit_icon(buf, w, h, rect, s, fg, self.theme.card_bg),
-            BlurManual => mosaic_icon(buf, w, h, rect, s, fg),
+            ToggleEditor => edit_icon(
+                buf,
+                w,
+                h,
+                rect,
+                s,
+                self.theme.text_on_accent,
+                self.theme.accent,
+            ),
             Shape(shape) => {
                 let rad = if shape == HighlightShape::Ellipse {
                     7.5
@@ -490,7 +615,7 @@ impl OverlaySession {
             Freehand => draw_freehand_wave_glyph(buf, w, h, rect, s, fg),
             Palette => {
                 let rgb = if self.annot_tool == AnnotationTool::ThinkingCloud {
-                    THINKING_CLOUD_STYLES[self.thinking_style_idx].0
+                    THINKING_CLOUD_STYLES[self.thinking_style_idx].1
                 } else {
                     self.highlight_rgb
                 };
@@ -502,28 +627,37 @@ impl OverlaySession {
                     h,
                     box_at(x - sc(6.), y, rad, rad),
                     rad as f32,
-                    color,
-                    Some((s, fg)),
+                    Rgba::rgba(0, 0, 0, 0),
+                    Some((2.25 * s, color)),
                 );
-                for i in -4i32..=4 {
-                    fill_round_rect_aa(
-                        buf,
-                        w,
-                        h,
-                        box_at(
-                            x + sc(10. + i as f32),
-                            y + sc((2 - i.abs()) as f32),
-                            sc(1.).max(1),
-                            sc(1.).max(1),
-                        ),
-                        s,
-                        fg,
-                        None,
-                    );
-                }
             }
             _ => return false,
         }
         true
     }
+}
+
+#[test]
+fn note_icon_has_clear_center_and_lower_left_tail() {
+    let mut pixels = vec![255; 48 * 48 * 4];
+    draw_thinking_cloud_button_glyph(
+        &mut pixels,
+        48,
+        48,
+        RECT {
+            left: 0,
+            top: 0,
+            right: 48,
+            bottom: 48,
+        },
+        2.,
+        Rgba::rgb(0, 0, 0),
+    );
+    let ink = |x: usize, y: usize| pixels[(48 * y + x) * 4] < 128;
+    assert!(!ink(24, 24));
+    assert!(
+        (38..44).any(|y| (5..13).any(|x| ink(x, y))),
+        "missing lower-left tail"
+    );
+    assert!((0..48).all(|y| !ink(0, y) && !ink(47, y)));
 }

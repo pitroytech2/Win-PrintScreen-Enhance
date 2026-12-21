@@ -1312,67 +1312,25 @@ pub fn draw_freehand_wave_glyph(
     scale: f32,
     col: Rgba,
 ) {
-    let cx = ((btn_rect.left + btn_rect.right) as f32) * 0.5;
-    let cy = ((btn_rect.top + btn_rect.bottom) as f32) * 0.5;
-    let rx = (6.6 * scale).max(5.0);
-    let ry = (4.2 * scale).max(3.2);
-
-    let samples: [(f32, f32); 9] = [
-        (-1.00, 0.45),
-        (-0.72, -0.55),
-        (-0.32, -0.85),
-        (0.08, -0.15),
-        (0.42, 0.65),
-        (0.82, 0.75),
-        (1.00, 0.05),
-        (0.76, -0.68),
-        (0.35, -0.62),
-    ];
-    let mut pts = [POINT { x: 0, y: 0 }; 9];
-    for (i, (ux, uy)) in samples.iter().enumerate() {
-        pts[i] = POINT {
-            x: (cx + ux * rx).round() as i32,
-            y: (cy + uy * ry).round() as i32,
-        };
-    }
-
-    let pad = ((4.0 * scale).ceil() as i32).max(4);
-    let x0 = (btn_rect.left - pad).max(0);
-    let y0 = (btn_rect.top - pad).max(0);
-    let x1 = (btn_rect.right + pad).min(bw);
-    let y1 = (btn_rect.bottom + pad).min(bh);
-    let half_th = (0.88 * scale).max(0.75);
-    let stride = (bw as usize) * 4;
-
-    for y in y0..y1 {
-        let py = (y as f32) + 0.5;
-        let row_off = (y as usize) * stride;
-        for x in x0..x1 {
-            let px = (x as f32) + 0.5;
-            let mut min_d = f32::MAX;
-            for seg in pts.windows(2) {
-                let ax = seg[0].x as f32;
-                let ay = seg[0].y as f32;
-                let bx = seg[1].x as f32;
-                let by = seg[1].y as f32;
-                let sx = bx - ax;
-                let sy = by - ay;
-                let l2 = (sx * sx + sy * sy).max(1e-5);
-                let t = (((px - ax) * sx + (py - ay) * sy) / l2).clamp(0.0, 1.0);
-                let d = ((px - (ax + sx * t)).powi(2) + (py - (ay + sy * t)).powi(2)).sqrt() - half_th;
-                if d < min_d {
-                    min_d = d;
-                }
-            }
-            if min_d < 0.75 {
-                let cov = (0.5 - min_d).clamp(0.0, 1.0);
-                if cov > 0.01 {
-                    let off = row_off + (x as usize) * 4;
-                    blend_rgba_over(&mut buf[off..off + 4], col, cov);
-                }
-            }
-        }
-    }
+    // One continuous loop, like an Office freeform stroke.
+    draw_icon_curve(
+        buf,
+        bw,
+        bh,
+        btn_rect,
+        scale,
+        col,
+        (-8., 1.),
+        [
+            (-6., -6., 1., -7.),
+            (8., -7., 4., -3.),
+            (1., 0., -6., -1.),
+            (-10., -1.5, -6., 3.),
+            (-4., 5., 2., 3.),
+            (10., 0., 8., 5.),
+            (7.5, 6., 6., 7.),
+        ],
+    );
 }
 
 /// Vẽ biểu tượng thu nhỏ đám mây `Thinking Box` khử răng cưa SDF trực tiếp lên nút thanh công cụ.
@@ -1384,43 +1342,68 @@ pub fn draw_thinking_cloud_button_glyph(
     scale: f32,
     col: Rgba,
 ) {
-    let cx = (btn_rect.left + btn_rect.right) / 2;
-    let cy = (btn_rect.top + btn_rect.bottom) / 2 - ((1.0 * scale).round() as i32);
-    let hw = ((6.8 * scale).round() as i32).max(5);
-    let hh = ((4.4 * scale).round() as i32).max(4);
-    let mini_body = RECT {
-        left: cx - hw,
-        top: cy - hh,
-        right: cx + hw,
-        bottom: cy + hh,
-    };
-    let mini_tail = POINT {
-        x: cx + ((3.0 * scale).round() as i32),
-        y: cy + hh + ((4.6 * scale).round() as i32),
-    };
-    let pad = ((6.0 * scale).ceil() as i32).max(5);
-    let x0 = (mini_body.left - pad).max(0);
-    let y0 = (mini_body.top - pad).max(0);
-    let x1 = (mini_body.right + pad).min(bw);
-    let y1 = (mini_tail.y + 3).min(bh);
-    let stride = (bw as usize) * 4;
-    let stroke_w = (1.35 * scale).max(1.15);
-    let geom = PrecomputedCloudGeom::new(mini_body, mini_tail, scale * 0.42);
+    draw_icon_curve(
+        buf,
+        bw,
+        bh,
+        btn_rect,
+        scale,
+        col,
+        (-8., 8.),
+        [
+            (-6.4, 5.6, -6.1, 3.5),
+            (-10.0, -1.0, -6.1, -5.5),
+            (-3.6, -8.0, 0.0, -5.9),
+            (4.2, -8.5, 7.1, -4.3),
+            (10.1, 0.8, 5.3, 3.4),
+            (3.4, 7.3, -2.3, 5.4),
+            (-4.3, 7.0, -8.0, 8.0),
+        ],
+    );
+}
 
-    for y in y0..y1 {
-        let py = (y as f32) + 0.5;
-        let row_off = (y as usize) * stride;
-        for x in x0..x1 {
-            let px = (x as f32) + 0.5;
-            let d = geom.sdf(px, py);
-            if d < 0.75 && d > -(stroke_w + 0.75) {
-                let outer = (0.5 - d).clamp(0.0, 1.0);
-                let inner = (0.5 - (d + stroke_w)).clamp(0.0, 1.0);
-                let cov = (outer - inner).clamp(0.0, 1.0);
-                if cov > 0.01 {
-                    let off = row_off + (x as usize) * 4;
-                    blend_rgba_over(&mut buf[off..off + 4], col, cov);
-                }
+fn draw_icon_curve(
+    buf: &mut [u8],
+    bw: i32,
+    bh: i32,
+    btn_rect: RECT,
+    scale: f32,
+    col: Rgba,
+    mut start: (f32, f32),
+    segments: [(f32, f32, f32, f32); 7],
+) {
+    let cx = (btn_rect.left + btn_rect.right) as f32 * 0.5;
+    let cy = (btn_rect.top + btn_rect.bottom) as f32 * 0.5;
+    let mut path = [start; 43];
+    for (i, (qx, qy, ex, ey)) in segments.into_iter().enumerate() {
+        for k in 1..=6 {
+            let t = k as f32 / 6.;
+            let u = 1. - t;
+            path[i * 6 + k] = (
+                u * u * start.0 + 2. * u * t * qx + t * t * ex,
+                u * u * start.1 + 2. * u * t * qy + t * t * ey,
+            );
+        }
+        start = (ex, ey);
+    }
+    let radius = (0.68 * scale).max(0.6);
+    let pad = (10. * scale).ceil() as i32;
+    for y in (cy as i32 - pad).max(0)..(cy as i32 + pad).min(bh) {
+        for x in (cx as i32 - pad).max(0)..(cx as i32 + pad).min(bw) {
+            let px = (x as f32 + 0.5 - cx) / scale;
+            let py = (y as f32 + 0.5 - cy) / scale;
+            let mut best = f32::MAX;
+            for pair in path.windows(2) {
+                let (a, b) = pair[0];
+                let (dx, dy) = (pair[1].0 - a, pair[1].1 - b);
+                let t = (((px - a) * dx + (py - b) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+                let (rx, ry) = (px - a - t * dx, py - b - t * dy);
+                best = best.min(rx * rx + ry * ry);
+            }
+            let cov = (radius + 0.5 - best.sqrt() * scale).clamp(0., 1.);
+            if cov > 0. {
+                let off = (y as usize * bw as usize + x as usize) * 4;
+                blend_rgba_over(&mut buf[off..off + 4], col, cov);
             }
         }
     }
