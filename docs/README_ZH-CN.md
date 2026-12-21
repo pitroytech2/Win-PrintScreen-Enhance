@@ -18,9 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -31,6 +29,9 @@
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
       <img src="../assets/download-en.svg" height="52" alt="下载 WinPrintScreenEnhance.exe" />
     </a>
+    <br />
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest">最新版本</a> ·
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/SHA256SUMS.txt">SHA-256</a>
   </p>
 
   <br />
@@ -107,6 +108,7 @@
 
 | 操作 | 效果 |
 | --- | --- |
+| **Unblur** | 完成编辑前，用画笔涂抹已模糊的区域即可恢复原始像素 |
 | 按住右键拖动 | 临时使用画笔，松开后恢复原模式 |
 | `Shift` + 在 Auto 模式下拖动 | 遮盖整个区域，包括图片和图标 |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | 撤销 / 重做 |

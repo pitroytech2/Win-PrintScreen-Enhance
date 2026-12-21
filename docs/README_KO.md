@@ -18,9 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -31,6 +29,9 @@
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
       <img src="../assets/download-en.svg" height="52" alt="다운로드 WinPrintScreenEnhance.exe" />
     </a>
+    <br />
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest">최신 릴리스</a> ·
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/SHA256SUMS.txt">SHA-256</a>
   </p>
 
   <br />
@@ -107,6 +108,7 @@ Rust로 작성한 무료 오픈 소스 프로그램입니다. 약 13 MB의 휴�
 
 | 조작 | 결과 |
 | --- | --- |
+| **Unblur** | 편집을 마치기 전에 흐려진 영역을 브러시로 문질러 원본 픽셀을 복원합니다 |
 | 마우스 오른쪽 버튼으로 드래그 | 임시로 브러시를 사용하고 버튼을 놓으면 이전 모드로 복귀 |
 | `Shift` + Auto에서 드래그 | 이미지와 아이콘을 포함한 전체 영역 가리기 |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | 실행 취소 / 다시 실행 |

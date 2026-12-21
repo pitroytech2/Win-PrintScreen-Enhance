@@ -18,9 +18,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -31,6 +29,9 @@
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
       <img src="../assets/download-en.svg" height="52" alt="Baixar WinPrintScreenEnhance.exe" />
     </a>
+    <br />
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest">Versão mais recente</a> ·
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/SHA256SUMS.txt">SHA-256</a>
   </p>
 
   <br />
@@ -107,6 +108,7 @@ Gratuito e de código aberto. Escrito em Rust, com OCR offline em um único EXE 
 
 | Ação | Resultado |
 | --- | --- |
+| **Unblur** | Antes de concluir, passe o pincel na área desfocada para restaurar os pixels originais |
 | Arrastar com o botão direito | Usar o pincel temporariamente e voltar ao modo anterior ao soltar |
 | `Shift` + arrastar em Auto | Cobrir toda a área, incluindo imagens e ícones |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Desfazer / Refazer |
