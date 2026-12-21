@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Macht die integrierte Screenshot- und Bildschirmaufnahme von Windows 11 schneller und intelligenter – bei gewohnt einfachem, effizientem Ablauf und vertrauter nativer Oberfläche.</b></p>
+  <p><b>Fenster anklicken oder Bereich aufziehen. Unter Windows 11 Text unkenntlich machen, Notizen hinzufügen und den Bildschirm aufnehmen.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.1-107C10?style=flat-square&logo=github" alt="Release v1.0.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -29,11 +29,19 @@
 
   <p>
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
-      <img src="../assets/download-en.svg" height="52" alt="Download WinPrintScreenEnhance.exe" />
+      <img src="../assets/download-en.svg" height="52" alt="Herunterladen WinPrintScreenEnhance.exe" />
     </a>
   </p>
 
   <br />
+
+  <p>
+    <a href="#überblick">Überblick</a> ·
+    <a href="#hauptfunktionen">Hauptfunktionen</a> ·
+    <a href="#programmoberfläche">Programmoberfläche</a> ·
+    <a href="#ocr-tastenkürzel">OCR-Tastenkürzel</a> ·
+    <a href="#installation-und-build">Installation und Build</a>
+  </p>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-dark.png" />
@@ -46,19 +54,23 @@
 
 ## Überblick
 
-Die Bordmittel von Windows 11 erledigen die Nachbearbeitung bereits hervorragend (**Snipping Tool** bietet präzise OCR-Texterkennung und einfache Markierungen, **Video Trim** schneidet Aufnahmen schnell und unkompliziert); es fehlen lediglich eine intelligente Objektauswahl, das gleichzeitige Erfassen mehrerer Fenster sowie praxisnahe Einstellungen nach eigenem Bedarf.
+Drücken Sie die Drucktaste (`Print Screen`) und zeigen Sie auf ein Fenster. Ein Klick erfasst das ganze Fenster, durch Ziehen wählen Sie einen Ausschnitt. Bei **Win PrintScreen Enhance** müssen Sie vorher keinen Modus wechseln.
 
-**Win PrintScreen Enhance** schließt genau diese Lücken und behält die starke native Nachbearbeitung von Windows vollständig bei.
+Machen Sie Text direkt im Screenshot unkenntlich und fügen Sie Notizen hinzu. Zur weiteren Bearbeitung öffnen Sie das Bild im **Snipping Tool** oder schneiden das Video mit **Video Trim**.
 
-In Rust geschrieben, ist das Programm extrem schlank (`~1,4 MB` portabel, ohne Installation oder Netzwerkzugriffe), schnell und stabil – bereit, das Standard-Aufnahmewerkzeug von Windows 11 komplett zu ersetzen.
+Kostenlos und quelloffen, in Rust geschrieben. Eine portable EXE-Datei mit rund 13 MB und integrierter Offline-OCR. [Herunterladen](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe)
 
-## Wichtigste Verbesserungen
+## Hauptfunktionen
 
-- **Smart Select (für Foto & Video):** Erkennt Fenster automatisch unter dem Mauszeiger – ein Klick wählt das Fenster, das Mausrad grenzt auf Unterbereiche ein, Ziehen markiert frei einen Bereich ohne vorherigen Moduswechsel.
-- **`Ctrl + Klick` für mehrere Fenster:** `Ctrl` gedrückt halten, mehrere Fenster anklicken und `Enter` drücken – alles außerhalb der Fenster wird automatisch zu 100 % transparent.
-- **Saubere abgerundete Ecken:** Stellt die 4 dunklen Hintergrund-Ecken von Windows-11-Fenstern automatisch transparent (oder weiß) frei, wahlweise mit oder ohne Schatten.
-- **Integrierter MP4-Bildschirmrekorder:** Hardware-H.264/AAC-Aufnahme (Systemton + Mikrofon, synchrone Pause, Mauszeiger ein/aus); beim Stoppen wird unter `Videos\Screen Recordings` gespeichert, in die Zwischenablage kopiert und direkt **Video Trim** geöffnet.
-- **Sinnvolle Anpassung:** 6 eigene Tastenkürzel pro Modus (auch über Administrator-Fenstern), `#HEX`-Farbpipette, 4 Dateinamen-Formate, getrennte Rahmenfarben/Stricharten/Leuchten für Foto und Video sowie sofortige Rückgabe der Windows-Standardtasten beim Pausieren oder Beenden.
+- **Smart Select.** Ein leuchtender Rahmen markiert das Fenster unter dem Mauszeiger. Wählen Sie mit dem Mausrad einen Teilbereich oder ziehen Sie einen eigenen Rahmen auf. Das funktioniert für Bilder und Videos.
+- **Text per OCR unkenntlich machen.** Um etwa Ihre E-Mail-Adresse im Konto auszublenden, aktivieren Sie vor der Aufnahme OCR. Ziehen Sie im Modus **Auto** über den Bereich. Die Funktion erfasst erkannte Schrift und Zahlen, statt auch Bilder und Symbole flächig zu verwischen. Prüfen Sie das Ergebnis vor dem Teilen und übermalen Sie übersehene Stellen mit gedrückter rechter Maustaste.
+- **Mehrere Fenster in einem Bild.** Halten Sie bei Smart Select oder im Fenstermodus Strg gedrückt, klicken Sie etwa auf Fehlermeldung und Einstellungen und drücken Sie die Eingabetaste. Der übrige Desktop bleibt transparent.
+- **Runde Ecken und Schatten.** Entfernen Sie Hintergrundreste an Fensterecken. Wählen Sie einen weißen oder transparenten Hintergrund mit oder ohne Schatten.
+- **Schnellnotizen.** Kreisen Sie Details ein, zeichnen Sie Rahmen oder Freihandlinien und ziehen Sie Sprechblasen vom Bezugspunkt aus auf. Auch über die OCR-Leiste erreichbar.
+- **MP4-Aufnahme.** Wählen Sie mit Smart Select ein Fenster. Nehmen Sie Systemton, Mikrofon oder beides auf, blenden Sie den Zeiger ein oder aus und pausieren Sie bei Bedarf.
+- **Weitere Werkzeuge.** Lesen Sie HEX-Farben mit der Lupe aus, legen Sie Tastenkürzel pro Modus fest und wählen Sie das Dateinamensformat.
+
+**Tipp:** Bis zu **fünf Durchgänge** verstärken die Unschärfe. Unter **Manual** stellen Sie die Pinselgröße ein. **Einstellungen → OCR** bietet einzelne Wörter oder Textblöcke sowie Weichzeichnung oder Verpixelung (4, 8, 12 oder 16 px).
 
 ## Programmoberfläche
 
@@ -91,18 +103,56 @@ In Rust geschrieben, ist das Programm extrem schlank (`~1,4 MB` portabel, ohne I
   </tr>
 </table>
 
-## Download & Kompilierung
+## OCR-Tastenkürzel
 
-Laden Sie [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) unter [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) herunter und starten Sie die Datei direkt.
+| Aktion | Ergebnis |
+| --- | --- |
+| Mit rechter Maustaste ziehen | Vorübergehend pinseln, beim Loslassen zum vorherigen Modus zurückkehren |
+| `Shift` + Ziehen im Modus Auto | Ganzen Bereich einschließlich Bildern und Symbolen verdecken |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Rückgängig / Wiederholen |
+| `Enter` / `Esc` | Abschließen / Abbrechen |
+
+## Installation und Build
+
+### 1. Portable Version (empfohlen)
+
+1. Herunterladen: [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) · [GitHub Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest)
+2. Starten Sie die Datei ohne Installation oder Administratorrechte.
+
+### 2. Aus dem Quellcode erstellen
+
+Voraussetzungen: Windows 11 (x64) + [Rust (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/)
 
 ```powershell
 git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
 cd Win-PrintScreen-Enhance
 
-cargo test
+# Rust 1.94+
+cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
+
+Ausgabedatei: `target\release\WinPrintScreenEnhance.exe`
+
+<details>
+<summary><b>Befehlszeilenoptionen und lokale Speicherorte</b></summary>
+
+- **Ohne Argumente**: Öffnet die Einstellungen oder startet bei aktiviertem minimiertem Start im Hintergrund.
+- `--startup` / `--tray` / `--silent`: Startet im Infobereich.
+- `--capture` / `-c`: Öffnet die Aufnahmeoberfläche.
+
+**Lokale Daten (keine Hintergrundtelemetrie)**
+
+- JSON-Konfiguration: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
+- Registrierung: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
+- Cache für Benachrichtigungsvorschauen: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\Cache`
+- Windows-Autostart (falls aktiviert): `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance`
+- Architektur und Änderungen: [`CHANGELOG.md`](../CHANGELOG.md) · [`FEATURE_MAP.md`](FEATURE_MAP.md) · [`UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)
+
+</details>
 
 ## Lizenz
 
 Kostenlos veröffentlicht unter der [MIT License](../LICENSE). Copyright (c) 2026 PitroyTech.
+
+[PP-OCRv6 Tiny + PP-OCRv5 VI Synth · Apache 2.0](../assets/OCR_MODELS.md)

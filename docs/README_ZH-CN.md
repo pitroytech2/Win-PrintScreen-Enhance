@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>升级 Windows 11 自带截图与屏幕录制工具：更快、更智能，同时完整保留系统默认简洁高效的流程与最熟悉的原生界面。</b></p>
+  <p><b>单击截取窗口，拖动选择区域。在 Windows 11 上模糊文字、添加标注和录制屏幕。</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.1-107C10?style=flat-square&logo=github" alt="Release v1.0.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -29,11 +29,19 @@
 
   <p>
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
-      <img src="../assets/download-en.svg" height="52" alt="Download WinPrintScreenEnhance.exe" />
+      <img src="../assets/download-en.svg" height="52" alt="下载 WinPrintScreenEnhance.exe" />
     </a>
   </p>
 
   <br />
+
+  <p>
+    <a href="#简介">简介</a> ·
+    <a href="#主要功能">主要功能</a> ·
+    <a href="#界面截图">界面截图</a> ·
+    <a href="#ocr-快捷键">OCR 快捷键</a> ·
+    <a href="#安装与构建">安装与构建</a>
+  </p>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-dark.png" />
@@ -46,19 +54,23 @@
 
 ## 简介
 
-Windows 11 自带工具在后期处理上已经非常出色（**Snipping Tool** 文字识别 OCR 精准，**Video Trim** 剪辑视频快速简洁，基础标注也十分顺手），唯一的短板在于缺少智能对象识别、多窗口合并截图，以及贴合个人习惯的自定义选项。
+按下 `Print Screen`，将鼠标指针移到目标窗口上。单击即可截取整个窗口，拖动则只截取选定区域。使用 **Win PrintScreen Enhance** 无需预先切换模式。
 
-**Win PrintScreen Enhance** 补齐了所有这些缺失，同时完整保留了 Windows 原生好用的后期体验。
+可以直接在截图上模糊文字、添加标注，也可以将图片发送到 **Snipping Tool** 继续编辑，或在 **Video Trim** 中裁剪录屏。
 
-软件采用 Rust 编写，体积极小（单文件约 `1.4 MB`，免安装、零后台联网），响应极快（`< 5 ms`）且稳定可靠，完全可以替代 Windows 11 默认的截图与录屏唤醒入口。
+免费开源，使用 Rust 编写。单个便携式 EXE 文件约 13 MB，内置离线 OCR。 [下载](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe)
 
-## 核心升级
+## 主要功能
 
-- **智能选区（截图与录屏通用）：** 鼠标移到哪就自动吸附窗口——单击选窗口、滚轮缩小到子面板、按住拖动框选任意区域，无需提前切换模式。
-- **`Ctrl + 单击` 多窗口合并截图：** 按住 `Ctrl` 依次点选多个窗口后按 `Enter`，窗口以外的多余背景自动变为 100% 透明。
-- **圆角窗口自动去背：** 自动清除 Windows 11 圆角窗口四角的深色背景（转为透明或白底），可选保留或去除阴影。
-- **内置硬件 MP4 录屏：** H.264/AAC 硬件编码（支持系统声音 + 麦克风、无音画偏移暂停、显示/隐藏鼠标指针）；停止后自动保存至 `Videos\Screen Recordings`、复制剪贴板并直接打开 **Video Trim**。
-- **恰到好处的自定义：** 6 项模式独立快捷键（管理员窗口下同样生效）、`#HEX` 取色器、4 种防重名保存格式、截图与录屏独立边框颜色/虚线/发光，暂停或退出立即归还系统原版热键。
+- **智能选择（Smart Select）**：发光边框会标出指针下的窗口。滚动滚轮可选择内部面板，拖动可自定义范围。截图和录屏均支持。
+- **OCR 文字模糊**：分享账户页面前，如需隐藏邮箱地址，请先启用 OCR 再截图。在 **Auto** 模式下拖选区域，程序会针对检测到的文字和数字进行模糊处理，而非覆盖整片区域内的图片和图标。分享前请检查结果，按住鼠标右键拖动即可用画笔处理遗漏的文字。
+- **多窗口合并截图**：在智能选择或窗口模式下，按住 Ctrl 依次单击各窗口，再按 Enter。例如，可以同时截取错误提示和设置窗口，其余背景保持透明。
+- **圆角与阴影**：清除窗口圆角处残留的背景，选择白色或透明背景，并决定是否保留阴影。
+- **快速标注**：画圈、画框、徒手绘制，或从需要说明的位置拖出气泡注释。可直接从模糊工具栏打开。
+- **MP4 录屏**：用 Smart Select 按窗口选择录制区域。可单独或同时录制系统声音和麦克风，切换指针显示，并随时暂停。
+- **实用工具**：使用放大镜获取 HEX 色值，为各模式分配快捷键，设置自动保存时的文件命名规则。
+
+**提示**：对同一段文字最多可重复涂抹 **5 次**以增强模糊效果。在 **Manual** 模式下调整画笔大小。在 **设置 → OCR** 中可按单词或文本块处理，选择平滑模糊或马赛克（4、8、12、16 像素）。
 
 ## 界面截图
 
@@ -91,20 +103,56 @@ Windows 11 自带工具在后期处理上已经非常出色（**Snipping Tool** 
   </tr>
 </table>
 
-## 下载与源码编译
+## OCR 快捷键
 
-前往 [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) 下载 [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) 直接运行即可。
+| 操作 | 效果 |
+| --- | --- |
+| 按住右键拖动 | 临时使用画笔，松开后恢复原模式 |
+| `Shift` + 在 Auto 模式下拖动 | 遮盖整个区域，包括图片和图标 |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | 撤销 / 重做 |
+| `Enter` / `Esc` | 完成 / 取消 |
 
-如需从源码编译（需 Windows 11 x64 与 [Rust 工具链](https://rustup.rs/)）：
+## 安装与构建
+
+### 1. 便携版（推荐）
+
+1. 下载: [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) · [GitHub Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest)
+2. 直接运行文件，无需安装或管理员权限。
+
+### 2. 从源码构建
+
+环境要求: Windows 11 (x64) + [Rust (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/)
 
 ```powershell
 git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
 cd Win-PrintScreen-Enhance
 
-cargo test
+# Rust 1.94+
+cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
+
+输出文件: `target\release\WinPrintScreenEnhance.exe`
+
+<details>
+<summary><b>命令行参数与本地存储位置</b></summary>
+
+- **无参数**: 打开设置窗口；若已启用最小化启动，则在后台运行。
+- `--startup` / `--tray` / `--silent`: 直接启动到系统托盘。
+- `--capture` / `-c`: 直接打开截图界面。
+
+**本地存储（无后台遥测）**
+
+- JSON 配置: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
+- 注册表配置: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
+- 通知缩略图缓存: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\Cache`
+- Windows 启动项（仅启用时创建）: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance`
+- 架构与更新日志: [`CHANGELOG.md`](../CHANGELOG.md) · [`FEATURE_MAP.md`](FEATURE_MAP.md) · [`UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)
+
+</details>
 
 ## 开源协议
 
 基于 [MIT License](../LICENSE) 免费开源。Copyright (c) 2026 PitroyTech.
+
+[PP-OCRv6 Tiny + PP-OCRv5 VI Synth · Apache 2.0](../assets/OCR_MODELS.md)

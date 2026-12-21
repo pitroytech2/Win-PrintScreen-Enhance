@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Nhấp để chụp cửa sổ, kéo để chụp vùng. Làm mờ chữ, ghi chú và quay màn hình ngay trên Windows 11.</b></p>
+  <p><b>Nhấp chuột để chụp cửa sổ hoặc kéo để chọn vùng. Làm mờ chữ, thêm ghi chú và quay màn hình trên Windows 11.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -35,6 +35,14 @@
 
   <br />
 
+  <p>
+    <a href="#giới-thiệu">Giới thiệu</a> ·
+    <a href="#tính-năng-chính">Tính năng chính</a> ·
+    <a href="#giao-diện-thực-tế">Giao diện thực tế</a> ·
+    <a href="#phím-tắt-ocr">Phím tắt OCR</a> ·
+    <a href="#cài-đặt-và-biên-dịch">Cài đặt và biên dịch</a>
+  </p>
+
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-vi-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="../assets/hero-vi-light.png" />
@@ -46,27 +54,27 @@
 
 ## Giới thiệu
 
-Anh em có hay bấm `Print Screen`, định chụp một cửa sổ rồi lại đổi ý, chỉ muốn lấy một góc nhỏ? Đó là lý do mình làm **Win PrintScreen Enhance**. Nhấp để chụp cả cửa sổ, kéo để chụp một vùng. Không cần quay lên thanh công cụ đổi chế độ.
+Nhấn `Print Screen` và di chuyển con trỏ đến cửa sổ cần chụp. Nhấp chuột để chụp toàn bộ cửa sổ hoặc kéo để chọn một vùng. **Win PrintScreen Enhance** tự nhận biết thao tác mà không yêu cầu chuyển chế độ trước khi chụp.
 
-Mình vẫn thích cách Windows cho sửa ảnh và cắt video sau khi chụp, nên giữ lại phần đó. Anh em có thể ghi chú, làm mờ chữ ngay trên ảnh rồi mở tiếp trong **Snipping Tool**, hoặc mở bản quay trong **Video Trim** để cắt đoạn thừa.
+Người dùng có thể làm mờ chữ và thêm ghi chú trực tiếp trên ảnh chụp, sau đó mở ảnh trong **Snipping Tool** để chỉnh sửa thêm. Với video, có thể mở bản ghi trong **Video Trim** để cắt đoạn không cần thiết.
 
-**Miễn phí 100%**, viết bằng Rust. [Tải một file EXE](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) khoảng 13 MB, mở là chạy, có sẵn OCR ngoại tuyến.
+Phần mềm miễn phí, mã nguồn mở, viết bằng Rust. Một tệp EXE khoảng 13 MB, tích hợp OCR ngoại tuyến. [Tải xuống](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe)
 
-## Anh em dùng được gì?
+## Tính năng chính
 
-- **Smart Select cho cả chụp và quay.** Rê chuột đến cửa sổ nào, viền sáng sẽ ôm lấy cửa sổ đó. Lăn chuột để chọn khung nhỏ bên trong, hoặc kéo để tự chọn vùng.
-- **Làm mờ chữ bằng OCR.** Muốn khoe giao diện tài khoản mà không lộ email? Bật nút OCR khoanh đỏ bên dưới rồi chụp. Trong **Auto**, kéo qua cả vùng có chữ lẫn ảnh. App tìm chữ và số để làm mờ, thay vì làm mờ cả avatar và biểu tượng. Kiểm tra lại trước khi chia sẻ; nếu sót chữ, giữ chuột phải và rê cọ qua chỗ đó.
-- **Gộp nhiều cửa sổ vào một ảnh.** Ví dụ, muốn gửi cả thông báo lỗi và cửa sổ cài đặt mà không chụp luôn màn hình nền? Trong Chụp thông minh hoặc Chụp cửa sổ, giữ `Ctrl`, nhấp từng cửa sổ rồi nhấn `Enter`. Phần ngoài các cửa sổ được chọn sẽ trong suốt.
-- **Góc bo và bóng đổ.** Làm sạch phần nền thừa ở góc cửa sổ Windows 11, chọn nền trắng hoặc trong suốt, giữ hoặc bỏ bóng đổ.
-- **Ghi chú nhanh.** Khoanh tròn, vẽ khung, vẽ tay hoặc kéo một bong bóng ghi chú từ đúng chỗ cần chỉ. Có thể mở thanh này ngay sau khi làm mờ chữ.
-- **Quay màn hình MP4.** Dùng Smart Select để chọn vùng quay theo cửa sổ. Chọn thu âm thanh máy, mic hoặc cả hai, bật/tắt con trỏ và tạm dừng khi cần.
-- **Tiện ích nhỏ.** Dùng kính lúp để lấy mã màu HEX, đặt phím tắt riêng cho từng chế độ và chọn cách đặt tên file tự lưu.
+- **Chụp thông minh (Smart Select).** Viền sáng đánh dấu cửa sổ dưới con trỏ. Lăn chuột để chọn khung con hoặc kéo để chọn vùng tùy ý. Áp dụng cho cả chụp ảnh và quay màn hình.
+- **Làm mờ chữ bằng OCR.** Để ẩn địa chỉ email trên ảnh chụp tài khoản, bật OCR trước khi chụp. Trong chế độ **Auto**, kéo qua vùng cần xử lý. Ứng dụng làm mờ chữ và số nhận diện được thay vì làm mờ toàn bộ ảnh và biểu tượng trong vùng chọn. Kiểm tra kết quả trước khi chia sẻ. Nếu còn sót chữ, giữ chuột phải và rê cọ qua phần đó.
+- **Chụp nhiều cửa sổ trong một ảnh.** Trong chế độ Chụp thông minh hoặc Chụp cửa sổ, giữ Ctrl, nhấp lần lượt vào các cửa sổ rồi nhấn Enter. Ví dụ, có thể chụp hộp thoại báo lỗi cùng cửa sổ cài đặt. Phần nền bên ngoài các cửa sổ đã chọn sẽ trong suốt.
+- **Góc bo và bóng đổ.** Loại bỏ phần nền thừa ở góc cửa sổ, chọn nền trắng hoặc trong suốt và giữ hoặc bỏ bóng đổ.
+- **Ghi chú nhanh.** Khoanh tròn, vẽ khung, vẽ tự do hoặc kéo từ vị trí cần chú thích để tạo bong bóng ghi chú. Có thể mở công cụ này ngay từ thanh làm mờ chữ.
+- **Quay màn hình MP4.** Dùng Chụp thông minh để chọn vùng quay theo cửa sổ. Có thể thu âm thanh hệ thống, micrô hoặc cả hai, ẩn hoặc hiện con trỏ và tạm dừng khi cần.
+- **Tiện ích.** Dùng kính lúp để lấy mã màu HEX, đặt phím tắt riêng cho từng chế độ và chọn quy tắc đặt tên tệp khi tự động lưu.
 
 <p align="center">
-  <img src="../assets/ocr-guide.png" width="580" alt="Nút OCR được khoanh đỏ trên thanh Chụp thông minh" />
+  <img src="../assets/ocr-guide.png" width="580" alt="Vị trí nút OCR trên thanh công cụ chụp ảnh" />
 </p>
 
-**Mẹo:** Quét lại cùng một vùng chữ tối đa **5 lần** để tăng độ mờ. Chọn **Tự xóa** để chỉnh cỡ cọ. Trong **Cài đặt → OCR**, chọn làm mờ từng từ hoặc liền khối, kiểu Mịn hoặc Pixel (4, 8, 12, 16 px).
+**Điều chỉnh độ mờ:** Quét lại cùng một vùng chữ tối đa **5 lần**. Chọn **Tự xóa** (Manual) để điều chỉnh kích thước cọ. Trong **Cài đặt → OCR**, chọn Từng từ hoặc Liền khối, hiệu ứng Mịn hoặc Pixel (4, 8, 12, 16 px).
 
 ## Giao diện thực tế
 
@@ -74,50 +82,50 @@ Mình vẫn thích cách Windows cho sửa ảnh và cắt video sau khi chụp,
   <tr>
     <td width="50%" align="center">
       <img src="../image/wpe-vn-2.png" alt="Tab Khi chụp" /><br />
-      <sub><b>Khi chụp: Chụp thông minh, Khử góc bo tròn & Đổ bóng cửa sổ</b></sub>
+      <sub><b>Chụp ảnh: Chụp thông minh, góc bo và bóng đổ</b></sub>
     </td>
     <td width="50%" align="center">
       <img src="../image/wpe-vn-3.png" alt="Tab Sau khi chụp" /><br />
-      <sub><b>Sau khi chụp: Thông báo, Định dạng tên tệp & Thư mục lưu</b></sub>
+      <sub><b>Sau khi chụp: Thông báo, định dạng tên tệp và thư mục lưu</b></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="../image/wpe-vn-1.png" alt="Tab Phím tắt" /><br />
-      <sub><b>Phím tắt: Phím hệ thống & 6 phím tắt riêng từng chế độ</b></sub>
+      <sub><b>Phím tắt: Phím hệ thống và 6 phím tắt theo chế độ</b></sub>
     </td>
     <td width="50%" align="center">
       <img src="../image/wpe-vn-4.png" alt="Tab Giao diện" /><br />
-      <sub><b>Giao diện: Chế độ Sáng / Tối & 4 kiểu thanh tinh chỉnh</b></sub>
+      <sub><b>Giao diện: Chế độ sáng, tối và 4 kiểu thanh công cụ</b></sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
       <img src="../image/wpe-vn-5.png" width="52%" alt="Tab Chung" /><br />
-      <sub><b>Chung: Ngôn ngữ, Khay hệ thống & Nơi lưu cấu hình</b></sub>
+      <sub><b>Chung: Ngôn ngữ, khay hệ thống và vị trí lưu cấu hình</b></sub>
     </td>
   </tr>
 </table>
 
-## Phím tắt khi làm mờ chữ
+## Phím tắt OCR
 
 | Thao tác | Kết quả |
 | --- | --- |
-| Giữ chuột phải và rê | Dùng cọ tạm thời, thả ra để trở lại chế độ trước |
-| `Shift` + kéo trong Auto | Che cả vùng, kể cả ảnh và biểu tượng |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Hoàn tác / làm lại |
-| `Enter` / `Esc` | Hoàn tất / hủy |
+| Giữ chuột phải và rê | Dùng cọ tạm thời. Thả nút chuột để trở về chế độ trước. |
+| `Shift` + kéo trong Auto | Che toàn bộ vùng chọn, bao gồm hình ảnh và biểu tượng. |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Hoàn tác / Làm lại |
+| `Enter` / `Esc` | Hoàn tất / Hủy |
 
 ## Cài đặt và biên dịch
 
-### 1. Chạy trực tiếp bản Portable (Khuyên dùng)
+### 1. Chạy trực tiếp (khuyến nghị)
 
-1. Tải tệp [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) tại trang [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest).
-2. Mở tệp vừa tải để chạy ngay (không cần cài đặt, không cần quyền Admin).
+1. Tải xuống: [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) · [GitHub Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest)
+2. Mở tệp để sử dụng, không cần cài đặt hoặc quyền quản trị viên.
 
-### 2. Tự biên dịch từ mã nguồn
+### 2. Biên dịch từ mã nguồn
 
-Yêu cầu: Windows 11 (x64) và [Rust Toolchain (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/).
+Yêu cầu: Windows 11 (x64) + [Rust (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/)
 
 ```powershell
 git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
@@ -128,7 +136,24 @@ cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
 
-*Co-work giữa founder AG Carbon, nâng cấp bởi Astra 6.3, Claude ở ngoài bơm đểu.*
+Tệp thực thi: `target\release\WinPrintScreenEnhance.exe`
+
+<details>
+<summary><b>Tùy chọn dòng lệnh và vị trí lưu dữ liệu</b></summary>
+
+- **Không có tham số**: Mở Cài đặt hoặc khởi động ẩn nếu đã bật tùy chọn thu nhỏ xuống khay hệ thống.
+- `--startup` / `--tray` / `--silent`: Khởi động trong khay hệ thống.
+- `--capture` / `-c`: Mở ngay giao diện chụp.
+
+**Lưu trữ cục bộ (không gửi dữ liệu sử dụng trong nền)**
+
+- Cấu hình JSON: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
+- Cấu hình trong Registry: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
+- Bộ nhớ đệm ảnh thu nhỏ của thông báo: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\Cache`
+- Khởi động cùng Windows (nếu bật): `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance`
+- Kiến trúc và lịch sử thay đổi: [`CHANGELOG.md`](../CHANGELOG.md) · [`FEATURE_MAP.md`](FEATURE_MAP.md) · [`UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)
+
+</details>
 
 ## Giấy phép
 

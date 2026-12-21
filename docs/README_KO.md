@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>Windows 11 기본 화면 캡처와 화면 녹화를 더 빠르고 스마트하게 업그레이드하면서, 기본의 간결하고 효율적인 흐름과 가장 익숙한 인터페이스를 그대로 유지합니다.</b></p>
+  <p><b>창을 클릭하거나 드래그해 영역을 선택하세요. Windows 11에서 텍스트를 흐리게 처리하고 주석을 추가하거나 화면을 녹화할 수 있습니다.</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.1-107C10?style=flat-square&logo=github" alt="Release v1.0.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -29,11 +29,19 @@
 
   <p>
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
-      <img src="../assets/download-en.svg" height="52" alt="Download WinPrintScreenEnhance.exe" />
+      <img src="../assets/download-en.svg" height="52" alt="다운로드 WinPrintScreenEnhance.exe" />
     </a>
   </p>
 
   <br />
+
+  <p>
+    <a href="#소개">소개</a> ·
+    <a href="#주요-기능">주요 기능</a> ·
+    <a href="#인터페이스-미리보기">인터페이스 미리보기</a> ·
+    <a href="#ocr-단축키">OCR 단축키</a> ·
+    <a href="#설치-및-빌드">설치 및 빌드</a>
+  </p>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-dark.png" />
@@ -46,19 +54,23 @@
 
 ## 소개
 
-Windows 11 기본 도구는 후처리 기능이 매우 뛰어납니다(**Snipping Tool**의 정확한 OCR 텍스트 인식, 빠르고 간편한 **Video Trim** 영상 자르기, 쓰기 편한 기본 편집 도구). 유일한 아쉬움은 스마트 객체 선택, 다중 창 동시 캡처, 그리고 사용자 입맛에 맞는 세부 설정이 부족하다는 점입니다.
+`Print Screen` 키를 누르고 원하는 창에 포인터를 놓습니다. 클릭하면 창 전체를, 드래그하면 선택한 부분만 캡처합니다. **Win PrintScreen Enhance**에서는 미리 모드를 바꿀 필요가 없습니다.
 
-**Win PrintScreen Enhance**는 이 모든 부족함을 해결하면서, 이미 훌륭한 Windows 순정 후처리 과정은 그대로 유지합니다.
+캡처한 이미지에서 바로 텍스트를 흐리게 처리하고 주석을 추가할 수 있습니다. 추가 편집은 **Snipping Tool**에서, 녹화 영상 자르기는 **Video Trim**에서 할 수 있습니다.
 
-Rust로 작성되어 매우 가볍고(`~1.4 MB` 단일 실행 파일, 무설치, 백그라운드 통신 없음) 빠르며 안정적으로 동작하여 Windows 11 기본 캡처·녹화 도구를 완벽히 대체할 수 있습니다.
+Rust로 작성한 무료 오픈 소스 프로그램입니다. 약 13 MB의 휴대용 EXE 파일 하나에 오프라인 OCR이 포함되어 있습니다. [다운로드](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe)
 
-## 주요 업그레이드
+## 주요 기능
 
-- **스마트 선택 (사진 및 녹화 공통):** 마우스를 올리기만 하면 창을 자동 인식 — 클릭 한 번으로 창 선택, 휠 스크롤로 내부 패널 축소, 드래그로 자유 영역 선택까지 모드 전환 없이 바로 동작합니다.
-- **`Ctrl + 클릭` 다중 창 캡처:** `Ctrl`을 누른 채 여러 창을 선택한 뒤 `Enter`를 누르면 창 바깥의 불필요한 배경이 자동으로 100% 투명해집니다.
-- **둥근 모서리 깔끔 처리:** Windows 11 둥근 창의 네 모서리 검은 배경을 자동으로 투명(또는 흰색) 처리하며 그림자 유지/제거를 선택할 수 있습니다.
-- **하드웨어 MP4 화면 녹화 내장:** H.264/AAC 하드웨어 인코딩(시스템 소리 + 마이크, 싱크 밀림 없는 일시정지, 커서 표시 설정)을 지원하며, 종료 시 `Videos\Screen Recordings` 저장 및 클립보드 복사 후 **Video Trim**을 바로 엽니다.
-- **꼭 필요한 맞춤 기능:** 모드별 개별 단축키 6개(관리자 창 위에서도 작동), `#HEX` 색상 추출기, 4가지 저장 파일명 형식, 사진/녹화 별도 테두리 색상·점선·글로우 설정, 일시정지 및 종료 시 기본 단축키 즉시 복원.
+- **Smart Select**: 포인터 아래의 창이 밝은 테두리로 표시됩니다. 마우스 휠로 내부 패널을 선택하거나 드래그해 영역을 지정합니다. 캡처와 녹화 모두 지원합니다.
+- **OCR 텍스트 흐림 처리**: 계정 화면에서 이메일 주소를 가리려면 캡처 전에 OCR을 켭니다. **Auto**에서 영역을 드래그하면 이미지와 아이콘을 포함한 전체 영역 대신 감지된 문자와 숫자에 흐림 효과를 적용합니다. 공유 전에 결과를 확인하고 빠진 글자는 마우스 오른쪽 버튼으로 드래그해 가립니다.
+- **여러 창을 한 이미지로 캡처**: Smart Select 또는 창 모드에서 Ctrl을 누른 채 창을 차례로 클릭하고 Enter를 누릅니다. 오류 대화 상자와 설정 창을 함께 캡처하면 나머지 배경은 투명해집니다.
+- **둥근 모서리와 그림자**: 모서리에 남은 배경을 제거합니다. 흰색 또는 투명 배경을 선택하고 그림자를 유지하거나 제거할 수 있습니다.
+- **빠른 주석**: 원이나 사각형을 그리거나 자유롭게 선을 긋고, 설명할 지점에서 드래그해 말풍선을 만듭니다. 흐림 도구 모음에서도 열 수 있습니다.
+- **MP4 녹화**: Smart Select로 창에 맞춰 녹화 영역을 지정합니다. 시스템 소리와 마이크 중 하나 또는 둘 다 녹음하고 포인터 표시와 일시 정지를 제어합니다.
+- **편의 기능**: 돋보기로 HEX 색상 코드를 확인하고 모드별 단축키와 자동 저장 파일 이름 형식을 설정합니다.
+
+**팁**: 같은 텍스트에 최대 **5회**까지 효과를 적용해 더 흐리게 만들 수 있습니다. **Manual**에서 브러시 크기를 조절합니다. **설정 → OCR**에서 단어 또는 블록 단위로 부드러운 흐림이나 모자이크(4, 8, 12, 16 px)를 선택합니다.
 
 ## 인터페이스 미리보기
 
@@ -91,18 +103,56 @@ Rust로 작성되어 매우 가볍고(`~1.4 MB` 단일 실행 파일, 무설치,
   </tr>
 </table>
 
-## 다운로드 및 빌드
+## OCR 단축키
 
-[Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest)에서 [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe)를 내려받아 바로 실행하세요.
+| 조작 | 결과 |
+| --- | --- |
+| 마우스 오른쪽 버튼으로 드래그 | 임시로 브러시를 사용하고 버튼을 놓으면 이전 모드로 복귀 |
+| `Shift` + Auto에서 드래그 | 이미지와 아이콘을 포함한 전체 영역 가리기 |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | 실행 취소 / 다시 실행 |
+| `Enter` / `Esc` | 완료 / 취소 |
+
+## 설치 및 빌드
+
+### 1. 휴대용 실행 파일(권장)
+
+1. 다운로드: [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) · [GitHub Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest)
+2. 설치나 관리자 권한 없이 파일을 직접 실행합니다.
+
+### 2. 소스에서 빌드
+
+필수 환경: Windows 11 (x64) + [Rust (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/)
 
 ```powershell
 git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
 cd Win-PrintScreen-Enhance
 
-cargo test
+# Rust 1.94+
+cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
+
+출력 파일: `target\release\WinPrintScreenEnhance.exe`
+
+<details>
+<summary><b>명령줄 옵션 및 로컬 저장 위치</b></summary>
+
+- **인수 없음**: 설정 창을 엽니다. 최소화하여 시작하도록 설정한 경우 창을 숨긴 채 시작합니다.
+- `--startup` / `--tray` / `--silent`: 시스템 트레이에서 시작합니다.
+- `--capture` / `-c`: 캡처 화면을 바로 엽니다.
+
+**로컬 저장소(백그라운드 원격 분석 없음)**
+
+- JSON 설정: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
+- 레지스트리 설정: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
+- 알림 썸네일 캐시: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\Cache`
+- Windows 시작 시 자동 실행(활성화한 경우): `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance`
+- 구조 및 변경 이력: [`CHANGELOG.md`](../CHANGELOG.md) · [`FEATURE_MAP.md`](FEATURE_MAP.md) · [`UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)
+
+</details>
 
 ## 라이선스
 
 [MIT License](../LICENSE)에 따라 무료로 배포됩니다. Copyright (c) 2026 PitroyTech.
+
+[PP-OCRv6 Tiny + PP-OCRv5 VI Synth · Apache 2.0](../assets/OCR_MODELS.md)

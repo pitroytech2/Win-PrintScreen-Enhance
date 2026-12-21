@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../assets/logo.svg" width="96" height="96" alt="Win PrintScreen Enhance Logo" />
   <h1>Win PrintScreen Enhance</h1>
-  <p><b>升級 Windows 11 內建截圖與螢幕錄影工具：更快、更聰明，同時完整保留系統預設簡潔高效的流程與最熟悉的原生介面。</b></p>
+  <p><b>按一下擷取視窗，拖曳選取範圍。在 Windows 11 上模糊文字、加入註解及錄製螢幕。</b></p>
 
   <p>
     <a href="../README.md">English</a> ·
@@ -18,9 +18,9 @@
   </p>
 
   <p>
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.1-107C10?style=flat-square&logo=github" alt="Release v1.0.1" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.5-107C10?style=flat-square&logo=github" alt="Release v1.0.5" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64" />
-    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-1.4%20MB%20EXE-0F766E?style=flat-square" alt="Portable 1.4 MB" /></a>
+    <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe"><img src="https://img.shields.io/badge/Portable-13%20MB%20EXE-0F766E?style=flat-square" alt="Portable 13 MB" /></a>
     <img src="https://img.shields.io/badge/Core-Rust%20Win32%20%2F%20DWM-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Win32" />
     <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -29,11 +29,19 @@
 
   <p>
     <a href="https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe">
-      <img src="../assets/download-en.svg" height="52" alt="Download WinPrintScreenEnhance.exe" />
+      <img src="../assets/download-en.svg" height="52" alt="下載 WinPrintScreenEnhance.exe" />
     </a>
   </p>
 
   <br />
+
+  <p>
+    <a href="#簡介">簡介</a> ·
+    <a href="#主要功能">主要功能</a> ·
+    <a href="#實際介面">實際介面</a> ·
+    <a href="#ocr-快速鍵">OCR 快速鍵</a> ·
+    <a href="#安裝與建置">安裝與建置</a>
+  </p>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-dark.png" />
@@ -46,19 +54,23 @@
 
 ## 簡介
 
-Windows 11 內建工具的後製體驗其實非常優秀（**Snipping Tool** 的 OCR 文字辨識精準、**Video Trim** 剪輯影片快速直覺，基礎標註也相當順手），唯一的缺點是缺少智慧物件選取、多視窗合併截圖，以及讓使用者自由調整的進階設定。
+按下 `Print Screen`，將滑鼠指標移到目標視窗。按一下即可擷取整個視窗，拖曳則只擷取選取的範圍。使用 **Win PrintScreen Enhance** 不必事先切換模式。
 
-**Win PrintScreen Enhance** 一次解決上述所有痛點，並完整保留 Windows 原本就很好用的後製流程。
+您可以直接在截圖上模糊文字及加入註解，也可以將圖片送至 **Snipping Tool** 繼續編輯，或在 **Video Trim** 中修剪錄影。
 
-軟體以 Rust 開發，極度輕量（單檔約 `1.4 MB`，免安裝、零背景連線），反應迅速（`< 5 ms`）且穩定可靠，完全可以取代 Windows 11 原生的截圖與螢幕錄影入口。
+免費且開放原始碼，以 Rust 撰寫。單一可攜式 EXE 檔案約 13 MB，內建離線 OCR。 [下載](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe)
 
-## 核心升級
+## 主要功能
 
-- **智慧選取（截圖與錄影通用）：** 滑鼠移到哪就自動抓準視窗——單擊選視窗、滾輪縮小至內部子區域、按住拖曳框選自由範圍，無需事先切換模式。
-- **`Ctrl + 單擊` 多視窗合併截圖：** 按住 `Ctrl` 點選多個視窗後按 `Enter`，視窗以外的多餘背景自動轉為 100% 透明。
-- **圓角視窗自動去背：** 自動清除 Windows 11 圓角視窗四角的深色背景（轉為透明或白底），可選保留或移除陰影。
-- **內建硬體 MP4 螢幕錄影：** H.264/AAC 硬體編碼（支援系統聲音 + 麥克風、零音畫偏移暫停、顯示/隱藏滑鼠游標）；結束後自動存至 `Videos\Screen Recordings`、複製剪貼簿並直接開啟 **Video Trim**。
-- **恰到好處的自訂選項：** 6 組模式獨立快捷鍵（管理員視窗上同樣有效）、`#HEX` 取色器、4 種防覆蓋檔名格式、截圖與錄影獨立邊框顏色/虛線/發光，暫停或關閉立即歸還系統預設快捷鍵。
+- **智慧選取（Smart Select）**：發光外框會標示指標下的視窗。捲動滑鼠滾輪可選取內部窗格，拖曳可自訂範圍。螢幕擷取與錄影皆適用。
+- **OCR 文字模糊**：分享帳戶頁面時，若要隱藏電子郵件地址，請先啟用 OCR 再擷取畫面。在 **Auto** 模式下拖曳選取範圍，程式會針對偵測到的文字和數字進行模糊處理，而非覆蓋範圍內的所有圖片與圖示。分享前請檢查結果，按住滑鼠右鍵拖曳即可用筆刷處理遺漏的文字。
+- **一次擷取多個視窗**：在智慧選取或視窗模式下，按住 Ctrl 依序點選各視窗，再按 Enter。例如，可將錯誤訊息和設定視窗擷取到同一張圖片，其餘背景保持透明。
+- **圓角與陰影**：清除視窗圓角處殘留的背景，選擇白色或透明背景，並決定是否保留陰影。
+- **快速註解**：畫圈、加框、徒手繪圖，或從要說明的位置拖曳出對話泡泡。可直接從模糊工具列開啟。
+- **MP4 螢幕錄影**：用 Smart Select 依視窗選取錄影範圍。可單獨或同時錄製系統音效和麥克風，切換指標顯示並隨時暫停。
+- **實用工具**：使用放大鏡取得 HEX 色碼，為各模式設定快速鍵，選擇自動儲存時的檔名格式。
+
+**提示**：同一段文字最多可重複塗抹 **5 次**，以加強模糊效果。在 **Manual** 模式下調整筆刷大小。在 **設定 → OCR** 中可依單字或文字區塊處理，選擇平滑模糊或馬賽克（4、8、12、16 像素）。
 
 ## 實際介面
 
@@ -91,18 +103,56 @@ Windows 11 內建工具的後製體驗其實非常優秀（**Snipping Tool** 的
   </tr>
 </table>
 
-## 下載與編譯
+## OCR 快速鍵
 
-前往 [Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest) 下載 [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) 直接執行即可。
+| 操作 | 效果 |
+| --- | --- |
+| 按住右鍵拖曳 | 暫時使用筆刷，放開後回到原本的模式 |
+| `Shift` + 在 Auto 模式下拖曳 | 遮蓋整個範圍，包含圖片與圖示 |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | 復原 / 重做 |
+| `Enter` / `Esc` | 完成 / 取消 |
+
+## 安裝與建置
+
+### 1. 可攜版（建議）
+
+1. 下載: [`WinPrintScreenEnhance.exe`](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest/download/WinPrintScreenEnhance.exe) · [GitHub Releases](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest)
+2. 直接執行檔案，不需安裝或系統管理員權限。
+
+### 2. 從原始碼建置
+
+環境需求: Windows 11 (x64) + [Rust (`stable-x86_64-pc-windows-msvc`)](https://rustup.rs/)
 
 ```powershell
 git clone https://github.com/pitroytech2/Win-PrintScreen-Enhance.git
 cd Win-PrintScreen-Enhance
 
-cargo test
+# Rust 1.94+
+cargo test --locked
 cargo build --release --bin WinPrintScreenEnhance
 ```
+
+輸出檔案: `target\release\WinPrintScreenEnhance.exe`
+
+<details>
+<summary><b>命令列參數與本機儲存位置</b></summary>
+
+- **不帶參數**: 開啟設定視窗；若已啟用最小化啟動，則在背景執行。
+- `--startup` / `--tray` / `--silent`: 直接啟動至系統匣。
+- `--capture` / `-c`: 直接開啟擷取介面。
+
+**本機儲存（無背景遙測）**
+
+- JSON 設定: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\config.json`
+- 登錄設定: `HKCU\Software\PitroyTech\WinPrintScreenEnhance`
+- 通知縮圖快取: `%LOCALAPPDATA%\PitroyTech\WinPrintScreenEnhance\Cache`
+- Windows 啟動項目（僅在啟用時建立）: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinPrintScreenEnhance`
+- 架構與變更記錄: [`CHANGELOG.md`](../CHANGELOG.md) · [`FEATURE_MAP.md`](FEATURE_MAP.md) · [`UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md)
+
+</details>
 
 ## 授權條款
 
 採用 [MIT License](../LICENSE) 免費開源。Copyright (c) 2026 PitroyTech.
+
+[PP-OCRv6 Tiny + PP-OCRv5 VI Synth · Apache 2.0](../assets/OCR_MODELS.md)
