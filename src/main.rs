@@ -15,6 +15,7 @@ mod ui_gates;
 mod updater;
 mod win_integration;
 mod window_snap;
+mod window_capture;
 
 use std::ffi::c_void;
 use std::mem::size_of;

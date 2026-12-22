@@ -1,3 +1,5 @@
+use crate::capture_target::{SelectionTarget, WindowKey};
+use crate::window_capture::{Availability, WindowCapture};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fs;
@@ -60,7 +62,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::capture_overlay::measure_text_px;
-use crate::config::{app_data_root, persist_audio_toggles_only, AppConfig, SmartBorderStyle};
+use crate::config::{persist_audio_toggles_only, AppConfig, SmartBorderStyle};
 use crate::fluent_gfx::{
     draw_drag_grip_dots, draw_soft_shadow, draw_v_divider, fill_round_rect_aa,
     make_fluent_icon_font, make_fluent_text_font, FluentTheme, Rgba,
@@ -81,6 +83,7 @@ const WM_APP_HUD_REMOTE_STOP: u32 = 0x8031;
 const WM_APP_HUD_REMOTE_DISCARD: u32 = 0x8032;
 const WM_APP_WORKER_DONE: u32 = 0x8033;
 const TIMER_HUD_TICK: usize = 910;
+const TIMER_FOLLOW: usize = 911;
 
 const STOP_NONE: u8 = 0;
 const STOP_SAVE_FINISH: u8 = 1;
@@ -128,6 +131,7 @@ impl ActiveRecorderHandle {
 struct SharedRecordControl {
     stop_mode: AtomicU8,
     paused: AtomicBool,
+    source_waiting: AtomicBool,
     sys_audio_on: AtomicBool,
     mic_audio_on: AtomicBool,
     show_cursor: AtomicBool,
@@ -171,6 +175,10 @@ struct FrameIndicatorState {
 struct HudWindowState {
     hwnd: HWND,
     frame_hwnd: HWND,
+    target: Option<WindowKey>,
+    last_bounds: Option<RECT>,
+    frame_pad: i32,
+    hud_pinned: bool,
     notify_hub_hwnd: HWND,
     config: AppConfig,
     lang: UiLang,
@@ -238,7 +246,15 @@ pub fn start_native_video_recording(
     config: AppConfig,
 ) -> Result<ActiveRecorderHandle, String> {
     register_recorder_classes();
-    let raw_screen_rect = request.fixed_region();
+    let key = match request.target {
+        SelectionTarget::Region => None,
+        SelectionTarget::Window(key) if key.valid() => Some(key),
+        SelectionTarget::Window(_) => return Err(match config.ui_lang() {
+            UiLang::Vi => "Cửa sổ đã đóng hoặc thay đổi. Hãy chọn lại.",
+            UiLang::En => "The window closed or changed. Select it again.",
+        }.into()),
+    };
+    let raw_screen_rect = request.bounds();
 
     // Chuẩn hóa kích thước chẵn (>= 64×64) để mọi bộ mã hóa phần cứng H.264 (NVENC / QuickSync / AMF) nhận 100%
     let raw_w = (raw_screen_rect.right - raw_screen_rect.left).max(64);
@@ -261,6 +277,7 @@ pub fn start_native_video_recording(
     let shared = Arc::new(SharedRecordControl {
         stop_mode: AtomicU8::new(STOP_NONE),
         paused: AtomicBool::new(false),
+        source_waiting: AtomicBool::new(false),
         sys_audio_on: AtomicBool::new(config.record_system_audio),
         mic_audio_on: AtomicBool::new(config.record_mic_audio),
         show_cursor: AtomicBool::new(config.record_show_cursor),
@@ -330,6 +347,10 @@ pub fn start_native_video_recording(
         let mut boxed_hud = Box::new(HudWindowState {
             hwnd: HWND::default(),
             frame_hwnd,
+            target: key,
+            last_bounds: Some(cap_rect),
+            frame_pad: pad,
+            hud_pinned: false,
             notify_hub_hwnd,
             config: config.clone(),
             lang,
@@ -357,16 +378,7 @@ pub fn start_native_video_recording(
 
         let hud_w = boxed_hud.hud_w;
         let hud_h = boxed_hud.hud_h;
-        let margin = ((10.0 * scale).round() as i32).max(8);
-        let hud_x = ((cap_rect.left + cap_rect.right) / 2 - hud_w / 2)
-            .clamp(mon_rc.left + margin, (mon_rc.right - hud_w - margin).max(mon_rc.left + margin));
-        let hud_y = if cap_rect.top - hud_h - margin >= mon_rc.top + margin {
-            cap_rect.top - hud_h - margin
-        } else if cap_rect.bottom + margin + hud_h <= mon_rc.bottom - margin {
-            cap_rect.bottom + margin
-        } else {
-            mon_rc.top + ((18.0 * scale).round() as i32)
-        };
+        let (hud_x, hud_y) = hud_position(cap_rect, mon_rc, scale, hud_w, hud_h);
 
         let hud_ptr = Box::into_raw(boxed_hud);
         let hud_cls: Vec<u16> = REC_HUD_CLASS
@@ -414,6 +426,9 @@ pub fn start_native_video_recording(
             hud_h,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+        if key.is_some() {
+            let _ = SetTimer(hud_hwnd, TIMER_FOLLOW, 40, None);
+        }
         let _ = SetTimer(hud_hwnd, TIMER_HUD_TICK, 200, None);
 
         // 3. Khởi chạy luồng ghi hình phần cứng `Media Foundation H.264 + AAC` + `WASAPI Loopback/Mic`
@@ -423,7 +438,7 @@ pub fn start_native_video_recording(
         thread::Builder::new()
             .name("wpe-mp4-encoder".to_string())
             .spawn(move || {
-                let done = run_mp4_recording_worker(cap_rect, worker_cfg, worker_shared);
+                let done = run_mp4_recording_worker(cap_rect, key, worker_cfg, worker_shared);
                 let raw = Box::into_raw(Box::new(done)) as isize;
                 let _ = PostMessageW(
                     HWND(hud_hwnd_raw as *mut c_void),
@@ -438,7 +453,55 @@ pub fn start_native_video_recording(
     }
 }
 
+fn hud_position(cap_rect: RECT, mon_rc: RECT, scale: f32, hud_w: i32, hud_h: i32) -> (i32, i32) {
+    let margin = ((10.0 * scale).round() as i32).max(8);
+    let hud_x = ((cap_rect.left + cap_rect.right) / 2 - hud_w / 2)
+        .clamp(mon_rc.left + margin, (mon_rc.right - hud_w - margin).max(mon_rc.left + margin));
+    let hud_y = if cap_rect.top - hud_h - margin >= mon_rc.top + margin {
+        cap_rect.top - hud_h - margin
+    } else if cap_rect.bottom + margin + hud_h <= mon_rc.bottom - margin {
+        cap_rect.bottom + margin
+    } else {
+        mon_rc.top + ((18.0 * scale).round() as i32)
+    };
+    (hud_x, hud_y)
+}
+
 impl HudWindowState {
+    fn follow_frame(&mut self) {
+        let Some(key) = self.target else { return };
+        if self.finalizing_busy || self.closing { return; }
+        let hwnd = key.hwnd();
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible, SWP_NOZORDER};
+            if !key.valid() || IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+                if self.last_bounds.take().is_some() && !self.frame_hwnd.0.is_null() {
+                    let _ = ShowWindow(self.frame_hwnd, SW_HIDE);
+                }
+                return;
+            }
+            let rc = crate::window_snap::get_accurate_window_rect(hwnd);
+            if self.last_bounds == Some(rc) || !crate::window_snap::rect_valid(&rc, 1, 1) {
+                return;
+            }
+            self.last_bounds = Some(rc);
+            if !self.frame_hwnd.0.is_null() {
+                let pad = self.frame_pad;
+                let _ = SetWindowPos(self.frame_hwnd, HWND::default(), rc.left - pad, rc.top - pad,
+                    rc.right - rc.left + 2 * pad, rc.bottom - rc.top + 2 * pad,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+            }
+            if !self.hud_pinned && !self.dragging_bar {
+                let (monitor, _) = query_screen_monitor_and_scale(POINT {
+                    x: (rc.left + rc.right) / 2, y: (rc.top + rc.bottom) / 2,
+                });
+                let (x, y) = hud_position(rc, monitor, self.scale, self.hud_w, self.hud_h);
+                let _ = SetWindowPos(self.hwnd, HWND::default(), x, y, self.hud_w, self.hud_h,
+                    SWP_NOACTIVATE | SWP_NOZORDER);
+            }
+        }
+    }
+
     fn sc(&self, px: i32) -> i32 {
         ((px as f32) * self.scale).round() as i32
     }
@@ -677,6 +740,9 @@ impl HudWindowState {
                 self.outcome_status =
                     t.status_video_copied_clipboard(payload.vid_w, payload.vid_h, &dur_str);
             }
+            if let Some(err) = payload.err_msg {
+                self.outcome_status.push_str(&format!(" (Windows Graphics Capture: {err})"));
+            }
         } else if let Some(err) = payload.err_msg {
             self.outcome_status = format!("Recording error: {}", err);
         }
@@ -684,6 +750,7 @@ impl HudWindowState {
         self.closing = true;
         unsafe {
             let _ = KillTimer(self.hwnd, TIMER_HUD_TICK);
+            let _ = KillTimer(self.hwnd, TIMER_FOLLOW);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             if !self.frame_hwnd.0.is_null() {
                 let _ = PostMessageW(self.frame_hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -770,7 +837,8 @@ impl HudWindowState {
         draw_drag_grip_dots(buf, w, h, gcx, gcy, s, grip_col);
 
         // Chấm tròn trạng thái quay (Đỏ nhấp nháy khi Live · Vàng hổ phách khi Tạm dừng)
-        let is_paused = self.shared.paused.load(Ordering::Relaxed);
+        let is_paused = self.shared.paused.load(Ordering::Relaxed)
+            || self.shared.source_waiting.load(Ordering::Relaxed);
         let dot_r = self.sc(4).max(3);
         let dcx = self.timer_rect.left + self.sc(9);
         let dcy = bar_h / 2;
@@ -1258,7 +1326,9 @@ unsafe extern "system" fn rec_hud_wnd_proc(
             LRESULT(0)
         }
         WM_TIMER => {
-            if wparam.0 == TIMER_HUD_TICK {
+            if wparam.0 == TIMER_FOLLOW {
+                st.follow_frame();
+            } else if wparam.0 == TIMER_HUD_TICK {
                 st.pulse_tick = st.pulse_tick.wrapping_add(1);
                 st.invalidate();
             }
@@ -1278,6 +1348,7 @@ unsafe extern "system" fn rec_hud_wnd_proc(
             if st.dragging_bar {
                 let mut cur = POINT::default();
                 let _ = windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut cur);
+                st.hud_pinned = true;
                 let nx = cur.x - st.drag_offset.x;
                 let ny = cur.y - st.drag_offset.y;
                 let _ = SetWindowPos(
@@ -1540,16 +1611,47 @@ fn decode_stereo_frame(
 
 fn run_mp4_recording_worker(
     cap_rect: RECT,
+    key: Option<WindowKey>,
     config: AppConfig,
     shared: Arc<SharedRecordControl>,
 ) -> WorkerDonePayload {
     let vid_w = (cap_rect.right - cap_rect.left) as u32;
     let vid_h = (cap_rect.bottom - cap_rect.top) as u32;
+    let failed = |message: String| WorkerDonePayload {
+        discarded: false, final_mp4_path: None, saved_permanently: false,
+        vid_w, vid_h, duration_secs: 0, preview_bgra_top_down: None, err_msg: Some(message),
+    };
+    unsafe {
+        if let Err(e) = CoInitializeEx(None, COINIT_MULTITHREADED).ok() {
+            return failed(e.to_string());
+        }
+    }
+    // The capture session and GPU objects must be dropped before COM shutdown.
+    let result = match key.map(|key| WindowCapture::start(key, config.record_show_cursor)).transpose() {
+        Ok(source) => encode_recording(cap_rect, config, shared, source),
+        Err(e) => {
+            let hint = match config.ui_lang() {
+                UiLang::Vi => "Không quay được cửa sổ. Kéo chọn vùng để quay cố định.",
+                UiLang::En => "Cannot record this window. Drag a region for fixed capture.",
+            };
+            failed(format!("{hint} ({})", e.code()))
+        }
+    };
+    unsafe { CoUninitialize() };
+    result
+}
+
+fn encode_recording(
+    cap_rect: RECT,
+    config: AppConfig,
+    shared: Arc<SharedRecordControl>,
+    mut source: Option<WindowCapture>,
+) -> WorkerDonePayload {
+    let vid_w = (cap_rect.right - cap_rect.left) as u32;
+    let vid_h = (cap_rect.bottom - cap_rect.top) as u32;
 
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         if let Err(e) = MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) {
-            CoUninitialize();
             return WorkerDonePayload {
                 discarded: false,
                 final_mp4_path: None,
@@ -1562,7 +1664,10 @@ fn run_mp4_recording_worker(
             };
         }
 
-        let cache_dir = app_data_root().join("Cache");
+        #[cfg(not(test))]
+        let cache_dir = crate::config::app_data_root().join("Cache");
+        #[cfg(test)]
+        let cache_dir = PathBuf::from(std::env::var_os("SS_VIDEO_TEST_DIR").unwrap());
         let _ = fs::create_dir_all(&cache_dir);
         let ts_ns = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1581,7 +1686,6 @@ fn run_mp4_recording_worker(
             Ok(tup) => tup,
             Err(err_s) => {
                 let _ = MFShutdown();
-                CoUninitialize();
                 return WorkerDonePayload {
                     discarded: false,
                     final_mp4_path: None,
@@ -1622,7 +1726,6 @@ fn run_mp4_recording_worker(
             let _ = DeleteDC(hdc_mem);
             let _ = ReleaseDC(HWND::default(), hdc_screen);
             let _ = MFShutdown();
-            CoUninitialize();
             return WorkerDonePayload {
                 discarded: false,
                 final_mp4_path: None,
@@ -1637,14 +1740,14 @@ fn run_mp4_recording_worker(
         let old_bm = SelectObject(hdc_mem, hbm_cap);
         let frame_byte_len = (vid_w as usize) * (vid_h as usize) * 4;
 
-        let mut sys_capturer = if aud_stream_idx.is_some() {
+        let mut sys_capturer = if !cfg!(test) && aud_stream_idx.is_some() {
             WasapiCapturer::open(true)
         } else {
             None
         };
         // Chỉ mở Microphone (`eCapture`) khi người dùng thực sự BẬT `[🎙️]` để không bật đèn quyền riêng tư
         // hoặc làm tai nghe Bluetooth chuyển sang chế độ đàm thoại HFP khi không cần thu Mic!
-        let mut mic_capturer: Option<WasapiCapturer> = if aud_stream_idx.is_some()
+        let mut mic_capturer: Option<WasapiCapturer> = if !cfg!(test) && aud_stream_idx.is_some()
             && shared.mic_audio_on.load(Ordering::Relaxed)
         {
             WasapiCapturer::open(false)
@@ -1658,6 +1761,10 @@ fn run_mp4_recording_worker(
         let mut preview_top_down: Option<Vec<u8>> = None;
         let mut active_hns: i64 = 0;
         let mut sample_failed = false;
+        let mut window_ready = false;
+        let mut reset_pool = false;
+        let mut first_frame_since = Instant::now();
+        let mut source_error = None;
         let mut next_video_hns: i64 = 0;
         let mut audio_frames_written: u64 = 0;
         let mut last_tick = Instant::now();
@@ -1677,7 +1784,7 @@ fn run_mp4_recording_worker(
             let mic_on = shared.mic_audio_on.load(Ordering::Relaxed);
 
             if aud_stream_idx.is_some() {
-                if mic_on && mic_capturer.is_none() {
+                if !cfg!(test) && mic_on && mic_capturer.is_none() {
                     mic_capturer = WasapiCapturer::open(false);
                 } else if !mic_on && mic_capturer.is_some() {
                     mic_capturer = None;
@@ -1685,7 +1792,46 @@ fn run_mp4_recording_worker(
                 }
             }
 
-            if shared.paused.load(Ordering::Relaxed) {
+            let user_paused = shared.paused.load(Ordering::Relaxed);
+            let mut waiting = false;
+            if let Some(window) = source.as_mut() {
+                match window.state() {
+                    Availability::Ended => break,
+                    Availability::Hidden => waiting = true,
+                    Availability::Live => {}
+                }
+                if waiting || user_paused {
+                    reset_pool = true;
+                    window_ready = false;
+                } else {
+                    if reset_pool {
+                        // Discard frames queued while paused. Never encode a paused image.
+                        if let Err(e) = window.reset() {
+                            source_error = Some(e.to_string());
+                            break;
+                        }
+                        reset_pool = false;
+                        first_frame_since = now;
+                    }
+                    if !window_ready || active_hns + dt_hns >= next_video_hns {
+                        let pixels = std::slice::from_raw_parts_mut(dib_pixels.cast::<u8>(), frame_byte_len);
+                        match window.read(pixels, vid_w as usize, vid_h as usize) {
+                            Ok(fresh) => window_ready |= fresh,
+                            Err(e) => {
+                                source_error = Some(e.to_string());
+                                break;
+                            }
+                        }
+                    }
+                    waiting = !window_ready;
+                    if waiting && first_frame_since.elapsed() > Duration::from_secs(5) {
+                        source_error = Some("Windows Graphics Capture: frame timeout".into());
+                        break;
+                    }
+                }
+                shared.source_waiting.store(waiting, Ordering::Relaxed);
+            }
+            if user_paused || waiting {
                 // Xả bỏ bộ đệm WASAPI trong lúc tạm dừng để khi bấm Tiếp tục âm thanh khớp tức thì
                 if let Some(ref mut sc) = sys_capturer {
                     sc.drain_into_48k_stereo(&mut sys_ring, false);
@@ -1706,19 +1852,21 @@ fn run_mp4_recording_worker(
 
             // 1. Ghi khung hình Video (`30 FPS`)
             if active_hns >= next_video_hns {
-                let _ = BitBlt(
-                    hdc_mem,
-                    0,
-                    0,
-                    vid_w as i32,
-                    vid_h as i32,
-                    hdc_screen,
-                    cap_rect.left,
-                    cap_rect.top,
-                    SRCCOPY,
-                );
-                if shared.show_cursor.load(Ordering::Relaxed) {
-                    draw_live_cursor_onto_dc(hdc_mem, cap_rect.left, cap_rect.top);
+                if source.is_none() {
+                    let _ = BitBlt(
+                        hdc_mem,
+                        0,
+                        0,
+                        vid_w as i32,
+                        vid_h as i32,
+                        hdc_screen,
+                        cap_rect.left,
+                        cap_rect.top,
+                        SRCCOPY,
+                    );
+                    if shared.show_cursor.load(Ordering::Relaxed) {
+                        draw_live_cursor_onto_dc(hdc_mem, cap_rect.left, cap_rect.top);
+                    }
                 }
 
                 let raw_bottom_up =
@@ -1793,7 +1941,7 @@ fn run_mp4_recording_worker(
         }
 
         // Đảm bảo có tối thiểu 1 khung hình nếu người dùng bấm Dừng quá nhanh (< 33ms)
-        if next_video_hns == 0 {
+        if next_video_hns == 0 && source.is_none() {
             let _ = BitBlt(
                 hdc_mem,
                 0,
@@ -1838,7 +1986,6 @@ fn run_mp4_recording_worker(
 
         if final_cmd == STOP_DISCARD {
             let _ = fs::remove_file(&temp_mp4);
-            CoUninitialize();
             return WorkerDonePayload {
                 discarded: true,
                 final_mp4_path: None,
@@ -1851,8 +1998,18 @@ fn run_mp4_recording_worker(
             };
         }
 
+        if source.is_some() && next_video_hns == 0 {
+            let _ = fs::remove_file(&temp_mp4);
+            return WorkerDonePayload {
+                discarded: false, final_mp4_path: None, saved_permanently: false,
+                vid_w, vid_h, duration_secs: 0, preview_bgra_top_down: None,
+                err_msg: Some(source_error.unwrap_or_else(|| match config.ui_lang() {
+                    UiLang::Vi => "Không nhận được hình từ cửa sổ đã chọn.".into(),
+                    UiLang::En => "No frame received from the selected window.".into(),
+                })),
+            };
+        }
         if sample_failed || !finalize_ok || !temp_mp4.metadata().is_ok_and(|m| m.len() > 0) {
-            CoUninitialize();
             return WorkerDonePayload {
                 discarded: false,
                 final_mp4_path: None,
@@ -1874,7 +2031,6 @@ fn run_mp4_recording_worker(
             cache_dir.join(format!("{prefix}_{ts_ns}.mp4")));
 
         let dur_secs = ((active_hns / 10_000_000) as u64).max(1);
-        CoUninitialize();
         WorkerDonePayload {
             discarded: false,
             final_mp4_path: Some(final_dest),
@@ -1883,7 +2039,7 @@ fn run_mp4_recording_worker(
             vid_h,
             duration_secs: dur_secs,
             preview_bgra_top_down: preview_top_down,
-            err_msg: None,
+            err_msg: source_error,
         }
     }
 }
@@ -2232,3 +2388,7 @@ fn persist_video(src: &std::path::Path, dest: Option<std::path::PathBuf>, fallba
     if fs::rename(src, &fallback).is_ok() { (fallback, false) }
     else { (src.to_owned(), false) }
 }
+
+#[cfg(test)]
+#[path = "video_checks.rs"]
+pub(crate) mod video_checks;

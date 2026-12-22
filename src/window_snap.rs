@@ -33,6 +33,7 @@ pub struct SnapCandidate {
     pub rect: RECT,
     pub title: String,
     pub kind: SnapLayerKind,
+    pub owner: (u32, u32),
     /// Thứ bậc cửa sổ cấp cao nhất theo Z-order (0 là cửa sổ nằm trên cùng).
     /// Bảo đảm không bao giờ bắt xuyên qua cửa sổ phía trên xuống cửa sổ chìm bên dưới!
     pub top_window_z: usize,
@@ -145,6 +146,7 @@ pub fn enumerate_snap_candidates(exclude_hwnds: &[HWND]) -> Vec<SnapCandidate> {
                     rect: mrect,
                     title: format!("Monitor #{}", idx + 1),
                     kind: SnapLayerKind::MonitorFull,
+                    owner: (0, 0),
                     top_window_z: usize::MAX,
                     dpi_scale: 1.0,
                     corner_radius_px: 0.0,
@@ -308,6 +310,7 @@ unsafe extern "system" fn enum_top_window_proc(hwnd: HWND, lparam: LPARAM) -> BO
         rect: win_rect,
         title: display_title.clone(),
         kind: SnapLayerKind::WindowFrame,
+        owner: crate::capture_target::WindowKey::owner(hwnd),
         top_window_z: z_index,
         dpi_scale,
         corner_radius_px,
@@ -322,6 +325,7 @@ unsafe extern "system" fn enum_top_window_proc(hwnd: HWND, lparam: LPARAM) -> BO
                 rect: clipped,
                 title: format!("{} · Client", display_title),
                 kind: SnapLayerKind::ClientArea,
+                owner: (0, 0),
                 top_window_z: z_index,
                 dpi_scale,
                 corner_radius_px: 0.0,
@@ -363,6 +367,7 @@ unsafe extern "system" fn enum_top_window_proc(hwnd: HWND, lparam: LPARAM) -> BO
                         rect: clipped,
                         title: format!("{} · Region", cctx.parent_title),
                         kind: SnapLayerKind::ChildRegion,
+                        owner: (0, 0),
                         top_window_z: cctx.top_z,
                         dpi_scale: cctx.dpi_scale,
                         corner_radius_px: 0.0,
@@ -503,7 +508,7 @@ unsafe fn is_window_cloaked(hwnd: HWND) -> bool {
 
 /// Lấy khung hiển thị thực chuẩn pixel của cửa sổ (loại bỏ bóng đổ vô hình 7px của DWM,
 /// đồng thời kẹp gọn theo khung màn hình nếu cửa sổ đang phóng đại `IsZoomed` để không tràn -8px ra ngoài).
-unsafe fn get_accurate_window_rect(hwnd: HWND) -> RECT {
+pub(crate) unsafe fn get_accurate_window_rect(hwnd: HWND) -> RECT {
     let mut rect = RECT::default();
     let got_dwm = DwmGetWindowAttribute(
         hwnd,

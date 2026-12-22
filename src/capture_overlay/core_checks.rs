@@ -229,11 +229,11 @@ fn video_handoff_distinguishes_identical_bounds() {
         match request.target {
             SelectionTarget::Window(key) => {
                 assert!(window);
-                assert_eq!(key.get(), id);
+                assert_eq!(key.hwnd().0 as isize, id);
             }
             SelectionTarget::Region => assert!(!window),
         }
-        assert_eq!(request.fixed_region(), rect(-1912, -192, -1592, -12));
+        assert_eq!(request.bounds(), rect(-1912, -192, -1592, -12));
     }
 }
 
@@ -250,7 +250,7 @@ fn video_adjustment_drops_window_and_cancel_emits_no_request() {
     })
     .unwrap();
     assert_eq!(request.target, SelectionTarget::Region);
-    assert_eq!(request.fixed_region(), rect(-1911, -192, -1591, -12));
+    assert_eq!(request.bounds(), rect(-1911, -192, -1591, -12));
     let cancelled = exercise_overlay_with(1, |s| {
         s.video_mode = true;
         s.execute_post_action(PostBarBtnId::Cancel);

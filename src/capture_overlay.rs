@@ -4178,7 +4178,12 @@ impl OverlaySession {
                 let selected_window = self.selected_window_snap
                     .filter(|snap| snap.rect_local == sel && self.multi_window_snaps.is_empty())
                     .and_then(|snap| std::num::NonZeroIsize::new(snap.hwnd));
-                self.pending_video_request = Some(VideoRequest::new(sel_screen, selected_window));
+                // Keep the owner observed when the desktop snapshot was taken.
+                // An unavailable owner must fail validation, never become a desktop crop.
+                let owner = selected_window.and_then(|id| self.candidates.iter()
+                    .find(|c| c.hwnd == id.get() && c.kind == SnapLayerKind::WindowFrame))
+                    .map(|c| c.owner).unwrap_or_default();
+                self.pending_video_request = Some(VideoRequest::new(sel_screen, selected_window, owner));
                 let even_w = ((sel.right - sel.left) & !1).max(64);
                 let even_h = ((sel.bottom - sel.top) & !1).max(64);
                 self.last_outcome = Some(CaptureOutcome {
