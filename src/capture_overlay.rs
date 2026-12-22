@@ -7811,7 +7811,15 @@ fn guide_holds_for_five_seconds_then_fades() {
 thread_local! { static LIVE_AT_FINAL_DESTROY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
 #[cfg(test)]
+mod core_checks;
+
+#[cfg(test)]
 fn exercise_overlay_close(rounds: usize) {
+    exercise_overlay_with(rounds, |_| {});
+}
+
+#[cfg(test)]
+fn exercise_overlay_with(rounds: usize, check: impl Fn(&mut OverlaySession)) {
     use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, DispatchMessageW, MSG, PM_REMOVE, WM_CLOSE, IsWindow, SetWindowTextW};
     register_overlay_class();
     for n in 0..rounds {
@@ -7852,6 +7860,7 @@ fn exercise_overlay_close(rounds: usize) {
                 assert_eq!(snip.bottom - snip.top, (34. * session.post_bar_scale).round() as i32);
                 assert_eq!(snip.top, session.post_bar_rect.top);
                 assert_eq!(snip.bottom, session.post_bar_rect.bottom);
+                check(session);
             }
             let (w,h,pixels) = (*raw).extract_final_selection_bgra().unwrap();
             assert_eq!((w,h,pixels.len()), (320,180,320*180*4));
