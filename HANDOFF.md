@@ -1,5 +1,7 @@
 # Bàn giao SmartSnip
 
+**SS107PUBLIC · 22/12/2026** — Đã phát hành GitHub Latest v1.0.7 (tag 2ffacf4, gồm sửa số 8 RC2). CI main 51002905207 và tag 51002905250 đạt. Đã tải lại WinPrintScreenEnhance.exe từ GitHub: ProductVersion 1.0.7, 13.420.032 byte, SHA-256 4eaf1b13fba0253c5821d5b8416bb0bbf34927ea1ab235a3e1ab9e3b2b48ea43 khớp SHA256SUMS.txt và digest GitHub. Không dùng hash RC2 cục bộ. 84 test thường + 22 release. Không cài bản phát hành. Xem ROADMAP và docs/OCR_BENCHMARK.md. Các mốc RC dưới đây là lịch sử.
+
 **SS107RC2** — 96a482f + diff local chưa commit. Sửa số 8 trắng trên nút màu, bản thử %LOCALAPPDATA%/SmartSnip-build/releases/1.0.7-rc2/WinPrintScreenEnhance.exe. 84 test thường + 22 release đạt, git diff --check sạch. Chưa chạy desktop. Tiếp: thử trên ảnh gốc chưa che chữ số phía trước, chưa public.
 
 **SS107RC** — Sau bc74004, v1.0.7 thử cục bộ. Thêm ba lựa chọn sau chọn vùng, OCR V5.5 và bảo vệ icon khi dùng cọ. 84 test thường, 21 release bổ sung, 88 ảnh × 3 engine; xem docs/OCR_BENCHMARK.md. EXE %LOCALAPPDATA%/SmartSnip-build/releases/1.0.7-rc1/WinPrintScreenEnhance.exe SHA256 35B1DAA378308E115B18A6C532A2705DB3B4B8390EFDEAC35CA7EAEA94FD2268. Chưa thử GUI thật, chưa push/tag/public. Tiếp: kiểm tra cài đặt VI/EN, Tiny còn 3 điểm chạm khi tự động.

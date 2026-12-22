@@ -1,4 +1,6 @@
-# SmartSnip · Kế hoạch sau v1.0.6
+# SmartSnip · Kế hoạch sau v1.0.7
+
+**SS107PUBLIC · 22/12/2026** — v1.0.7 đã public ở 2ffacf4. Chưa có yêu cầu triển khai tiếp. Các mục cần xem xét: Tiny còn 3 điểm chạm icon, chữ số rời, nhãn user-32; kiểm tra GUI VI/EN ở nhiều DPI, cọ trên nền màu, hiệu năng ghi chú nhanh, nhập tiếng Việt và tách core.
 
 **SS107RC** — v1.0.7 cục bộ, chưa phát hành. Kiểm tra trực tiếp ba lựa chọn sau chọn vùng ở VI/EN, DPI và cửa sổ hẹp; thử đổi chế độ từ tab OCR, chụp/quay và khởi động lại. Ưu tiên xử lý 3 vùng icon còn chạm với RustO Tiny ở Liền khối và số lẻ; kiểm tra nhãn chữ trong khối toolbar user-32. Chưa tự đổi engine mặc định.
 

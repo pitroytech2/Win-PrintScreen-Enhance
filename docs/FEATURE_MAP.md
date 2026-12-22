@@ -1,5 +1,7 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
 
+**SS107PUBLIC · 22/12/2026** — v1.0.7 đã phát hành (2ffacf4): chọn thao tác sau khi chọn vùng, cải tiến OCR, cọ và nhận diện số 8 trên nút màu.
+
 **SS107RC** — Chụp ảnh → Sau khi chọn vùng chụp: Chụp ngay / Quét làm mờ chữ / Mở Ghi chú nhanh. Đồng bộ công tắc OCR. Không thay đổi nhóm xử lý sau khi hoàn tất ảnh.
 
 **SS106V55** — OCR → Tự xóa hoặc giữ chuột phải → bắt dấu … khi rê lệch tâm. Xem src/capture_overlay/eraser.rs (local_ink, v54_toolbar_and_dots). Auto vẫn tránh nhận nhầm nút menu. Bản thử, chưa phát hành.

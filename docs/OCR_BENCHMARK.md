@@ -1,5 +1,7 @@
 # SmartSnip · Kiểm thử và đo OCR
 
+**SS107PUBLIC · 22/12/2026** — GitHub v1.0.7 = 2ffacf4. 84 + 22 kiểm thử đạt. Trên 88 ảnh cũ, hộp Auto (Từng từ và Liền khối) không đổi sau sửa số 8. Kiểm thử riêng ảnh eight.png đạt 5/5. Không suy rộng sang chữ số khác.
+
 **SS107RC2** — eight_on_button cần SS_VISION_DIR/eight.png bên cạnh bộ v55. Trên ảnh đã che một phần, 3 engine + cọ + chuột phải trước sửa 0/5, sau sửa 5/5 (Mịn, Liền khối); so pixel ngoài vùng nhãn nút gồm mũi tên và viền. Hộp Auto của 88 ảnh cũ không đổi.
 
 **SS107RC** — V5.5 → 1.0.7. SS_VISION_DIR=%LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/v55; vision_lab_export với SS_VISION_ENGINE=auto/vi/tiny, SS_VISION_OUT là tệp mới. Đặt SS_RENDER_BOXES trỏ tới kết quả tương ứng rồi chạy brush_render_guard. 60 ảnh người dùng, 26 Lab, 2 khung dựng lại. Không đo phiên âm.

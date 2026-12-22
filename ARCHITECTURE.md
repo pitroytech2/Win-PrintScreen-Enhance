@@ -1,4 +1,6 @@
-# SmartSnip · bản đồ bảo trì v1.0.6
+# SmartSnip · bản đồ bảo trì v1.0.7
+
+**SS107PUBLIC · 22/12/2026** — Bản phát hành v1.0.7 = 2ffacf4. Luồng AfterSelection và xử lý số 8 trong surface() bên dưới đều đã phát hành.
 
 **SS107RC2** — surface() nhận thêm chữ số 8 hẹp có hai khoảng rỗng khép kín trước bộ lọc từ rộng. Dùng chung cho recover_buttons và cọ.
 

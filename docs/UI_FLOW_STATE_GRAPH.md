@@ -1,5 +1,7 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
 
+**SS107PUBLIC · 22/12/2026** — v1.0.7 (2ffacf4) đã phát hành ba lựa chọn AfterSelection và đồng bộ với OcrDefault. Không thay luồng quay phim.
+
 **SS107RC** — Chọn một trong ba chế độ ở tab Chụp ảnh. Bật công tắc khởi động OCR chọn Quét làm mờ chữ; tắt trở về Chụp ngay. Chọn Mở Ghi chú nhanh tắt OCR mặc định. Không áp dụng OCR mặc định cho quay video.
 
 **SS106V55** — Sau chụp → Tự xóa hoặc giữ chuột phải → stroke → local_ink khi không có vùng phù hợp → nếu trúng ba chấm thì thêm vùng vào nét hiện tại. Không thêm chế độ hay đổi thao tác hoàn tác.
