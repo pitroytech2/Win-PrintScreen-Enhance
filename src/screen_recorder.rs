@@ -234,10 +234,11 @@ pub fn register_recorder_classes() {
 
 pub fn start_native_video_recording(
     notify_hub_hwnd: HWND,
-    raw_screen_rect: RECT,
+    request: crate::capture_target::VideoRequest,
     config: AppConfig,
 ) -> Result<ActiveRecorderHandle, String> {
     register_recorder_classes();
+    let raw_screen_rect = request.fixed_region();
 
     // Chuẩn hóa kích thước chẵn (>= 64×64) để mọi bộ mã hóa phần cứng H.264 (NVENC / QuickSync / AMF) nhận 100%
     let raw_w = (raw_screen_rect.right - raw_screen_rect.left).max(64);

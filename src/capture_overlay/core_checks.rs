@@ -189,3 +189,71 @@ fn core_bench() {
         }
     }
 }
+
+// C3: drive the real click/drag paths on the hidden overlay. Never start a recorder.
+fn select_video(s: &mut OverlaySession, kind: Option<SnapLayerKind>, id: isize) {
+    s.video_mode = true;
+    s.vx = -1920;
+    s.vy = -200;
+    s.hover_hwnd = id;
+    s.hover_rect_local = s.selection_local;
+    s.hover_snap_meta = kind.map(|k| (k, 1.5, 0.));
+    s.phase = if kind.is_some() {
+        OverlayPhase::PendingPress
+    } else {
+        OverlayPhase::DraggingRect
+    };
+    s.on_lbutton_up(POINT { x: 100, y: 100 });
+}
+
+#[test]
+fn video_handoff_distinguishes_identical_bounds() {
+    use crate::capture_target::SelectionTarget;
+    for (kind, id) in [
+        (Some(SnapLayerKind::WindowFrame), 123),
+        (Some(SnapLayerKind::WindowFrame), 0),
+        (Some(SnapLayerKind::ClientArea), 123),
+        (Some(SnapLayerKind::ChildRegion), 123),
+        (Some(SnapLayerKind::MonitorFull), 0),
+        (None, 123),
+    ] {
+        let request = exercise_overlay_with(1, |s| {
+            select_video(s, kind, id);
+            s.hover_hwnd = 456;
+            if !s.closing {
+                s.execute_default_confirm();
+            }
+        })
+        .unwrap();
+        let window = kind == Some(SnapLayerKind::WindowFrame) && id != 0;
+        match request.target {
+            SelectionTarget::Window(key) => {
+                assert!(window);
+                assert_eq!(key.get(), id);
+            }
+            SelectionTarget::Region => assert!(!window),
+        }
+        assert_eq!(request.fixed_region(), rect(-1912, -192, -1592, -12));
+    }
+}
+
+#[test]
+fn video_adjustment_drops_window_and_cancel_emits_no_request() {
+    use crate::capture_target::SelectionTarget;
+    let request = exercise_overlay_with(1, |s| {
+        select_video(s, Some(SnapLayerKind::WindowFrame), 123);
+        s.selection_local = Some(rect(9, 8, 329, 188));
+        s.phase = OverlayPhase::MovingOrResizing(ResizeHandle::Right);
+        s.on_lbutton_up(POINT { x: 329, y: 100 });
+        assert!(s.selected_window_snap.is_none());
+        s.execute_default_confirm();
+    })
+    .unwrap();
+    assert_eq!(request.target, SelectionTarget::Region);
+    assert_eq!(request.fixed_region(), rect(-1911, -192, -1591, -12));
+    let cancelled = exercise_overlay_with(1, |s| {
+        s.video_mode = true;
+        s.execute_post_action(PostBarBtnId::Cancel);
+    });
+    assert!(cancelled.is_none());
+}

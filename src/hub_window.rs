@@ -2975,10 +2975,10 @@ impl HubAppController {
                 self.status_line_vi = outcome.status_line;
             }
 
-            if let Some(vid_rc) = rep.start_video_rect_screen {
+            if let Some(request) = rep.video_request {
                 match start_native_video_recording(
                     self.hwnd,
-                    vid_rc,
+                    request,
                     self.runtime.draft_config.clone(),
                 ) {
                     Ok(handle) => {

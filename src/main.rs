@@ -2,6 +2,7 @@
 
 mod annotations;
 mod capture_overlay;
+mod capture_target;
 mod text_blur;
 mod config;
 mod fluent_gfx;

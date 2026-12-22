@@ -1,4 +1,5 @@
 mod ocr_review;
+use crate::capture_target::VideoRequest;
 mod toolbar;
 mod geometry;
 mod history;
@@ -226,7 +227,7 @@ struct TooltipVisualSpec {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct MultiWinItem {
+struct WindowSnap {
     hwnd: isize,
     rect_local: RECT,
     dpi_scale: f32,
@@ -253,7 +254,7 @@ pub struct OverlayFinishReport {
     pub post_bar_anchor: Option<NormBarAnchor>,
     pub updated_theme: PostCaptureTheme,
     pub updated_audio_prefs: (bool, bool),
-    pub start_video_rect_screen: Option<RECT>,
+    pub video_request: Option<VideoRequest>,
     pub outcome: Option<CaptureOutcome>,
 }
 
@@ -356,8 +357,8 @@ pub struct OverlaySession {
     hover_hwnd: isize,
     hover_title: String,
     hover_snap_meta: Option<(SnapLayerKind, f32, f32)>,
-    selected_window_snap: Option<(RECT, f32, f32)>,
-    multi_window_snaps: Vec<MultiWinItem>,
+    selected_window_snap: Option<WindowSnap>,
+    multi_window_snaps: Vec<WindowSnap>,
     selection_local: Option<RECT>,
     freeform_pts: Vec<POINT>,
     drag_start_sel: RECT,
@@ -424,7 +425,7 @@ pub struct OverlaySession {
 
     closing: bool,
     auto_saved_path: Option<PathBuf>,
-    pending_video_start_screen_rect: Option<RECT>,
+    pending_video_request: Option<VideoRequest>,
     pub last_outcome: Option<CaptureOutcome>,
 }
 
@@ -648,7 +649,7 @@ impl OverlaySession {
                 tooltip_alpha: 0.0,
                 closing: false,
                 auto_saved_path: None,
-                pending_video_start_screen_rect: None,
+                pending_video_request: None,
                 last_outcome: None,
             });
 
@@ -2565,7 +2566,7 @@ impl OverlaySession {
             && self.can_ctrl_multi_select_windows()
     }
 
-    fn toggle_window_in_multi_list(&mut self, item: MultiWinItem) {
+    fn toggle_window_in_multi_list(&mut self, item: WindowSnap) {
         let same_rect = |a: RECT, b: RECT| -> bool {
             (a.left - b.left).abs() <= 3
                 && (a.top - b.top).abs() <= 3
@@ -2575,13 +2576,8 @@ impl OverlaySession {
 
         // Nếu trước đó người dùng đã chọn sẵn 1 cửa sổ đơn (chế độ Hiện thanh chỉnh sửa), tự nâng cấp cửa sổ đó vào danh sách đa cửa sổ!
         if self.multi_window_snaps.is_empty() {
-            if let Some((prev_rc, prev_ds, prev_cr)) = self.selected_window_snap.take() {
-                self.multi_window_snaps.push(MultiWinItem {
-                    hwnd: 0,
-                    rect_local: prev_rc,
-                    dpi_scale: prev_ds,
-                    corner_radius_px: prev_cr,
-                });
+            if let Some(previous) = self.selected_window_snap.take() {
+                self.multi_window_snaps.push(previous);
             }
         }
 
@@ -2747,6 +2743,7 @@ impl OverlaySession {
                 self.rebuild_top_bar_layout();
 
                 if chosen_mode == SnipMode::FullScreen {
+                    self.selected_window_snap = None;
                     self.selection_local = Some(self.active_mon_local);
                     self.finish_selection_or_adjust();
                 } else {
@@ -3612,7 +3609,7 @@ impl OverlaySession {
                                 Some((_, ds, _)) => (ds, 0.0),
                                 None => (self.post_bar_scale, 0.0),
                             };
-                            self.toggle_window_in_multi_list(MultiWinItem {
+                            self.toggle_window_in_multi_list(WindowSnap {
                                 hwnd: self.hover_hwnd,
                                 rect_local: hov,
                                 dpi_scale: ds,
@@ -3631,7 +3628,12 @@ impl OverlaySession {
                         self.multi_window_snaps.clear();
                         self.selection_local = Some(hov);
                         self.selected_window_snap = match self.hover_snap_meta {
-                            Some((SnapLayerKind::WindowFrame, ds, cr)) => Some((hov, ds, cr)),
+                            Some((SnapLayerKind::WindowFrame, ds, cr)) => Some(WindowSnap {
+                                hwnd: self.hover_hwnd,
+                                rect_local: hov,
+                                dpi_scale: ds,
+                                corner_radius_px: cr,
+                            }),
                             _ => None,
                         };
                         self.finish_selection_or_adjust();
@@ -3666,8 +3668,8 @@ impl OverlaySession {
                 }
             }
             OverlayPhase::MovingOrResizing(_) => {
-                if let Some((snap_rc, _, _)) = self.selected_window_snap {
-                    if self.selection_local != Some(snap_rc) {
+                if let Some(snap) = self.selected_window_snap {
+                    if self.selection_local != Some(snap.rect_local) {
                         self.selected_window_snap = None;
                     }
                 }
@@ -3867,7 +3869,7 @@ impl OverlaySession {
                 (0, 0)
             };
             (ow, oh, ob, px, py)
-        } else if let Some((snap_rc, dpi_scale, corner_r)) = self.selected_window_snap {
+        } else if let Some(WindowSnap { rect_local: snap_rc, dpi_scale, corner_radius_px: corner_r, .. }) = self.selected_window_snap {
             if sel == snap_rc {
                 let (ow, oh, ob) = process_snapped_window_bgra(
                     cw,
@@ -4172,7 +4174,11 @@ impl OverlaySession {
                     right: self.vx + sel.right,
                     bottom: self.vy + sel.bottom,
                 };
-                self.pending_video_start_screen_rect = Some(sel_screen);
+                // Use the committed snap, never the current hover or a lookup by coordinates.
+                let selected_window = self.selected_window_snap
+                    .filter(|snap| snap.rect_local == sel && self.multi_window_snaps.is_empty())
+                    .and_then(|snap| std::num::NonZeroIsize::new(snap.hwnd));
+                self.pending_video_request = Some(VideoRequest::new(sel_screen, selected_window));
                 let even_w = ((sel.right - sel.left) & !1).max(64);
                 let even_h = ((sel.bottom - sel.top) & !1).max(64);
                 self.last_outcome = Some(CaptureOutcome {
@@ -4618,8 +4624,8 @@ impl OverlaySession {
                         _ => resized = false,
                     }
                     if resized {
-                        if let Some((snap_rc, _, _)) = self.selected_window_snap {
-                            if r != snap_rc {
+                        if let Some(snap) = self.selected_window_snap {
+                            if r != snap.rect_local {
                                 self.selected_window_snap = None;
                             }
                         }
@@ -7216,6 +7222,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                     | OverlayPhase::DraggingRect | OverlayPhase::DraggingFreeform) =>
         {
             sess.selection_local = None;
+            sess.selected_window_snap = None;
             sess.freeform_pts.clear();
             sess.phase = OverlayPhase::Hovering;
             if lparam.0 == 0 { let _ = ReleaseCapture(); }
@@ -7449,7 +7456,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                     boxed.config.record_system_audio,
                     boxed.config.record_mic_audio,
                 ),
-                start_video_rect_screen: boxed.pending_video_start_screen_rect,
+                video_request: boxed.pending_video_request,
                 outcome: boxed.last_outcome,
             };
             let report_ptr = Box::into_raw(Box::new(report));
@@ -7759,9 +7766,10 @@ fn exercise_overlay_close(rounds: usize) {
 }
 
 #[cfg(test)]
-fn exercise_overlay_with(rounds: usize, check: impl Fn(&mut OverlaySession)) {
+fn exercise_overlay_with(rounds: usize, check: impl Fn(&mut OverlaySession)) -> Option<VideoRequest> {
     use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, DispatchMessageW, MSG, PM_REMOVE, WM_CLOSE, IsWindow, SetWindowTextW};
     register_overlay_class();
+    let mut video = None;
     for n in 0..rounds {
         LIVE_AT_FINAL_DESTROY.set(false);
         let hwnd = OverlaySession::launch(HWND::default(), &[], AppConfig::default(), false,
@@ -7810,11 +7818,12 @@ fn exercise_overlay_with(rounds: usize, check: impl Fn(&mut OverlaySession)) {
             DispatchMessageW(&msg);
             assert!(!IsWindow(hwnd).as_bool() && !IsWindow(edit).as_bool());
             assert!(PeekMessageW(&mut msg, HWND::default(), WM_APP_OVERLAY_FINISHED, WM_APP_OVERLAY_FINISHED, PM_REMOVE).as_bool());
-            drop(Box::from_raw(msg.lParam.0 as *mut OverlayFinishReport));
+            video = Box::from_raw(msg.lParam.0 as *mut OverlayFinishReport).video_request;
             assert!(LIVE_AT_FINAL_DESTROY.get(), "session dropped before child shutdown at {n}");
         }
     }
     eprintln!("overlay cycles completed: {rounds}");
+    video
 }
 
 #[test]
