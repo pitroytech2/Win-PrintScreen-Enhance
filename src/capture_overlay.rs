@@ -1,6 +1,8 @@
 mod ocr_review;
 mod toolbar;
 mod geometry;
+mod history;
+use history::AnnotationHistory;
 use geometry::apply_annot_rect_resize;
 use std::ffi::c_void;
 use std::mem::size_of;
@@ -390,8 +392,7 @@ pub struct OverlaySession {
     highlight_rgb: u32,
     thinking_style_idx: usize,
     annotations: Vec<AnnotationItem>,
-    undo_stack: Vec<Vec<AnnotationItem>>,
-    redo_stack: Vec<Vec<AnnotationItem>>,
+    history: AnnotationHistory,
     pending_pre_action_snapshot: Option<Vec<AnnotationItem>>,
     selected_annot_idx: Option<usize>,
     editing_annot_idx: Option<usize>,
@@ -618,8 +619,7 @@ impl OverlaySession {
                 highlight_rgb: HIGHLIGHT_COLOR_PRESETS[0],
                 thinking_style_idx: 0,
                 annotations: Vec::new(),
-                undo_stack: Vec::new(),
-                redo_stack: Vec::new(),
+                history: AnnotationHistory::default(),
                 pending_pre_action_snapshot: None,
                 selected_annot_idx: None,
                 editing_annot_idx: None,
@@ -1032,8 +1032,8 @@ impl OverlaySession {
             handoff_busy: false,
             highlight_mode: hl_mode,
             thinking_tool_active: thk_active,
-            undo_count: self.undo_stack.len(),
-            redo_count: self.redo_stack.len(),
+            undo_count: self.history.undo_count(),
+            redo_count: self.history.redo_count(),
         });
 
         // Chế độ Quay màn hình (`video_mode`): Thanh chuẩn bị quay chuẩn Windows 11 kèm bật/tắt Tiếng máy & Mic!
@@ -2012,21 +2012,14 @@ impl OverlaySession {
     }
 
     fn push_undo_snapshot(&mut self, prev: Vec<AnnotationItem>) {
-        if prev != self.annotations {
-            if self.undo_stack.len() >= 64 {
-                self.undo_stack.remove(0);
-            }
-            self.undo_stack.push(prev);
-            self.redo_stack.clear();
-        }
+        self.history.record(prev, &self.annotations);
     }
 
     fn clear_all_annotations(&mut self) {
         self.commit_active_thinking_edit();
         self.annotations.clear();
         self.annot_cache.clear();
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.history.clear();
         self.pending_pre_action_snapshot = None;
         self.annot_drag_origin_pts.clear();
         self.selected_annot_idx = None;
@@ -4103,9 +4096,7 @@ impl OverlaySession {
             }
             PostBarBtnId::UndoAnnotation => {
                 self.commit_active_thinking_edit();
-                if let Some(prev) = self.undo_stack.pop() {
-                    let cur = std::mem::replace(&mut self.annotations, prev);
-                    self.redo_stack.push(cur);
+                if self.history.undo(&mut self.annotations) {
                     self.annot_cache.clear();
                     self.selected_annot_idx = None;
                     self.rebuild_post_bar_layout();
@@ -4115,9 +4106,7 @@ impl OverlaySession {
             }
             PostBarBtnId::RedoAnnotation => {
                 self.commit_active_thinking_edit();
-                if let Some(next) = self.redo_stack.pop() {
-                    let cur = std::mem::replace(&mut self.annotations, next);
-                    self.undo_stack.push(cur);
+                if self.history.redo(&mut self.annotations) {
                     self.annot_cache.clear();
                     self.selected_annot_idx = None;
                     self.rebuild_post_bar_layout();
