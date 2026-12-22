@@ -1,4 +1,69 @@
-# SmartSnip 1.0.2 · so sánh OCR cục bộ
+# SmartSnip · Kiểm thử và đo OCR
+
+**SS107RC** — V5.5 → 1.0.7. SS_VISION_DIR=%LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/v55; vision_lab_export với SS_VISION_ENGINE=auto/vi/tiny, SS_VISION_OUT là tệp mới. Đặt SS_RENDER_BOXES trỏ tới kết quả tương ứng rồi chạy brush_render_guard. 60 ảnh người dùng, 26 Lab, 2 khung dựng lại. Không đo phiên âm.
+- Liền khối: Auto / VI Synth / Tiny phủ 1736 / 1720 / 1505 trên 1748 mục chữ và 480 / 480 / 0 trên 480 số. Chạm icon 0 / 0 / 3 trên 499, viền 0/24. Tiny trước sửa chạm 18 và phủ 1506; bỏ hộp nguyên thanh công cụ user-32 giảm một điểm chữ. Trung vị nhận diện trên 60 ảnh thực lần lượt 94 / 254 / 143 ms, một lượt mỗi engine.
+- Mô phỏng Review::erase_at → finish_erase → apply, Liền khối, Pixel 4, bán kính 10 px, rê ±3 px tại điểm chữ/số, hoặc tâm hộp/tâm ảnh khi thiếu nhãn và kiểm tra thêm mũi tên. So với nguồn trên từng vùng đánh dấu. Trước sửa có 2/3/6 vùng chạm mỗi chế độ; sau sửa cả 3 engine không chạm 499 vùng icon và 24 viền mỗi chế độ. Ảnh xuất giống nhau giữa cọ và chuột phải. 79/76/76 ảnh có pixel đổi mỗi chế độ, phần còn lại không có thay đổi. Không thay thế thử GUI hoặc kiểm tra mọi vị trí.
+
+**SS106V55** — V5.5 chỉ sửa cọ. Test v54_toolbar_and_dots cần SS_V54_DIR như V5.4 và thêm dots-light.png (ảnh mới). Chạy cargo test --locked --offline v54_toolbar -- --ignored. Cọ bán kính 10 px, x=771..781 và y=238..250: trước 99/143, sau 143/143 vị trí có vùng che phủ dấu … nền trắng. Giữ 4 điểm sáng/tối cũ và icon chọn vùng. Đo hình học nét cọ, không phải ảnh xuất hay tỉ lệ OCR. Số liệu ba engine bên dưới thuộc V5.4.
+
+**SS106V54** — V5.3 → V5.4, SS_V54_DIR=%LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/v54. Vision Lab block-{auto,vi,tiny}.html dùng hộp merged cho cả hai bản. 59 ảnh người dùng + 26 Lab + 2 khung dựng lại. 1 lượt release mỗi bản và engine, chạy tuần tự. Đo độ phủ mục tiêu chứ không chấm phiên âm.
+- Hai nhãn cũ user-24 (1196,1599), user-26 (1198,1601) nằm ở khoảng trắng giữa Tài và khoản, cả hai vẫn được nối. Dùng vùng icon thật [1125,1152) × [1586,1614) cho cả hai bản, không sửa truth cũ. Theo nhãn cũ VI Synth 3→2; theo nhãn đúng 1→0 (user-29). Cọ bắt 4/4 dấu … ảnh mới, dựa trên vùng nét, không tính là mục tiêu Auto.
+- Liền khối Auto / VI Synth / Tiny: điểm chữ trên 59 ảnh 282/294, 272/294, 248/294; Lab 1452/1452, 1446/1452, 1256/1452; số đơn 480, 480, 0 trên 480; chạm icon /498: 0→0, 1→0, 20→18. Không chạm 24 viền, 484 ký hiệu. Không có mục đạt thành trượt cả hai kiểu hộp. Trung vị ms nhận diện trên 59 ảnh: 90→93,8; 225,8→221,5; 117,3→125,2. Không kết luận tăng tốc từ một lần chạy.
+
+**SS106V53** — V5.2 → V5.3 VI Synth, vision_lab_export release, SS_VISION_ENGINE=vi. %LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/v53/{truth,base,try3}.json, report.html. 58 PNG người dùng (kể cả ảnh đã che, không suy đoán nội dung đã mất), 26 Lab và 2 khung dựng lại. Gate: 532 mục cải thiện, không hồi quy. Đo độ phủ, không chấm phiên âm.
+- 53 ảnh cũ: Từng từ 224→247/271 điểm, chạm icon 4→1/425; Liền khối 226→249, chạm 6→3. Còn user-29 (241,58), thêm user-24 (1196,1599) và user-26 (1198,1601) khi nối. Số 7 user-16 đã phủ. Xem recognize, không dùng số read_words thô của mask_benchmark để kết luận về VI.
+- vi_word_sweeps trên hai ảnh nhãn: 269→293/293 lượt có hộp trúng, lấn tâm từ khác 48→0. Lab: từ/nhãn 1420→1446/1452, số 0→480/480, giữ 480 ký hiệu. Giữ 24/24 viền toàn bộ bộ đo. Không có điểm bảo vệ mới bị chạm ở cả hai chế độ.
+- vi_repeat_sweep_preserves_flag_pixels: button1.png gốc, Pixel 4, 3 lượt toàn ảnh mỗi chế độ. Trước sửa Liền khối lần 2 đổi 1390/1424/1390 pixel ba cờ Mỹ. Sau sửa 0 pixel thay đổi ở cả 5 cờ mỗi lượt. Chạy đồng thời kiểm thử nên không kết luận tốc độ.
+
+**SS106V52** — V5.1 → V5.2 local (bc74004 + diff), chạy vision_lab_export release hai phiên bản với SS_VISION_ENGINE=vi/tiny/auto. Báo cáo %LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/neighbor/report-{vi,tiny,auto}.html. 57 ảnh người dùng + 26 Vision Lab + 2 khung dựng lại từ ảnh gốc. Không coi ảnh đã che là ảnh gốc. Từ “tỷ” đo trên tiêu đề gốc bằng first_sweep_neighbours, hai khung và ảnh sót chữ; ảnh mới thứ hai đã che từ nên chỉ đo icon. Cả 3 engine đều phủ ngay. Không có mục từng đạt chuyển thành trượt ở Từng từ hay Liền khối.
+- 53 ảnh cũ (Từng từ): Auto 258→258/271, VI Synth 223→224, Tiny 222→223. Điểm bảo vệ chạm /425: Auto 0→0, VI Synth 8→4, Tiny 28→22. Liền khối: Auto 2→2, VI Synth 9→6, Tiny 29→24. Cặp ảnh nút 22/22 nhãn/chi tiết, không chạm 16 vùng icon và 8 viền sau sửa.
+- Lab: 1.440 từ + 12 nhãn nút. Auto 1452→1452, VI Synth 1342→1420, Tiny 1177→1256. Chữ số đơn tách biệt: giữ 480/480 Auto, 0/480 ở hai chế độ đọc chữ; không có hàng xóm chữ để bù. Không chạm 480 ký hiệu, 12 viền và 12 sao.
+- Đây là độ phủ hình học, không phải chất lượng phiên âm. Lượt đo chạy song song với kiểm thử nên không dùng để kết luận tốc độ.
+
+**SS106V51** — So bản thử V5 → V5.1. 53 PNG cũ + 26 Vision Lab: hộp Auto giống hệt, vẫn 258/271 điểm, 0/425 điểm bảo vệ và 0/293 lấn từ. Trong 13 tâm chưa phủ, kiểm tra vùng 51×29 quanh tâm: 5 không có tương phản >55 so với trung vị; 8 còn lại nằm trên nền, gần chữ, dấu hoặc icon (gồm dấu +, biểu tượng commit). Không đổi nhãn gốc, không coi đó là 13 từ bị sót.
+- Hai ảnh tỷ giá mới (một ảnh đã mờ, một gốc): so bằng Vision Lab %LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/buttons/comparebtn3.html. 17 nhãn/từ trên nút 12 → 17; 5 mô tả tiền tệ 1 → 5. Không chạm 10 vùng cờ 60×60, 6 icon, 8 viền (đo thêm đường cong). Chỉ đo vùng đánh dấu, không tính là hai giao diện độc lập. Không tái hiện việc làm mờ cờ Mỹ trên ảnh gốc ở V5 Auto. Test ignored button_labels_and_flags: SS_BUTTON_DIR chứa button0.png, button1.png. Cả 3 engine × 2 chế độ ghép kiểm tra chữ nút, cờ, icon; riêng Auto kiểm tra mô tả tiền tệ.
+- ABBA trên 55 PNG, trung bình mỗi ảnh qua hai lượt Auto release, median / p95 / tổng: 92.9 ms / 792.9 ms / 10.11 s → 81.5 ms / 751.0 ms / 9.82 s. Không đo thời gian giao diện.
+
+**SS106V5** — Bản thử local bc74004, so sánh Auto trước/sau bằng vision_lab_export release (đọc kích thước thật từ PNG và đối chiếu manifest). Vision Lab evaluate.mjs --gate đạt, 0 hồi quy. Lưu riêng %LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/checkrc.html và extra/checkrc.html, không đưa ảnh vào repo.
+- 53 PNG người dùng: 257 → 258/271 điểm chữ (thêm Synth), 0 → 0/425 điểm bảo vệ; 50 ảnh dùng points.json cũ, 3 ảnh cuối đánh dấu lại theo mẫu, gồm nút, cờ, mũi tên. Thêm 9 hộp, không mất hộp. Không coi điểm trống/đã pixel hóa là bằng chứng sót chữ. Báo cáo chính gộp điểm chữ với 720 từ grid nên tách riêng khi đọc. 293 lượt quét không lấn tâm từ bên cạnh; nhóm vi 129/129 ở cả hai kiểu ghép.
+- 12 grid gốc: từ 710 → 720/720, số 238 → 240/240, chạm 0/240 ký hiệu. Nút 5 → 6/6 (Đã gửi). 12 grid bổ sung Verdana, Times New Roman, Consolas, Segoe UI 14/17/20 px: 713 → 720/720, 238 → 240/240, ký hiệu chạm 2 → 0/240. Nút mới 3 → 6/6. Cả hai bộ không chạm 12 sao, 12 viền nút. Đây là độ phủ nét trên tập tinh chỉnh, không phải độ chính xác phiên âm hay đánh giá mù.
+- ABBA release, 2 lần mỗi engine, trung bình mỗi ảnh rồi lấy median/p95 và tổng trên 53 PNG (chỉ recognize): 82.7/750.9 ms, 9.17 s → 77.7/744.4 ms, 9.11 s. Hộp giống từng lượt.
+
+**SS106VISION** · WebHarness UC-03: chạy web-harness/vision-lab/smartsnip.ps1 -Repo <checkout> từ gốc WebHarness-General. Test ignored vision_lab_export đọc SS_VISION_DIR/truth.json, ghi SS_VISION_OUT mới; web_short_words giữ riêng 12 ảnh qua SS_WEB_FIXTURES. 2 lượt: 710/720 chữ, 238/240 số, 240/240 ký hiệu bảo vệ. PNG thứ 13 thử 6 nút: 5 nhãn đủ nét (“Đã gửi” 113/242), không chạm sao hay viền. Không đo độ chính xác đọc chuỗi.
+
+**SS106PUBLIC · 21/12/2026** — 95bec97: trước phát hành chạy đạt 79 test thường, 13 test release bổ sung gồm 500 vòng overlay. Web: còn thiếu 10 mẫu chữ và 2 mẫu số, chạm 0 ký hiệu. Số liệu SS105LABEL là so sánh trước phát hành trên tập cố định, không phải cam kết cho mọi ảnh.
+
+**SS105LABEL** — So trực tiếp module Auto tag v1.0.5 ec4979f và V4 có nhãn trên bộ SS105UNBLUR: điểm chữ 251 → 257/271, chạm bảo vệ 55 → 0/425, lấn 48 → 0/293, Web VI 663 → 710/720, số 235 → 238/240, ký hiệu chạm 35 → 0/240. Hộp V4 có nhãn giống V4 trước khi thêm nhãn trên 65 ảnh.
+
+**SS105UNBLUR** — V3 so với bản thử V4. Tệp cục bộ %LOCALAPPDATA%/SmartSnip-build/hybrid105/v4bench/compare-v4.csv. 53 PNG do người dùng gửi, thêm 16 điểm bảo vệ trên ảnh 1c8688db (không tính chữ đã che). Hộp Auto lặp lại ổn định trong ABBAAB. 257/271 điểm chữ cả hai; 4 → 0/425 điểm chạm icon hoặc viền. 293 lượt quét ngang theo coverage.csv (v4_word_sweeps_do_not_hit_neighbour_centres), 10 → 0 lượt chạm tâm nhãn khác, không mất lượt. Phủ nét nhóm vi trên hai ảnh 129/129; Web 710/720 tiếng Việt, 238/240 số, 0/240 chạm ký hiệu cả hai. Trung vị/p95 Auto 91,6/768,1 → 89,0/749,1 ms; tổng trung vị 53 ảnh 9196,3 → 9213,3 ms. Không đo tổng thời gian hiển thị UI. Tập tinh chỉnh, không phải cam kết cho ảnh mới. Kết quả này đếm nhóm vi riêng; 243 ở báo cáo cũ gồm 120 vi và 123 extra.
+
+**SS105SMARTV3** — V2 cục bộ SS105BRUSHV2 so với V3 (cùng v1.0.5). Báo cáo cục bộ %LOCALAPPDATA%/SmartSnip-build/hybrid105/v3bench/compare-v3.csv. Hai phiên bản chạy Auto release xen kẽ ABBAAB (không tính giải mã PNG/UI), 52 ảnh thật (50 ảnh cũ + ff3e9bf1, 1a28ea29), 12 canvas như dưới. Mỗi ảnh lấy trung vị 3 lượt. Hộp trên 52 ảnh ổn định. 251 → 257/271 điểm chữ, chạm nhầm 6 → 4/409 điểm bảo vệ. Vẫn chạm loa, icon OCR và 2 ảnh nét vẽ. Trung vị 82,95 → 73,9 ms; p95 727,4 → 715 ms. Web: 710/720 Việt, 238/240 số, chạm 0/240 ký hiệu, không đổi.
+
+Mô phỏng quét ngang khoảng [left,right) ở center_y của từng nhãn coverage.csv (ảnh 10,11), xét hộp chạm theo hits, trước merge_lines. Có hộp ở 293/293 hai bản; lấn tâm nhãn khác 48 → 10. Không phải độ chính xác phiên âm. Kiểm tra cọ trên ff3e9bf1: rê không hộp OCR qua 2 đường biên, cờ, lịch, chevron đều tạo vùng thừa V2; V3 0/5, cả khi có khối sát bên. Kiểm tra lại smart_brush_real_gaps. Đây là bộ hồi quy đã dùng khi tinh chỉnh, không phải tập độc lập.
+
+## SS105HYBRIDV2 · thử nghiệm trên fd4cfaa
+
+Đo Auto release cục bộ, không đo đọc đúng văn bản hay thời gian render UI. 50 PNG gửi trong hội thoại, gồm cả ảnh đã che và ảnh chỉ có icon. Điểm kiểm tra là vị trí mẫu trong hộp OCR, không phải toàn bộ nội dung. Chạy xen kẽ A/B/B/A/A/B; lấy trung vị ba lần mỗi ảnh, p95 theo hạng 48/50. Không đổi hộp qua ba lần. Dữ liệu cá nhân không đưa vào repo. Báo cáo tại %LOCALAPPDATA%/SmartSnip-build/hybrid105/compare.csv và points.json.
+
+| Chỉ số | Auto cũ | V2 |
+|---|---:|---:|
+| 12 ảnh hồi quy: điểm chữ / icon chạm | 156/156 · 0/194 | 156/156 · 0/194 |
+| 38 ảnh bổ sung: điểm chữ / icon chạm | 94/111 · 55/201 | 94/111 · 6/201 |
+| Trung vị / p95 (ms) | 48,9 / 439,7 | 78,5 / 728,8 |
+| Tổng 50 trung vị (ms) | 6349,7 | 7950,3 |
+| Web: phủ đủ mẫu Việt | 663/720 | 710/720 |
+| Web: phủ đủ số | 235/240 | 238/240 |
+| Web: chạm ký hiệu | 35/240 | 0/240 |
+
+Điểm chữ tổng không tăng: lấy lại Auto trên ảnh bef491a4 nhưng mất Synth trên 723d546d. Còn nhầm biểu tượng ở 1208c237, c0697342, b3cd4bb1, c8bf1059, aec0ba91, b2e829b8. Không suy rộng thành độ chính xác chung. Kiểm thử ink riêng trên def3900f đạt 120+123 mẫu ở cả hai kiểu vùng mờ.
+
+WebHarness: dùng canvas như tools/ocr-fixtures.html (4 phông × 3 cỡ × 2 nền, 12 PNG). Đặt SS_WEB_FIXTURES trỏ đến file UTF-8 liệt kê đường dẫn, chạy cargo test --release --locked --offline web_short_words -- --ignored --nocapture. Điểm chữ cần phủ mọi pixel có độ tương phản >80, ký hiệu chạm 1 pixel đã tính sai. Bộ này dùng cả khi tinh chỉnh, không phải tập đánh giá độc lập. Trọng số patch học từ chữ và ký hiệu tổng hợp, không dùng ảnh người dùng.
+
+## SS103OCR · Mốc v1.0.3 (2d33874)
+
+7 kiểm thử release đánh dấu ignored đã chạy đạt với bộ mẫu cục bộ. Đây là kiểm thử hồi quy, không phải lần đo tốc độ mới hoặc xác nhận đạt 99% tiếng Việt. Khi đo lại, ghi số từ che đủ dấu / tổng từ có nhãn, số icon bị che / tổng icon, kết quả nhận dạng nội dung riêng và độ trễ theo [SS-OCR](../ROADMAP.md). Không đưa dữ liệu ảnh riêng tư vào báo cáo.
+
+## Số liệu lịch sử · 1.0.2
 
 ## SS102PARITY · SS_PARITY_FIXTURE
 

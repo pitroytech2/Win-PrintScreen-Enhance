@@ -10,9 +10,9 @@ use windows::Win32::Foundation::RECT;
 type ResultBoxes = Result<Vec<RECT>, Box<dyn std::error::Error>>;
 
 pub fn recognize(engine: OcrEngine, pixels: &[u8], w: u32, h: u32) -> ResultBoxes {
-    match engine {
+    let mut boxes = match engine {
         OcrEngine::Auto => {
-            let mut boxes = match locate(pixels, w, h) {
+            match locate(pixels, w, h) {
                 Ok(regions) if !regions.is_empty() => Ok(regions),
                 // No usable glyphs: let a recognizer judge the original boxes.
                 // If the first pass failed entirely, retry with a new Tiny session.
@@ -23,16 +23,32 @@ pub fn recognize(engine: OcrEngine, pixels: &[u8], w: u32, h: u32) -> ResultBoxe
                     Ok(backup)
                 }
                 Err(_) => read_words(pixels, w, h, false),
-            }?;
-            hybrid::exclude_controls(pixels, w as usize, &mut boxes);
-            hybrid::split_words(pixels, w as usize, &mut boxes);
-            Ok(boxes)
+            }?
         }
-        OcrEngine::Tiny => read_words(pixels, w, h, false),
-        OcrEngine::ViSynth => {
-            read_words(pixels, w, h, true).or_else(|_| read_words(pixels, w, h, false))
+        OcrEngine::Tiny | OcrEngine::ViSynth => {
+            if engine == OcrEngine::ViSynth {
+                read_words(pixels, w, h, true).or_else(|_| read_words(pixels, w, h, false))?
+            } else {
+                read_words(pixels, w, h, false)?
+            }
         }
+    };
+    surface::recover_buttons(pixels, w, h, &mut boxes);
+    hybrid::filter_controls(pixels, w as usize, &mut boxes, engine != OcrEngine::Auto);
+    hybrid::recover_row_labels(pixels, w as usize, &mut boxes);
+    if engine == OcrEngine::ViSynth {
+        // Keep recognized words intact before probing unclaimed glyphs.
+        let trusted = boxes.len();
+        recover_stems(pixels, w as usize, &mut boxes);
+        isolated_glyphs(pixels, w as usize, &mut boxes);
+        hybrid::filter_extra(pixels, w as usize, &mut boxes, trusted);
+        hybrid::recover_row_labels(pixels, w as usize, &mut boxes);
     }
+    if engine != OcrEngine::Tiny {
+        hybrid::split_words(pixels, w as usize, &mut boxes);
+    }
+    hybrid::recover_neighbours(pixels, w as usize, &mut boxes);
+    Ok(boxes)
 }
 
 fn detector_config(dir: &std::path::Path) -> Result<InitializeConfig, std::io::Error> {
@@ -200,9 +216,10 @@ fn read_words(pixels: &[u8], w: u32, h: u32, vi: bool) -> ResultBoxes {
                         if vi
                             && item.text.chars().count() == 1
                             && item.text.chars().any(|c| {
-                                matches!(c, 'À'..='ỹ')
-                                    && c.is_alphabetic()
-                                    && (c <= 'ư' || c >= 'Ạ')
+                                c.is_ascii_digit()
+                                    || matches!(c, 'À'..='ỹ')
+                                        && c.is_alphabetic()
+                                        && (c <= 'ư' || c >= 'Ạ')
                             })
                         {
                             None

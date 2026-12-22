@@ -579,10 +579,78 @@ fn contains_point(boxes: &[RECT], x: i32, y: i32) -> bool {
         .any(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
 
+#[test]
+#[ignore = "Vision Lab: SS_VISION_DIR with truth.json, SS_VISION_OUT new results file"]
+fn vision_lab_export() {
+    let engine = match std::env::var("SS_VISION_ENGINE").as_deref() {
+        Ok("vi") => OcrEngine::ViSynth,
+        Ok("tiny") => OcrEngine::Tiny,
+        Ok("auto") | Err(_) => OcrEngine::Auto,
+        _ => panic!("expected auto, vi or tiny"),
+    };
+    let root = std::path::PathBuf::from(std::env::var_os("SS_VISION_DIR").unwrap());
+    let truth: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("truth.json")).unwrap()).unwrap();
+    assert_eq!(truth["version"], 1);
+    let mut results = Vec::new();
+    for item in truth["samples"].as_array().unwrap() {
+        let file = item["file"].as_str().unwrap();
+        assert!(
+            file.ends_with(".png")
+                && file
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        );
+        let mut dec = png::Decoder::new(std::fs::File::open(root.join(file)).unwrap());
+        dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut rd = dec.read_info().unwrap();
+        let (w, h) = (rd.info().width, rd.info().height);
+        assert_eq!(item["width"], w);
+        assert_eq!(item["height"], h);
+        let mut buf = vec![0; rd.output_buffer_size()];
+        let info = rd.next_frame(&mut buf).unwrap();
+        assert!(info.color_type.samples() >= 3);
+        let data: Vec<_> = buf[..info.buffer_size()]
+            .chunks_exact(info.color_type.samples())
+            .flat_map(|p| [p[2], p[1], p[0], 255])
+            .collect();
+        let start = std::time::Instant::now();
+        let boxes = recognize(engine, &data, w, h).unwrap();
+        let micros = start.elapsed().as_micros() as u64;
+        let rects: Vec<_> = boxes
+            .iter()
+            .map(|r| [r.left, r.top, r.right, r.bottom])
+            .collect();
+        let mut lines = boxes;
+        merge_lines(&mut lines);
+        let merged: Vec<_> = lines
+            .iter()
+            .map(|r| [r.left, r.top, r.right, r.bottom])
+            .collect();
+        results.push(serde_json::json!({
+            "merged": merged,
+            "file":file, "sha256":item["sha256"], "boxes":rects, "micros":micros
+        }));
+    }
+    assert!(!results.is_empty());
+    let output = std::fs::File::create_new(std::env::var_os("SS_VISION_OUT").unwrap()).unwrap();
+    serde_json::to_writer(output, &results).unwrap();
+}
+
 // Like the overlay, measure the boxes, not the transcription.
 #[test]
 #[ignore = "Local WebHarness PNGs listed in SS_WEB_FIXTURES"]
 fn web_short_words() {
+    check_grid(OcrEngine::Auto);
+}
+
+#[test]
+#[ignore = "Local WebHarness PNGs listed in SS_WEB_FIXTURES"]
+fn vi_grid_digits() {
+    check_grid(OcrEngine::ViSynth);
+}
+
+fn check_grid(engine: OcrEngine) {
     let mut missed = [0usize; 3];
     let mut samples = 0;
     for path in std::fs::read_to_string(std::env::var_os("SS_WEB_FIXTURES").unwrap())
@@ -599,7 +667,7 @@ fn web_short_words() {
             .chunks_exact(info.color_type.samples())
             .flat_map(|p| [p[2], p[1], p[0], 255])
             .collect();
-        let boxes = recognize(OcrEngine::Auto, &data, 800, 480).unwrap();
+        let boxes = recognize(engine, &data, 800, 480).unwrap();
         for cell in 0..100 {
             let (x, y) = (cell % 10 * 80, cell / 10 * 48);
             let bg = if y < 240 { 255 } else { 24 };
@@ -624,5 +692,176 @@ fn web_short_words() {
     }
     assert_eq!(samples, 12);
     println!("Web: missed words/digits and symbols hit: {missed:?}");
-    assert!(missed[0] < 57 && missed[1] <= 5 && missed[2] < 35);
+    if engine == OcrEngine::Auto {
+        assert_eq!(missed, [0; 3]);
+    }
+    assert_eq!(&missed[1..], &[0, 0]);
+}
+
+#[test]
+fn aligned_tail_preserves_blank_space_and_stops_at_the_button_edge() {
+    let mut data = vec![255u8; 120 * 40 * 4];
+    let mut fill = |l: usize, t: usize, right: usize, bottom: usize, color: [u8; 4]| {
+        for y in t..bottom {
+            for x in l..right {
+                let i: usize = (y * 120 + x) * 4;
+                data[i..i + 4].copy_from_slice(&color);
+            }
+        }
+    };
+    fill(5, 3, 110, 37, [225, 86, 0, 255]);
+    for x in [23, 30, 45, 53] {
+        fill(x, 14, x + 2, 26, [255; 4]);
+        fill(x, 19, x + 6, 21, [255; 4]);
+        fill(x + 4, 14, x + 6, 26, [255; 4]);
+    }
+    let anchor = RECT {
+        left: 21,
+        top: 12,
+        right: 38,
+        bottom: 28,
+    };
+    let mut boxes = vec![anchor];
+    hybrid::recover_row_labels(&data, 120, &mut boxes);
+    assert!(contains_point(&boxes, 46, 20));
+    assert!(!contains_point(&boxes, 41, 20));
+    assert!(!contains_point(&boxes, 110, 20));
+}
+
+#[test]
+fn hollow_icon_is_not_a_zero_but_a_narrow_digit_survives() {
+    let mut img = vec![255; 80 * 40 * 4];
+    let mut boxes = Vec::new();
+    for (cx, rx) in [(16, 8), (58, 5)] {
+        for y in 0..40 {
+            for x in 0..80 {
+                let radius = ((x - cx) as f32 / rx as f32).powi(2) + ((y - 20) as f32 / 7.).powi(2);
+                if (0.52..=1.05).contains(&radius) {
+                    let i = ((y * 80 + x) * 4) as usize;
+                    img[i..i + 3].fill(0);
+                }
+            }
+        }
+        boxes.push(RECT {
+            left: cx - rx - 2,
+            right: cx + rx + 3,
+            top: 11,
+            bottom: 30,
+        });
+    }
+    hybrid::exclude_controls(&img, 80, &mut boxes);
+    assert!(!contains_point(&boxes, 16, 20));
+    assert!(contains_point(&boxes, 58, 20));
+}
+
+#[test]
+#[ignore = "SS_BUTTON_DIR: two local exchange-rate screenshots, masked then original"]
+fn button_labels_and_flags() {
+    let root = std::path::PathBuf::from(std::env::var_os("SS_BUTTON_DIR").unwrap());
+    let mut failures = vec![];
+    for i in 0..2 {
+        let mut dec =
+            png::Decoder::new(std::fs::File::open(root.join(format!("button{i}.png"))).unwrap());
+        dec.set_transformations(png::Transformations::EXPAND);
+        let mut rd = dec.read_info().unwrap();
+        let mut buf = vec![0; rd.output_buffer_size()];
+        let info = rd.next_frame(&mut buf).unwrap();
+        let data: Vec<_> = buf[..info.buffer_size()]
+            .chunks_exact(info.color_type.samples())
+            .flat_map(|p| [p[2], p[1], p[0], 255])
+            .collect();
+        let (dx, dy) = if i == 0 { (-40, 13) } else { (0, 0) };
+        for engine in [OcrEngine::Auto, OcrEngine::ViSynth, OcrEngine::Tiny] {
+            let mut boxes = recognize(engine, &data, info.width, info.height).unwrap();
+            for block in [false, true] {
+                if block {
+                    merge_lines(&mut boxes);
+                }
+                let mut misses = 0;
+                let mut flags = 0;
+                for y in [348, 457, 565, 674, 783] {
+                    for v in y - 30..y + 30 {
+                        for u in 172..232 {
+                            flags += usize::from(contains_point(&boxes, u + dx, v + dy));
+                        }
+                    }
+                }
+                for (l, t, right, bot) in [
+                    (1116, 104, 1139, 136),
+                    (1310, 100, if i == 0 { 1490 } else { 1620 }, 140),
+                    (190, 878, 318, 917),
+                    (1545, 878, 1675, 917),
+                ] {
+                    for y in t + dy..bot + dy {
+                        for x in l + dx..right + dx {
+                            if data[(y as usize * info.width as usize + x as usize) * 4 + 2] > 90
+                                && !contains_point(&boxes, x, y)
+                            {
+                                misses += 1;
+                            }
+                        }
+                    }
+                }
+                for (l, t, right, bot) in [
+                    (1178, 109, 1205, 130),
+                    (1626, 101, 1670, 142),
+                    (325, 889, 353, 910),
+                ] {
+                    for y in t + dy..bot + dy {
+                        assert!(
+                            !(l + dx..right + dx).any(|x| contains_point(&boxes, x, y)),
+                            "control {engine:?} {i}"
+                        );
+                    }
+                }
+                if i == 1 {
+                    for row in [348, 457, 565, 674, 783] {
+                        for y in row + 4..row + 28 {
+                            for x in 250..379 {
+                                if data[(y as usize * info.width as usize + x as usize) * 4 + 2]
+                                    < 190
+                                    && !contains_point(&boxes, x, y)
+                                {
+                                    misses += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                println!("button {i} {engine:?} block={block} misses={misses} flags={flags}");
+                if misses + flags > 0 {
+                    failures.push((i, block, misses, flags));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+#[ignore = "SS_BUTTON_DIR/button1.png unmasked exchange table"]
+fn first_sweep_neighbours() {
+    let root = std::path::PathBuf::from(std::env::var_os("SS_BUTTON_DIR").unwrap());
+    let mut dec = png::Decoder::new(std::fs::File::open(root.join("button1.png")).unwrap());
+    dec.set_transformations(png::Transformations::EXPAND);
+    let mut rd = dec.read_info().unwrap();
+    let mut buf = vec![0; rd.output_buffer_size()];
+    let info = rd.next_frame(&mut buf).unwrap();
+    let data: Vec<_> = buf[..info.buffer_size()]
+        .chunks_exact(info.color_type.samples())
+        .flat_map(|p| [p[2], p[1], p[0], 255])
+        .collect();
+    let mut missed = vec![];
+    for engine in [OcrEngine::ViSynth, OcrEngine::Tiny, OcrEngine::Auto] {
+        let boxes = recognize(engine, &data, info.width, info.height).unwrap();
+        if !(103..138).all(|y| {
+            (371..404).all(|x| {
+                data[(y * info.width as usize + x) * 4 + 1] > 180
+                    || contains_point(&boxes, x as i32, y as i32)
+            })
+        }) {
+            missed.push(engine);
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
 }

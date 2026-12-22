@@ -1,17 +1,31 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
 
+**SS107RC** — Chụp ảnh → Sau khi chọn vùng chụp: Chụp ngay / Quét làm mờ chữ / Mở Ghi chú nhanh. Đồng bộ công tắc OCR. Không thay đổi nhóm xử lý sau khi hoàn tất ảnh.
+
+**SS106V55** — OCR → Tự xóa hoặc giữ chuột phải → bắt dấu … khi rê lệch tâm. Xem src/capture_overlay/eraser.rs (local_ink, v54_toolbar_and_dots). Auto vẫn tránh nhận nhầm nút menu. Bản thử, chưa phát hành.
+
+**SS106PUBLIC · 21/12/2026** — 95bec97: Auto, Tự xóa, Bỏ mờ. Thanh công cụ: src/capture_overlay/toolbar.rs; nhận diện và bảo vệ nền nút: src/text_blur/{hybrid,surface}.rs. README trang tải bc74004. Các mốc trước chỉ là lịch sử.
+
+**SS104PUBLIC · 21/12/2026** — v1.0.4 public Latest, main = origin/main = d0821ef. Đã bỏ diagnostics.rs, lifecycle.log và observer khỏi bản phát hành. Những mục SS104P0/SS104GATE/SS104TRACE/SS104FLOW bên dưới là lịch sử Preview, không phải hướng dẫn cho bản public.
+
+**SS104MAP · Preview, P0:** [Điều tra tự tắt](CRASH_TRIAGE.md). Điểm vào: src/main.rs (khởi động, panic, SEH), src/diagnostics.rs (log và observer), src/capture_overlay.rs (hủy EDIT/overlay), src/hub_window.rs (báo cáo và yêu cầu thoát), src/win_integration.rs (MTA, toast và lưu ảnh). Không áp dụng mô tả observer cho bản public 1.0.3.
+
 **v1.0.2 · Làm mờ chữ ngoại tuyến:** Chọn biểu tượng OCR nền pixel xám cạnh ống hút màu trên thanh chụp ảnh, chọn cửa sổ hoặc kéo vùng. Ảnh đóng băng; kéo qua chữ để làm mờ từng từ, có thể quét nhiều lần. Ctrl+Z hoàn tác, Enter tiếp tục sau khi đã che ít nhất một vùng, Esc hủy. Xem lại ảnh vì OCR có thể bỏ sót chữ hoặc nhận nhầm chi tiết hình ảnh.
 
 **Smart Sweep Hybrid:** Trong ảnh đóng băng, giữ chuột trái trên chữ bị sót và lập tức lắc ngang nhanh hai vòng ngắn. Khi thấy cọ tròn, rê theo dòng rồi nhả để che toàn dải xanh. Giữ Shift trước khi kéo để che toàn vùng cam, kể cả hình ảnh. Ctrl+Z hoàn tác từng lần. Kéo bình thường chỉ chọn chữ OCR.
 
 **Thanh công cụ Win11 Fluent:** Smart Select nằm riêng, sau vạch chia là Sửa ảnh, OCR và Lấy màu. Chọn Sửa ảnh để mở sẵn công cụ ghi chú sau khi chụp; chọn OCR để bắt đầu với thanh thu gọn. Hướng dẫn theo công cụ ở dưới thanh, mờ dần sau 5 giây.
 
-**Auto / Tự xóa:** Quét chữ lần hai để tăng độ mờ (Mịn thêm một lượt, Pixel gấp đôi cạnh ô). Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Thanh trượt chỉnh đường kính đầu tẩy (8–64 DIP). Nhấn nút ảnh bên phải thanh trượt để mở rộng hoặc thu gọn Ghi chú nhanh. Kéo tay nắm hoặc hướng dẫn để dời cả cụm. Ctrl+Z trong ô chữ hoàn tác nội dung trước, sau đó đến đối tượng. Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
+**Bỏ mờ / Unblur (SS105UNBLUR):** Chọn vòng pixel gạch chéo, rê trái để lấy lại phần ảnh gốc dưới cọ. Chỉ với vùng đã che trong lần chụp này. Dùng chung thanh cỡ cọ, giữ phải để làm mờ, Ctrl+Z / Ctrl+Shift+Z hoàn tác / làm lại.
+
+**Auto / Tự xóa:** Quét lại cùng chữ tối đa 5 mức. Smart Brush V3 (SS105SMARTV3): lọc biên nút màu, Auto tách từ trước khi ghép khối. Tự xóa và giữ chuột phải nối khoảng trống ngắn cùng hàng, ưu tiên mức mờ cao nhất của khối chữ sát hai đầu, nếu không có thì dùng mức Auto cao nhất của ảnh. Ctrl+Z tính lại mức. Tự xóa: rê chuột trái qua chữ để làm mờ như Auto. Tự xóa và Bỏ mờ hiện thanh chỉnh đường kính cọ (8–64 DIP). Auto giữ cỡ cọ đã chọn khi rê chuột phải. Nút Ghi chú nhanh (Quick notes) bên phải mở hoặc thu gọn nhóm công cụ; có vạch ngăn trước nút đóng ×. Kéo tay nắm hoặc hướng dẫn để dời cả cụm. Ctrl+Z trong ô chữ hoàn tác nội dung trước, sau đó đến đối tượng. Giữ chuột phải và rê để tẩy nhanh ở cả hai chế độ, thả ra để trở về chế độ trước. Ctrl+Z hoàn tác một nét, Ctrl+Shift+Z làm lại. Quét nét mới sẽ bỏ lịch sử làm lại. M đổi chế độ, Tab dời thanh nhanh. Khi chụp toàn màn hình, kéo tay nắm sáu chấm hoặc phần hướng dẫn ở đáy để di chuyển. Nền phức tạp có thể bị bỏ qua; kiểm tra ảnh trước khi nhấn Enter.
 
 **Cài đặt → OCR:** Auto (mặc định khi cài mới) ưu tiên dò vị trí chữ. Chọn RustO Tiny hoặc VI Synth nếu cần nhận dạng nội dung. Chọn Từng từ / Liền khối để nối các từ gần nhau cùng dòng. Chọn Mịn hoặc ô pixel 4, 8, 12, 16 px. Có thể bật OCR khi chụp và ẩn hướng dẫn. [Đo trên ảnh mẫu](OCR_BENCHMARK.md).
 
 
-## Win PrintScreen Enhance (`v1.0.2`) — Mặc Định Chạy Quyền Administrator Xuyên UIPI, Tái Cấu Trúc Cài Đặt 6 Tab Tinh Gọn Theo Luồng Người Dùng & Ghi Chú Nhanh Sau Chụp (`Khoanh Vùng` + `Thinking Box`)
+## Win PrintScreen Enhance v1.0.3 · Bản đồ chức năng
+
+**SS103MAP** · Thanh chọn: `src/capture_overlay/toolbar.rs`. Ô chữ, lịch sử và xuất ảnh: `src/capture_overlay.rs`. Dò chữ: `src/text_blur.rs`. Quét và cọ: `src/capture_overlay/ocr_review.rs`, `eraser.rs`. Xem [kế hoạch sau phát hành](../ROADMAP.md).
 
 **Cập nhật lần cuối:** `2026-12-20`
 **Kho GitHub Công Khai (`Public`) & Tự Cập Nhật:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v1.0.1` chính thức trên GitHub & `dist\WinPrintScreenEnhance.exe`, `0` phụ thuộc ngoài)
@@ -124,7 +138,7 @@
   - Nút `Chụp lại` cạnh nút `Snipping Tool` trên thanh hậu kỳ dùng biểu tượng máy ảnh `\u{E722}` thay vì mũi tên xoay tròn.
 - `HubTab` (**6 nhóm tái cấu trúc theo đúng luồng thao tác thực tế của người dùng — `SchemaVersion = 20`, tăng `+20%` chiều cao cửa sổ `826 px` logic để cả 6 Tab đều hiển thị trọn vẹn không cần cuộn**):
   1. `Hotkeys` (**Phím tắt** — **[Group 1]** 2 phím chụp chính `PrintScreen` & `Win + Shift + S`; **[Group 2]** 6 phím tắt gọi nhanh từng chế độ)
-  2. `Screenshot` (**Chụp ảnh** — **[Group 1]** `Chế độ chụp ảnh mặc định` + Gạt đôi `Sau khi chọn vùng chụp` [`Chụp ngay` | `Hiện Thanh công cụ`]; **[Group 2]** `Giữ Ctrl + Click để chọn nhiều cửa sổ`, `Chụp kèm con trỏ chuột`, `Nền góc bo tròn` & `Đổ bóng cửa sổ`; **[Group 3 — Sau khi chụp ảnh xong]** **`AfterScreenshotAction` 4 dòng chọn 1** [`Nhấn thông báo để mở Snipping Tool` · `Mở ngay Snipping Tool` · `Chỉ lưu vào Clipboard` · `Tạo và lưu ảnh ngay`]; **[Group 4 — Lưu trữ ảnh (.png)]** `Định dạng đặt tên tệp ảnh` + `Thư mục lưu ảnh (.png)`)
+  2. `Screenshot` (**Chụp ảnh** — **[Group 1]** `Chế độ chụp ảnh mặc định` + `Sau khi chọn vùng chụp` [`Chụp ngay` | `Quét làm mờ chữ` | `Mở Ghi chú nhanh`]; **[Group 2]** `Giữ Ctrl + Click để chọn nhiều cửa sổ`, `Chụp kèm con trỏ chuột`, `Nền góc bo tròn` & `Đổ bóng cửa sổ`; **[Group 3 — Sau khi chụp ảnh xong]** **`AfterScreenshotAction` 4 dòng chọn 1** [`Nhấn thông báo để mở Snipping Tool` · `Mở ngay Snipping Tool` · `Chỉ lưu vào Clipboard` · `Tạo và lưu ảnh ngay`]; **[Group 4 — Lưu trữ ảnh (.png)]** `Định dạng đặt tên tệp ảnh` + `Thư mục lưu ảnh (.png)`)
   3. `ScreenRecord` (**Quay phim** — **[Group 1]** mặc định bật tất cả nguồn thu âm (`Thu âm thanh hệ thống: Bật`, `Thu âm Microphone: Bật`) + `Hiển thị con trỏ chuột khi quay: Bật`; **[Group 2 — Sau khi quay xong]** **`AfterVideoAction` 2 dòng chọn 1** [`Mở trình cắt Video (Trim) ngay` · `Tạo và lưu video ngay`]; **[Group 3 — Lưu trữ video (.mp4)]** `Định dạng đặt tên tệp video` + `Thư mục lưu video (.mp4)`)
   4. `Ocr` (chọn engine, kích thước pixel, kiểu nối từ và hướng dẫn).
   5. `Appearance` (**Giao diện** — **[Group 1 — Khung viền vùng chọn (Chụp & Quay)]** `Màu viền chụp ảnh` `#0078D4`, `Màu viền quay phim` `#F43F5E`, `Kiểu đường bao quanh`, `Hiệu ứng phát sáng viền (Glow)` [chỉ xổ thanh trượt `Độ dày Glow` khi Bật]; **[Group 2 — Thanh công cụ]** đồng nhất tên gọi `Giao diện Thanh công cụ` [`Windows 11 / macOS / Linux / Huawei`] + `Vị trí Thanh công cụ ở lần chụp tiếp`)

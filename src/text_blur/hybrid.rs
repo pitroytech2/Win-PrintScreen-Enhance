@@ -361,6 +361,50 @@ fn control_outline(w: i32, h: i32, on: impl Fn(i32, i32) -> bool) -> bool {
     let cols: Vec<_> = (0..w)
         .map(|x| (top..=last).filter(|&y| on(x, y as i32)).count())
         .collect();
+    // Dashed selection frame: a hollow centre, three disconnected
+    // strokes along each side and both horizontal rails. A corner may
+    // carry a plus sign above the top rail.
+    if height >= 14 && (w - h).abs() <= 5 {
+        let rail = |row: &Vec<i32>| runs(row) >= 3 && row.last().unwrap() - row[0] >= w / 2;
+        let sides = (0..w)
+            .filter(|&x| {
+                let mut n = 0;
+                for y in top..=last {
+                    if on(x, y as i32) && (y == top || !on(x, y as i32 - 1)) {
+                        n += 1;
+                    }
+                }
+                n >= 3
+            })
+            .collect::<Vec<_>>();
+        if sides.first().is_some_and(|&x| x < w / 3)
+            && sides.last().is_some_and(|&x| x >= 2 * w / 3)
+            && rows[top..top + height / 3].iter().any(rail)
+            && rows[last - height / 3..=last].iter().any(rail)
+            && rows[top + height / 3..=last - height / 3]
+                .iter()
+                .flatten()
+                .all(|&x| x < w / 3 || x >= 2 * w / 3)
+        {
+            return true;
+        }
+    }
+    // Five equally spaced vertical bars of a voice-input waveform.
+    if height >= 12 && (w - h).abs() <= 4 {
+        let bars: Vec<_> = cols.split(|&n| n == 0).filter(|b| !b.is_empty()).collect();
+        if let [a, b, c, d, e] = bars.as_slice() {
+            let peak = |bar: &[usize]| *bar.iter().max().unwrap();
+            if bars.iter().all(|bar| bar.len() * 5 <= height)
+                && peak(a).max(peak(e)) * 3 <= height
+                && peak(b).abs_diff(peak(d)) <= 2
+                && peak(b) * 3 >= height
+                && peak(b) * 4 <= height * 3
+                && peak(c) == height
+            {
+                return true;
+            }
+        }
+    }
     let stem = cols.iter().position(|&n| n == height);
     if let Some(x) = stem {
         if x > cols.len() / 2
@@ -406,8 +450,37 @@ fn control_outline(w: i32, h: i32, on: impl Fn(i32, i32) -> bool) -> bool {
 // UI symbols often pass both the detector and the isolated glyph fallback.
 // Inspect only the proposed mask; never infer a control from screen position.
 pub(super) fn exclude_controls(data: &[u8], stride: usize, boxes: &mut Vec<RECT>) {
+    filter_controls(data, stride, boxes, false);
+}
+
+pub(super) fn filter_controls(
+    data: &[u8],
+    stride: usize,
+    boxes: &mut Vec<RECT>,
+    compact_only: bool,
+) {
+    filter_candidates(data, stride, boxes, compact_only, 0);
+}
+
+// Use the whole row as context when judging new glyphs, without reclassifying
+// the words that have already passed the recognizer and control filter.
+pub(super) fn filter_extra(data: &[u8], stride: usize, boxes: &mut Vec<RECT>, trusted: usize) {
+    filter_candidates(data, stride, boxes, false, trusted);
+}
+
+fn filter_candidates(
+    data: &[u8],
+    stride: usize,
+    boxes: &mut Vec<RECT>,
+    compact_only: bool,
+    mut trusted: usize,
+) {
     let original = boxes.clone();
     boxes.retain(|r| {
+        if trusted > 0 {
+            trusted -= 1;
+            return true;
+        }
         if r.left < 0
             || r.top < 0
             || r.right > stride as i32
@@ -417,6 +490,15 @@ pub(super) fn exclude_controls(data: &[u8], stride: usize, boxes: &mut Vec<RECT>
         }
         let w = r.right - r.left;
         let h = r.bottom - r.top;
+        // Keep broad spans confirmed by a recognizer: touching letters
+        // can look like a continuous freehand line.
+        if compact_only
+            && w * 2 > 3 * h
+            && !(h >= 26 && w <= 2 * h)
+            && !(h >= 44 && w >= 3 * h && w <= 1200)
+        {
+            return true;
+        }
         if w <= 2 && h > 12 {
             return false;
         }
@@ -430,6 +512,20 @@ pub(super) fn exclude_controls(data: &[u8], stride: usize, boxes: &mut Vec<RECT>
             return false;
         }
         if h >= 44 && w >= h * 3 && (0..w).filter(|&x| on(x, h / 2)).count() as i32 * 2 < w {
+            // Widely separated hollow controls sometimes share a single
+            // detector box. Require broad blank margins on both sides too.
+            let filled = |x| (0..h).any(|y| on(x, y));
+            if !(0..h / 3).any(|x| filled(x) || filled(w - 1 - x)) {
+                let occupied: Vec<_> = (0..w).filter(|&x| filled(x)).collect();
+                let groups: Vec<_> = occupied.chunk_by(|a, b| *b - *a < h / 2).collect();
+                if groups.len() >= 3
+                    && groups
+                        .iter()
+                        .all(|g| g.len() as i32 >= h / 3 && g.len() as i32 <= h)
+                {
+                    return false;
+                }
+            }
             // A toolbar's upper/lower frame can join a row of separate icons.
             if [0, 1, h - 2, h - 1]
                 .into_iter()
@@ -482,6 +578,30 @@ pub(super) fn exclude_controls(data: &[u8], stride: usize, boxes: &mut Vec<RECT>
                 return false;
             }
         }
+        // A hollow horizontal oval is an icon, not a narrow zero. Only
+        // reject isolated, closed outlines with no internal strokes.
+        if (12..=32).contains(&w) && w >= h && w <= h + 4 && !near_text(&original, r) {
+            if let Some(p) = inspect(data, stride, *r) {
+                let a = p.ink;
+                let (iw, ih) = (a.right - a.left, a.bottom - a.top);
+                if iw > ih && iw <= ih + 3 && ih >= 8 {
+                    let mark = |x, y| gray(data, stride, x, y).abs_diff(p.bg) > p.peak / 3;
+                    let hollow = (a.top + ih / 3..a.bottom - ih / 3).all(|y| {
+                        (a.left..a.left + iw / 3).any(|x| mark(x, y))
+                            && (a.right - iw / 3..a.right).any(|x| mark(x, y))
+                            && !(a.left + iw / 3..a.right - iw / 3).any(|x| mark(x, y))
+                    });
+                    if hollow
+                        && [a.top, a.bottom - 1].iter().all(|&y| {
+                            let n = (a.left..a.right).filter(|&x| mark(x, y)).count() as i32;
+                            n >= 2 && n * 3 <= iw * 2 && mark(a.left + iw / 2, y)
+                        })
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
         // Large tinted arcs around a control, or a color swatch followed by
         // a menu chevron. A text label in one color is not an outline.
         if h >= 26 && w >= 26 && w <= 2 * h && bg > 210 {
@@ -516,6 +636,9 @@ pub(super) fn exclude_controls(data: &[u8], stride: usize, boxes: &mut Vec<RECT>
             {
                 return false;
             }
+        }
+        if compact_only && w * 2 > 3 * h {
+            return true;
         }
         if w >= h && w <= 2 * h && h >= 10 {
             let runs = (0..w)
@@ -712,4 +835,361 @@ fn v4_protect_icons() {
             "icon {x} {y}"
         );
     }
+}
+
+// Examine the nearest unclaimed island on each side of a text anchor.
+// Never propagate from a recovered label or join it to the original word.
+pub(super) fn recover_row_labels(data: &[u8], stride: usize, boxes: &mut Vec<RECT>) {
+    let height = (data.len() / 4 / stride) as i32;
+    let width = stride as i32;
+    let initial = boxes.len();
+    for i in 0..initial.min(2048) {
+        let a = boxes[i];
+        let h = a.bottom - a.top;
+        if !(10..=36).contains(&h) || a.right - a.left < 7 {
+            continue;
+        }
+        let cy = (a.top + a.bottom) / 2;
+        let top = (a.top - (h / 2).min(6)).max(0);
+        let bottom = (a.bottom + (h / 2).min(6)).min(height);
+        for step in [-1, 1] {
+            let Some((p, first)) = row_candidate(data, stride, boxes, a, step, top, bottom) else {
+                continue;
+            };
+            let bg = p.bg;
+            let px = |x, y| gray(data, stride, x, y);
+            let r = p.ink;
+            let (iw, ih) = (r.right - r.left, r.bottom - r.top);
+            if p.grip
+                || p.peak < 90
+                || ih < 7
+                || ih * 2 < h
+                || ih * 4 > h * 5 + 4
+                || (r.top + r.bottom - 2 * cy).abs() > h / 2
+                || r.top <= top
+                || r.bottom >= bottom
+                || boxes.iter().any(|b| {
+                    b.left < r.right && r.left < b.right && b.top < r.bottom && r.top < b.bottom
+                })
+            {
+                continue;
+            }
+            let peers = boxes[..initial]
+                .iter()
+                .filter(|b| {
+                    (b.top + b.bottom - 2 * cy).abs() <= h / 2
+                        && (b.bottom - b.top - h).abs() <= h / 3
+                        && (b.left - a.left).abs() <= h * 18
+                        && b.right - b.left >= 6
+                })
+                .take(3)
+                .count();
+            if first > h && peers < 3 {
+                continue;
+            }
+            let on = |x, y| px(x, y).abs_diff(bg) as i32 * 2 >= p.peak as i32;
+            let runs = |y| {
+                (r.left..r.right)
+                    .filter(|&x| on(x, y) && (x == r.left || !on(x - 1, y)))
+                    .count()
+            };
+            let stems = (r.top..r.bottom).filter(|&y| runs(y) >= 3).count() as i32;
+            let tall = (r.left..r.right)
+                .any(|x| (r.top..r.bottom).filter(|&y| on(x, y)).count() as i32 * 2 >= ih);
+            // A detached accent may leave only two branched scan lines
+            // in a tiny word. Do not relax this for connected toolbar icons.
+            let accent = (r.top + 1..r.top + ih / 2)
+                .any(|y| runs(y) == 0 && (r.top..y).any(|v| runs(v) > 0));
+            let multi = (stems * 3 >= ih || (accent && stems >= 2 && p.logit > 8. && peers >= 3))
+                && iw >= ih
+                && (tall || p.logit > 6.);
+            // A narrow pair can share one continuous column band (e.g. tỷ).
+            // Only trust it immediately beside a line of established words.
+            let pair = iw < ih
+                && iw * 3 >= ih * 2
+                && peers >= 3
+                && first * 2 <= h
+                && p.logit >= 10.
+                && tall
+                && stems * 5 >= ih;
+            let narrow = iw < ih
+                && p.logit > 2.
+                && peers >= 3
+                && (r.top..r.bottom).filter(|&y| runs(y) == 2).count() as i32 * 2 >= ih;
+            let plausible =
+                p.logit >= -5. || (iw * 2 >= ih * 3 && (r.top..r.bottom).any(|y| runs(y) >= 4));
+            // For a row of narrow individual entries, ask the solo model about
+            // thin digits. A separator or caret alone is not enough evidence.
+            let digit = iw * 5 <= ih * 4
+                && peers >= 3
+                && boxes[..initial]
+                    .iter()
+                    .filter(|b| {
+                        b.right - b.left < b.bottom - b.top
+                            && (b.top + b.bottom - 2 * cy).abs() <= h / 3
+                            && (b.left - a.left).abs() <= h * 18
+                    })
+                    .take(3)
+                    .count()
+                    == 3
+                && !solo::find(
+                    data,
+                    RECT {
+                        left: 0,
+                        top: 0,
+                        right: width,
+                        bottom: height,
+                    },
+                    padded(r, width, height),
+                )
+                .is_empty();
+            if (multi && plausible) || narrow || digit || pair {
+                boxes.push(padded(r, width, height));
+            }
+        }
+        // A two-word suffix may sit below a taller row. Require fresh
+        // independent glyph evidence at each step, never merge the gap.
+        let mut prev = a;
+        for _ in 0..2 {
+            let Some(r) = compact_tail(data, stride, boxes, prev) else {
+                break;
+            };
+            if boxes.iter().any(|b| {
+                b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top
+            }) {
+                break;
+            }
+            prev = padded(r, width, height);
+            boxes.push(prev);
+        }
+    }
+}
+
+// Stop at the first change of surface, an existing mask or a full word gap.
+// Require blank columns at the far end; a clipped control is not a label.
+fn row_candidate(
+    data: &[u8],
+    stride: usize,
+    boxes: &[RECT],
+    a: RECT,
+    step: i32,
+    top: i32,
+    bottom: i32,
+) -> Option<(Patch, i32)> {
+    let width = stride as i32;
+    let cy = (a.top + a.bottom) / 2;
+    let h = a.bottom - a.top;
+    let edge = if step < 0 { a.left } else { a.right - 1 };
+    let px = |x, y| gray(data, stride, x, y);
+    let bg = px(edge, top);
+    let mut first = 0;
+    let mut last = 0;
+    let mut blank = 0;
+    let mut complete = false;
+    for distance in 1..=10 * h {
+        let x = edge + step * distance;
+        if !(1..width - 1).contains(&x)
+            || px(x, top).abs_diff(bg) > 18
+            || px(x, bottom - 1).abs_diff(bg) > 18
+        {
+            break;
+        }
+        if (top..bottom).any(|y| px(x, y).abs_diff(bg) > 48) {
+            if first == 0 {
+                if distance > h * 7
+                    || boxes
+                        .iter()
+                        .any(|b| b.left <= x && x < b.right && b.top <= cy && cy < b.bottom)
+                {
+                    break;
+                }
+                first = distance;
+            }
+            last = distance;
+            blank = 0;
+        } else {
+            blank += 1;
+            if first != 0 && blank >= (h / 6).clamp(3, 5) {
+                complete = true;
+                break;
+            }
+        }
+    }
+    if !complete || last - first < 1 || last - first > 3 * h {
+        return None;
+    }
+    let x1 = edge + step * first;
+    let x2 = edge + step * last;
+    let rect = RECT {
+        left: x1.min(x2) - 1,
+        right: x1.max(x2) + 2,
+        top,
+        bottom,
+    };
+    if covers(boxes, rect) {
+        return None;
+    }
+    let p = inspect(data, stride, rect)?;
+
+    if p.bg.abs_diff(bg) > 18 {
+        return None;
+    }
+    Some((p, first))
+}
+// A tightly spaced row above can contaminate the wide search strip.
+// Retry only a close neighbour on a flat surface at the baseline.
+fn compact_tail(data: &[u8], stride: usize, boxes: &[RECT], a: RECT) -> Option<RECT> {
+    let h = a.bottom - a.top;
+    if !(12..=28).contains(&h) {
+        return None;
+    }
+    let bottom = (a.bottom + 5).min((data.len() / 4 / stride) as i32);
+    let (p, dist) = row_candidate(data, stride, boxes, a, 1, (a.top - 3).max(0), bottom)?;
+    let r = p.ink;
+    if dist > h / 2
+        || p.logit < 7.
+        || r.top <= a.top - 3
+        || r.bottom >= bottom
+        || p.grip
+        || p.peak < 85
+        || (r.bottom - a.bottom).abs() > 4
+        || r.right - r.left < h / 2
+        || r.bottom - r.top < h / 2
+    {
+        return None;
+    }
+    let on = |x, y| gray(data, stride, x, y).abs_diff(p.bg) as i32 * 2 >= p.peak as i32;
+    let strokes = (r.top..r.bottom)
+        .filter(|&y| {
+            (r.left..r.right)
+                .filter(|&x| on(x, y) && (x == r.left || !on(x - 1, y)))
+                .count()
+                >= 3
+        })
+        .count() as i32;
+    if strokes * 3 < r.bottom - r.top
+        || !(r.left..r.right).any(|x| {
+            (r.top..r.bottom).filter(|&y| on(x, y)).count() as i32 * 3 >= (r.bottom - r.top) * 2
+        })
+    {
+        return None;
+    }
+    Some(r)
+}
+
+#[test]
+fn neighbours_require_text_not_an_empty_gap_or_control() {
+    let mut data = vec![255u8; 120 * 48 * 4];
+    let a = RECT {
+        left: 4,
+        top: 6,
+        right: 40,
+        bottom: 42,
+    };
+    let b = RECT {
+        left: 80,
+        right: 116,
+        ..a
+    };
+    for shape in 0..4 {
+        for y in 0..48i32 {
+            for x in 0..120i32 {
+                let dx = x - 60;
+                let dy = y - 24;
+                let ink = match shape {
+                    1 => (95..=150).contains(&(dx * dx + dy * dy)),
+                    2 => dx.abs() <= 10 && (dy - dx.abs() + 5).abs() <= 2,
+                    3 => dx.abs() <= 14 && dy.abs() <= 14 && dy % 5 < 2,
+                    _ => false,
+                };
+                let i = ((y * 120 + x) * 4) as usize;
+                data[i..i + 3].copy_from_slice(if ink && shape == 3 {
+                    &[20, 20, 215]
+                } else if ink {
+                    &[15; 3]
+                } else {
+                    &[255; 3]
+                });
+            }
+        }
+        let mut boxes = vec![a, b];
+        recover_neighbours(&data, 120, &mut boxes);
+        assert_eq!(boxes, vec![a, b]);
+    }
+}
+
+// Try a short omission between two existing words before the first sweep.
+// Never use a rescued word as an anchor or paint the entire gap.
+pub(super) fn recover_neighbours(data: &[u8], stride: usize, boxes: &mut Vec<RECT>) {
+    if boxes.len() < 2 {
+        return;
+    }
+    let mut windows = Vec::new();
+    gaps(boxes, &mut windows);
+    let height = (data.len() / 4 / stride) as i32;
+    let mut added = Vec::new();
+    for gap in windows
+        .into_iter()
+        .filter(|g| g.right - g.left >= 9)
+        .take(256)
+    {
+        let h = gap.bottom - gap.top;
+        if gap.right - gap.left > 2 * h || covers(boxes, gap) {
+            continue;
+        }
+        let Some(p) = inspect(data, stride, gap) else {
+            continue;
+        };
+        let r = p.ink;
+        let (iw, ih) = (r.right - r.left, r.bottom - r.top);
+        if p.grip
+            || p.logit < 7.0
+            || p.peak < 80
+            || ih < 8
+            || ih * 2 < h
+            || ih > h + 2
+            || iw * 2 < ih
+            || iw > ih * 2
+            || (r.top + r.bottom - gap.top - gap.bottom).abs() > h / 3
+            || r.left < gap.left + 2
+            || r.right > gap.right - 2
+            || (r.left - gap.left).max(gap.right - r.right) > h / 2
+        {
+            continue;
+        }
+        let mark = |x, y| gray(data, stride, x, y).abs_diff(p.bg) as i32 * 2 >= p.peak as i32;
+        // Require separate stems in the same scanline. Exclude rings,
+        // arrows, separators and multicolour graphics on either theme.
+        let mut branches = 0;
+        let mut tinted = 0;
+        let mut ink = 0;
+        for y in r.top..r.bottom {
+            let mut runs = 0;
+            for x in r.left..r.right {
+                if !mark(x, y) {
+                    continue;
+                }
+                runs += i32::from(x == r.left || !mark(x - 1, y));
+                let i = (y as usize * stride + x as usize) * 4;
+                let c = &data[i..i + 3];
+                tinted += i32::from(c.iter().max().unwrap() - c.iter().min().unwrap() > 95);
+                ink += 1;
+            }
+            branches += i32::from(runs >= 3);
+        }
+        if branches * 5 < ih || tinted * 5 > ink {
+            continue;
+        }
+        let candidate = padded(r, stride as i32, height);
+        if !boxes.iter().chain(&added).any(|b| {
+            b.left < candidate.right
+                && b.right > candidate.left
+                && b.top < candidate.bottom
+                && b.bottom > candidate.top
+        }) {
+            added.push(candidate);
+        }
+    }
+    exclude_controls(data, stride, &mut added);
+    boxes.extend(added);
 }

@@ -497,6 +497,20 @@ impl Tr {
         }
     }
 
+    pub fn seg_flow_blur(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Quét làm mờ chữ",
+            UiLang::En => "Blur text with OCR",
+        }
+    }
+
+    pub fn seg_flow_open_notes(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Mở Ghi chú nhanh",
+            UiLang::En => "Open Quick notes",
+        }
+    }
+
     pub fn seg_flow_quick_notes(self) -> &'static str {
         match self.0 {
             UiLang::Vi => "Ghi chú nhanh",

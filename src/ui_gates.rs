@@ -137,6 +137,7 @@ pub struct HubUiGates {
     // Tab 2: Chụp ảnh / Screenshot
     pub combo_default_mode: ControlGate,
     pub seg_flow_capture_now: ControlGate,
+    pub seg_flow_blur: ControlGate,
     pub seg_flow_quick_notes: ControlGate,
     pub tgl_ctrl_click_multi_win: ControlGate,
     pub tgl_capture_show_cursor: ControlGate,
@@ -369,6 +370,7 @@ pub fn compute_hub_ui_gates(state: &HubRuntimeState) -> HubUiGates {
         btn_hk_slots,
         combo_default_mode: gate_open_or_busy(),
         seg_flow_capture_now: gate_open_or_busy(),
+        seg_flow_blur: gate_open_or_busy(),
         seg_flow_quick_notes: gate_open_or_busy(),
         tgl_ctrl_click_multi_win: hk_toggle_gate(),
         tgl_capture_show_cursor: gate_open_or_busy(),

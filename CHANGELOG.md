@@ -2,6 +2,27 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.7] - 2026-12-22
+
+### Improvements
+
+- Choose what happens after selecting an area: capture immediately, blur text, or open Quick notes.
+- Improved OCR detection of text inside buttons and other shapes, isolated digits, and punctuation.
+- Improved brush handling of ellipses and reduced unintended blurring of icons and button edges.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.7</b></summary>
+
+### Cải tiến
+
+- Chọn thao tác sau khi chọn vùng chụp: Chụp ngay, Quét làm mờ chữ hoặc Mở Ghi chú nhanh.
+- Cải thiện khả năng nhận diện chữ trên nút và trong các hình khối khác nhau, chữ số đứng riêng và dấu câu.
+- Cải thiện khả năng làm mờ dấu ba chấm bằng cọ, hạn chế làm mờ nhầm biểu tượng và viền nút.
+
+</details>
+
+---
+
 ## [v1.0.6] - 2026-12-21
 
 ### New

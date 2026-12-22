@@ -56,7 +56,7 @@ use crate::capture_overlay::{
 };
 use crate::config::{
     config_file_path, load_config, persist_bar_positions_only, save_config, AfterScreenshotAction,
-    AfterVideoAction, AppConfig, AppThemeMode, CaptureHotkeySlot, HotkeyBinding, HubTab,
+    AfterSelection, AfterVideoAction, AppConfig, AppThemeMode, CaptureHotkeySlot, HotkeyBinding, HubTab,
     PostCaptureTheme, SaveNameFormat, SmartBorderStyle, SnipMode, WindowCornerBg,
     CONFIG_REGISTRY_SUBKEY, HK_MOD_ALT, HK_MOD_CTRL, HK_MOD_SHIFT, SMART_BORDER_PRESETS,
 };
@@ -179,6 +179,7 @@ enum HubControlId {
     // Tab 2: Chụp ảnh / Screenshot
     ComboDefaultSnipMode,
     SegFlowCaptureNow,
+    SegFlowBlur,
     SegFlowQuickNotes,
     TglCtrlClickMultiWin,
     TglCaptureShowCursor,
@@ -999,7 +1000,7 @@ impl HubAppController {
                 let row_h = self.sc(if compact { 40 } else { 44 });
                 let dd_h = self.sc(30);
 
-                // Thẻ 1 (Quan trọng nhất): Chế độ chụp mặc định & Gạt đôi Sau khi chọn vùng chụp
+                // Thẻ 1 (Quan trọng nhất): Chế độ chụp mặc định & Thao tác sau khi chọn vùng chụp
                 let r1 = RECT {
                     left: pane_left,
                     top: ry,
@@ -1041,56 +1042,47 @@ impl HubAppController {
                     right: pane_right,
                     bottom: ry + row_h,
                 };
-                let flow_w1 = self.sc(if lang == UiLang::Vi { 104 } else { 110 });
-                let flow_w2 = self.sc(if lang == UiLang::Vi { 156 } else { 136 });
-                let flow_track_w = flow_w1 + flow_w2 + self.sc(6);
-                let flow_h = self.sc(28);
-                let flow_y = (r_flow.top + r_flow.bottom - flow_h) / 2;
-                let flow_x0 = r_flow.right - self.sc(16) - flow_track_w;
                 self.sheet_rows.push(SheetRowSpec {
                     row_rect: r_flow,
                     icon: "\u{E7A8}",
                     title: t.row_after_area_selected().to_string(),
                     value_subtext: String::new(),
-                    right_reserve_px: 290,
+                    right_reserve_px: 16,
                     is_section_header_only: false,
                     show_bottom_divider: false,
                 });
-                self.seg_track_rects.push(RECT {
-                    left: flow_x0,
-                    top: flow_y,
-                    right: flow_x0 + flow_track_w,
-                    bottom: flow_y + flow_h,
-                });
-                self.controls.push(HubHitControl {
-                    id: HubControlId::SegFlowCaptureNow,
-                    hit_rect: RECT {
-                        left: flow_x0 + self.sc(2),
-                        top: flow_y + self.sc(2),
-                        right: flow_x0 + self.sc(2) + flow_w1,
-                        bottom: flow_y + flow_h - self.sc(2),
-                    },
-                    gate: g.seg_flow_capture_now,
-                    visual: ControlVisualKind::SegmentChoiceItem,
-                    selected_or_checked: !cfg.freeze_and_adjust,
-                    label: t.seg_flow_capture_now().to_string(),
-                    in_scroll_pane: true,
-                });
-                self.controls.push(HubHitControl {
-                    id: HubControlId::SegFlowQuickNotes,
-                    hit_rect: RECT {
-                        left: flow_x0 + self.sc(4) + flow_w1,
-                        top: flow_y + self.sc(2),
-                        right: flow_x0 + flow_track_w - self.sc(2),
-                        bottom: flow_y + flow_h - self.sc(2),
-                    },
-                    gate: g.seg_flow_quick_notes,
-                    visual: ControlVisualKind::SegmentChoiceItem,
-                    selected_or_checked: cfg.freeze_and_adjust,
-                    label: t.seg_flow_quick_notes().to_string(),
-                    in_scroll_pane: true,
-                });
-                ry += row_h;
+                // Give the three localized labels a full row at narrow widths.
+                let track = RECT {
+                    left: pane_left + self.sc(16),
+                    right: pane_right - self.sc(16),
+                    top: r_flow.bottom - self.sc(4),
+                    bottom: r_flow.bottom + self.sc(26),
+                };
+                self.seg_track_rects.push(track);
+                let choices = [
+                    (HubControlId::SegFlowCaptureNow, AfterSelection::Capture, t.seg_flow_capture_now(), g.seg_flow_capture_now),
+                    (HubControlId::SegFlowBlur, AfterSelection::Blur, t.seg_flow_blur(), g.seg_flow_blur),
+                    (HubControlId::SegFlowQuickNotes, AfterSelection::Notes, t.seg_flow_open_notes(), g.seg_flow_quick_notes),
+                ];
+                let inset = self.sc(2);
+                let edge = |i: i32| track.left + (track.right - track.left) * i / 3;
+                for (i, (id, action, label, gate)) in choices.into_iter().enumerate() {
+                    self.controls.push(HubHitControl {
+                        id,
+                        hit_rect: RECT {
+                            left: edge(i as i32) + inset,
+                            right: edge(i as i32 + 1) - inset,
+                            top: track.top + inset,
+                            bottom: track.bottom - inset,
+                        },
+                        gate,
+                        visual: ControlVisualKind::SegmentChoiceItem,
+                        selected_or_checked: cfg.after_selection() == action,
+                        label: label.to_string(),
+                        in_scroll_pane: true,
+                    });
+                }
+                ry = track.bottom + self.sc(12);
 
                 self.section_cards.push(SectionCardSpec {
                     title: String::new(),
@@ -3187,7 +3179,11 @@ impl HubAppController {
                     HubControlId::OcrEngine(v) => cfg.ocr_engine = v,
                     HubControlId::OcrBlock(v) => cfg.ocr_block = v,
                     HubControlId::OcrPixel(v) => cfg.ocr_pixel = v,
-                    HubControlId::OcrDefault => cfg.ocr_default = !cfg.ocr_default,
+                    HubControlId::OcrDefault => cfg.set_after_selection(if cfg.ocr_default {
+                        AfterSelection::Capture
+                    } else {
+                        AfterSelection::Blur
+                    }),
                     HubControlId::OcrHint => cfg.ocr_hint = !cfg.ocr_hint,
                     _ => unreachable!(),
                 }
@@ -3238,12 +3234,17 @@ impl HubAppController {
             }
             HubControlId::SegFlowCaptureNow => {
                 self.open_dropdown = None;
-                self.runtime.draft_config.freeze_and_adjust = false;
+                self.runtime.draft_config.set_after_selection(AfterSelection::Capture);
+                self.commit_live_config_change();
+            }
+            HubControlId::SegFlowBlur => {
+                self.open_dropdown = None;
+                self.runtime.draft_config.set_after_selection(AfterSelection::Blur);
                 self.commit_live_config_change();
             }
             HubControlId::SegFlowQuickNotes => {
                 self.open_dropdown = None;
-                self.runtime.draft_config.freeze_and_adjust = true;
+                self.runtime.draft_config.set_after_selection(AfterSelection::Notes);
                 self.commit_live_config_change();
             }
             HubControlId::SegCornerTransparent => {

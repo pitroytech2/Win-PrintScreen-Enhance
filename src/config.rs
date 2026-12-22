@@ -777,7 +777,30 @@ pub struct AppConfig {
     pub close_to_tray: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterSelection {
+    Capture,
+    Blur,
+    Notes,
+}
+
 impl AppConfig {
+    pub fn after_selection(&self) -> AfterSelection {
+        // Existing profiles can have both flags set. The overlay prefers OCR.
+        if self.ocr_default {
+            AfterSelection::Blur
+        } else if self.freeze_and_adjust {
+            AfterSelection::Notes
+        } else {
+            AfterSelection::Capture
+        }
+    }
+
+    pub fn set_after_selection(&mut self, action: AfterSelection) {
+        self.ocr_default = action == AfterSelection::Blur;
+        self.freeze_and_adjust = action == AfterSelection::Notes;
+    }
+
     /// Bộ cài đặt mặc định chuẩn xuất xưởng (`v0.8.0`):
     /// - Giống 100% thao tác gốc Windows 11 ngay lần chạy đầu (nhả chuột chép Clipboard ngay + bắn Hero Toast),
     /// - Không tự chiếm phím tắt ứng dụng bên thứ ba (6 ô phím phụ mặc định `None`),
@@ -1557,4 +1580,19 @@ fn ocr_preferences_survive_upgrade_and_roundtrip(){
     let saved=serde_json::to_vec(&cfg).unwrap();
     assert_eq!(serde_json::from_slice::<AppConfig>(&saved).unwrap(),cfg);
     assert!(HubTab::ALL.contains(&HubTab::Ocr));
+}
+
+#[test]
+fn after_selection_choices_are_exclusive() {
+    use AfterSelection::*;
+    let mut cfg = AppConfig::factory_default();
+    assert_eq!(cfg.after_selection(), Capture);
+    cfg.freeze_and_adjust = true;
+    cfg.ocr_default = true;
+    assert_eq!(cfg.after_selection(), Blur);
+    for action in [Notes, Blur, Capture, Blur, Notes] {
+        cfg.set_after_selection(action);
+        assert_eq!(cfg.after_selection(), action);
+        assert!(!(cfg.freeze_and_adjust && cfg.ocr_default));
+    }
 }

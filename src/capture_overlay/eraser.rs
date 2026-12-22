@@ -186,6 +186,34 @@ fn icon_strip(src: &[u8], area: RECT, x: i32, y: i32) -> bool {
         });
     }
     spans.extend(last);
+    // A dropdown can be smaller than the tip, even if its centre is
+    // outside the stroke. Both arms converge toward a lower central point.
+    for r in &spans {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        if !(8..=24).contains(&w)
+            || h < 4
+            || 3 * w < 4 * h
+            || w > 3 * h
+            || x < r.left - 9
+            || x > r.right + 9
+            || y < r.top - 10
+            || y > r.bottom + 10
+        {
+            continue;
+        }
+        let edge = |u: i32| {
+            let gray =
+                |v: i32| src[((v - area.top) as usize * stride + (u - area.left) as usize) * 4 + 1];
+            (r.top..r.bottom).find(|&v| gray(v).abs_diff(gray(y - 14)) >= 55)
+        };
+        if let (Some(l), Some(mid), Some(right)) =
+            (edge(r.left + 1), edge(r.left + w / 2), edge(r.right - 2))
+        {
+            if (l - right).abs() <= 2 && mid - l.max(right) >= h / 3 && mid >= r.top + h / 2 - 1 {
+                return true;
+            }
+        }
+    }
     spans.windows(3).any(|group| {
         let pitch = |a: RECT, b: RECT| (b.left + b.right - a.left - a.right) / 2;
         group[0].left - 3 <= x
@@ -779,6 +807,45 @@ impl Tool {
         rect.right = ink.runs.iter().map(|v| v.2).max().unwrap();
         rect.top = ink.runs.first().unwrap().0;
         rect.bottom = ink.runs.last().unwrap().0 + 1;
+        // Only an explicit brush hit may recover a detached ellipsis:
+        // the same shape is commonly a menu icon in automatic mode.
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if (7..=32).contains(&w)
+            && h <= 5
+            && w >= h * 2
+            // A two-pixel glyph can be well inside the tip but off its centre.
+            // Limit the reach on large brushes to avoid a neighbouring row.
+            && (p.y - (rect.top + rect.bottom) / 2).abs() <= radius.min(8)
+            && p.x >= rect.left
+            && p.x < rect.right
+        {
+            let stride = (area.right - area.left) as usize;
+            let gray = |x: i32, y: i32| {
+                src[((y - area.top) as usize * stride + (x - area.left) as usize) * 4 + 1]
+            };
+            let bg = gray(rect.left, ink.rect.top);
+            let peak = |x| {
+                (rect.top..rect.bottom)
+                    .map(|y| gray(x, y).abs_diff(bg))
+                    .max()
+                    .unwrap()
+            };
+            let threshold = (rect.left..rect.right).map(peak).max().unwrap().max(80) / 2;
+            let mut dots = Vec::new();
+            for x in rect.left..rect.right {
+                if peak(x) >= threshold && (x == rect.left || peak(x - 1) < threshold) {
+                    dots.push(x);
+                }
+            }
+            if let [a, b, c] = dots[..] {
+                if b - a >= 3 && c - b >= 3 && ((b - a) - (c - b)).abs() <= 1 {
+                    rect.top = (rect.top - 2).max(area.top);
+                    rect.bottom = (rect.bottom + 2).min(area.bottom);
+                    self.add_link(rect);
+                    return;
+                }
+            }
+        }
         if rect.right - rect.left >= 2
             && rect.bottom - rect.top >= 4
             && rect.top <= p.y + radius
@@ -877,6 +944,82 @@ mod tests {
             bottom: b,
         }
     }
+    #[test]
+    #[ignore = "SS_V54_DIR: local toolbar and light/dark punctuation samples"]
+    fn v54_toolbar_and_dots() {
+        let root = std::path::PathBuf::from(std::env::var_os("SS_V54_DIR").unwrap());
+        let mut failed = Vec::new();
+        for name in ["latest.png", "dots-light.png", "user-user-29.png"] {
+            let mut dec = png::Decoder::new(std::fs::File::open(root.join(name)).unwrap());
+            dec.set_transformations(png::Transformations::EXPAND);
+            let mut rd = dec.read_info().unwrap();
+            let mut buf = vec![0; rd.output_buffer_size()];
+            let info = rd.next_frame(&mut buf).unwrap();
+            let src: Vec<u8> = buf[..info.buffer_size()]
+                .chunks_exact(info.color_type.samples())
+                .flat_map(|p| [p[2], p[1], p[0], 255])
+                .collect();
+            let area = rect(0, 0, info.width as i32, info.height as i32);
+            if name == "dots-light.png" {
+                for x in 771..=781 {
+                    for y in 238..=250 {
+                        let mut tool = Tool::default();
+                        tool.stroke(POINT { x, y }, area, &src, &[], 10);
+                        if !tool.links.iter().any(|r| {
+                            r.left <= 771
+                                && r.right >= 782
+                                && r.top <= 243
+                                && r.bottom >= 245
+                                && r.bottom - r.top <= 9
+                        }) {
+                            failed.push(x * 1000 + y);
+                        }
+                    }
+                }
+            } else if name == "latest.png" {
+                for (y, dy) in [(765, 0), (1013, 0), (1328, -3), (1576, 3)] {
+                    let p = POINT { x: 701, y: y + dy };
+                    let mut tool = Tool::default();
+                    tool.stroke(p, area, &src, &[], 10);
+                    if !tool.links.iter().any(|r| {
+                        r.left <= 695
+                            && r.right >= 707
+                            && r.top <= y
+                            && y < r.bottom
+                            && r.bottom - r.top <= 9
+                    }) {
+                        failed.push(y);
+                    }
+                }
+            } else {
+                let mut boxes = crate::text_blur::recognize(
+                    crate::config::OcrEngine::ViSynth,
+                    &src,
+                    info.width,
+                    info.height,
+                )
+                .unwrap();
+                crate::text_blur::merge_lines(&mut boxes);
+                if boxes.iter().any(|r| pt_in_rect(POINT { x: 241, y: 58 }, r)) {
+                    failed.push(58);
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    #[test]
+    fn thin_control_edge_is_not_an_ellipsis() {
+        let area = rect(0, 0, 64, 64);
+        let mut src = vec![255; 64 * 64 * 4];
+        for x in 25..39 {
+            src[(32 * 64 + x) * 4..(32 * 64 + x) * 4 + 3].fill(0);
+        }
+        let mut tool = Tool::default();
+        tool.stroke(POINT { x: 32, y: 32 }, area, &src, &[], 10);
+        assert!(tool.links.is_empty() && tool.pending.is_empty());
+    }
+
     #[test]
     fn two_modes_fit_below_hint_or_move_out_of_the_way() {
         let mon = rect(0, 0, 1483, 945);

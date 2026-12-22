@@ -363,6 +363,7 @@ impl Review {
                 let mut first = None;
                 let mut last = 0;
                 let mut tint = [0i64; 3];
+                let mut colorful = 0;
                 let mut samples = 0;
                 for offset in 0..limit {
                     let x = if direction == 1 {
@@ -376,10 +377,14 @@ impl Review {
                     let mut min = 255;
                     let mut max = 0;
                     let mut col = [0i64; 3];
+                    let mut saturated = 0;
                     for i in 0..(bottom - top) as usize {
                         let p = start + i * stride * 4;
                         let px = &self.source[p..p + 3];
                         let gray = (px[0] as i32 + 2 * px[1] as i32 + px[2] as i32) / 4;
+                        saturated += i32::from(
+                            px[0].max(px[1]).max(px[2]) - px[0].min(px[1]).min(px[2]) > 95,
+                        );
                         min = min.min(gray);
                         max = max.max(gray);
                         for c in 0..3 {
@@ -392,6 +397,7 @@ impl Review {
                         for c in 0..3 {
                             tint[c] += col[c];
                         }
+                        colorful += saturated;
                         samples += bottom - top;
                     } else {
                         let gap = if first.is_some() {
@@ -405,7 +411,11 @@ impl Review {
                     }
                 }
                 let Some(first) = first else { continue };
-                if tint.iter().max().unwrap() - tint.iter().min().unwrap() > i64::from(samples) * 45
+                // Count saturated pixels before averaging. Opposing colours
+                // in striped icons can otherwise cancel to a neutral tint.
+                if colorful * 4 > samples
+                    || tint.iter().max().unwrap() - tint.iter().min().unwrap()
+                        > i64::from(samples) * 45
                 {
                     continue;
                 }
@@ -2129,6 +2139,17 @@ fn unblur_clip_cancel_and_right_override() {
 #[test]
 #[ignore = "Local annotated SS_OCR_SAMPLES"]
 fn v4_word_sweeps_do_not_hit_neighbour_centres() {
+    check_word_sweeps(crate::config::OcrEngine::Auto);
+}
+
+#[test]
+#[ignore = "SS_OCR_SAMPLES with annotated Vietnamese screenshots"]
+fn vi_word_sweeps() {
+    check_word_sweeps(crate::config::OcrEngine::ViSynth);
+}
+
+#[cfg(test)]
+fn check_word_sweeps(engine: crate::config::OcrEngine) {
     let paths = std::env::var_os("SS_OCR_SAMPLES").unwrap();
     let mut total = 0;
     for (i, path) in std::env::split_paths(&paths).enumerate().skip(9).take(2) {
@@ -2141,13 +2162,7 @@ fn v4_word_sweeps_do_not_hit_neighbour_centres() {
             .chunks_exact(info.color_type.samples())
             .flat_map(|p| [p[2], p[1], p[0], 255])
             .collect();
-        let boxes = crate::text_blur::recognize(
-            crate::config::OcrEngine::Auto,
-            &pixels,
-            info.width,
-            info.height,
-        )
-        .unwrap();
+        let boxes = crate::text_blur::recognize(engine, &pixels, info.width, info.height).unwrap();
         let labels: Vec<_> = include_str!("../text_blur/coverage.csv")
             .lines()
             .skip(1)
@@ -2188,4 +2203,218 @@ fn v4_word_sweeps_do_not_hit_neighbour_centres() {
         }
     }
     assert_eq!(total, 293);
+}
+
+#[test]
+#[ignore = "SS_BUTTON_DIR/button1.png original, including all five flags"]
+fn vi_repeat_sweep_preserves_flag_pixels() {
+    let root = std::path::PathBuf::from(std::env::var_os("SS_BUTTON_DIR").unwrap());
+    let mut decoder = png::Decoder::new(std::fs::File::open(root.join("button1.png")).unwrap());
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut rd = decoder.read_info().unwrap();
+    let mut buf = vec![0; rd.output_buffer_size()];
+    let info = rd.next_frame(&mut buf).unwrap();
+    let src: Vec<_> = buf[..info.buffer_size()]
+        .chunks_exact(info.color_type.samples())
+        .flat_map(|p| [p[2], p[1], p[0], 255])
+        .collect();
+    let area = RECT {
+        left: 0,
+        top: 0,
+        right: info.width as i32,
+        bottom: info.height as i32,
+    };
+    let words = crate::text_blur::recognize(
+        crate::config::OcrEngine::ViSynth,
+        &src,
+        info.width,
+        info.height,
+    )
+    .unwrap();
+    let mut problems = Vec::new();
+    for block in [false, true] {
+        let mut pixels = src.clone();
+        let mut review = Review {
+            area,
+            pending: None,
+            source: src.clone(),
+            words: words.clone(),
+            redo: vec![],
+            sweeps: vec![],
+            masked: vec![],
+            drag: None,
+            tool: Default::default(),
+            count: 0,
+            block,
+            pixel: 4,
+        };
+        for pass in 1..=3 {
+            review.commit(Sweep::normal(area));
+            review.apply(&mut pixels, info.width as usize);
+            let mut changes = [0; 5];
+            for (k, y) in [348, 457, 565, 674, 783].into_iter().enumerate() {
+                for v in y - 30..y + 30 {
+                    for u in 172..232 {
+                        let i = (v * info.width as usize + u) * 4;
+                        changes[k] += usize::from(pixels[i..i + 4] != src[i..i + 4]);
+                    }
+                }
+            }
+            if changes != [0; 5] {
+                problems.push((block, pass, changes));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+#[ignore = "Vision Lab: SS_VISION_DIR with truth.json and SS_RENDER_BOXES export"]
+fn brush_render_guard() {
+    let root = std::path::PathBuf::from(std::env::var_os("SS_VISION_DIR").unwrap());
+    let read = |path: std::path::PathBuf| {
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
+    };
+    let truth = read(root.join("truth.json"));
+    let export = read(std::env::var_os("SS_RENDER_BOXES").unwrap().into());
+    let rows = export.as_array().unwrap();
+    let samples = truth["samples"].as_array().unwrap();
+    assert_eq!(rows.len(), samples.len());
+    let mut bad = vec![];
+    let mut checked = 0;
+    let mut changed = 0;
+    for (item, row) in samples.iter().zip(rows) {
+        assert_eq!(item["sha256"], row["sha256"]);
+        let file = item["file"].as_str().unwrap();
+        assert!(
+            file.ends_with(".png")
+                && file
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        );
+        let mut decoder = png::Decoder::new(std::fs::File::open(root.join(file)).unwrap());
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let mut rd = decoder.read_info().unwrap();
+        let mut buf = vec![0; rd.output_buffer_size()];
+        let info = rd.next_frame(&mut buf).unwrap();
+        let src: Vec<_> = buf[..info.buffer_size()]
+            .chunks_exact(info.color_type.samples())
+            .flat_map(|p| [p[2], p[1], p[0], 255])
+            .collect();
+        let area = RECT {
+            left: 0,
+            top: 0,
+            right: info.width as i32,
+            bottom: info.height as i32,
+        };
+
+        let words: Vec<RECT> = serde_json::from_value::<Vec<[i32; 4]>>(row["boxes"].clone())
+            .unwrap()
+            .into_iter()
+            .map(|[left, top, right, bottom]| RECT {
+                left,
+                top,
+                right,
+                bottom,
+            })
+            .collect();
+        let mut points = vec![];
+        let mut guards = vec![];
+        for target in item["targets"].as_array().unwrap() {
+            let runs: Vec<[i32; 3]> = serde_json::from_value(target["runs"].clone()).unwrap();
+            match target["kind"].as_str().unwrap() {
+                "icon" | "border" => guards.push((&target["label"], runs)),
+                "word" | "digit" => {
+                    let [y, l, r] = runs[runs.len() / 2];
+                    points.push(POINT { x: (l + r) / 2, y });
+                }
+                _ => {}
+            }
+        }
+        if file == "latest.png" {
+            for y in [765, 1013, 1328, 1576] {
+                points.push(POINT { x: 701, y });
+            }
+        }
+        if file == "dots-light.png" {
+            points.push(POINT { x: 776, y: 249 });
+        }
+        if points.is_empty() {
+            points.extend(words.iter().map(|r| POINT {
+                x: (r.left + r.right) / 2,
+                y: (r.top + r.bottom) / 2,
+            }));
+        }
+        if points.is_empty() {
+            points.push(POINT {
+                x: area.right / 2,
+                y: area.bottom / 2,
+            });
+        }
+        // Also probe the middle of controls even when no OCR box remains.
+        match file {
+            "user-user-40.png" | "user-user-37.png" | "user-user-02.png" => points.push(POINT {
+                x: area.right / 2,
+                y: area.bottom / 2,
+            }),
+            _ => {}
+        }
+        let mut first = None;
+        for right in [false, true] {
+            let mut pixels = src.clone();
+            let mut review = Review {
+                area,
+                pending: None,
+                source: src.clone(),
+                words: words.clone(),
+                redo: vec![],
+                sweeps: vec![],
+                masked: vec![],
+                drag: None,
+                tool: Default::default(),
+                count: 0,
+                block: true,
+                pixel: 4,
+            };
+
+            review.tool.manual = !right;
+            let end = if right { WM_RBUTTONUP } else { WM_LBUTTONUP };
+            for &p in &points {
+                review.tool.start_brush(end);
+                for dx in [-3, 0, 3] {
+                    review.erase_at(
+                        POINT {
+                            x: p.x + dx,
+                            y: p.y,
+                        },
+                        10,
+                    );
+                }
+                assert!(review.tool.ends_brush(end));
+                review.finish_erase();
+            }
+            review.apply(&mut pixels, info.width as usize);
+            if let Some(prev) = &first {
+                assert!(prev == &pixels, "brush mismatch {file}");
+            }
+            for (label, runs) in &guards {
+                checked += 1;
+                if runs.iter().any(|&[y, l, r]| {
+                    let off = |x: i32| 4 * (y as usize * info.width as usize + x as usize);
+                    pixels[off(l)..off(r)] != src[off(l)..off(r)]
+                }) {
+                    bad.push((file, right, *label));
+                }
+            }
+            if pixels != src {
+                changed += 1;
+            }
+            first = Some(pixels);
+        }
+    }
+    println!(
+        "render {} changed {changed} guards {checked} bad {bad:?}",
+        rows.len()
+    );
+    assert!(changed > 0 && checked > 0 && bad.is_empty());
 }
