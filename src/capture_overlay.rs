@@ -1,5 +1,7 @@
 mod ocr_review;
 mod toolbar;
+mod geometry;
+use geometry::apply_annot_rect_resize;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::PathBuf;
@@ -7641,57 +7643,6 @@ fn annot_resize_to_cursor(rh: AnnotResizeHandle) -> PCWSTR {
         AnnotResizeHandle::BottomLeft => IDC_SIZENESW,
         AnnotResizeHandle::Left | AnnotResizeHandle::Right => IDC_SIZEWE,
         AnnotResizeHandle::Top | AnnotResizeHandle::Bottom => IDC_SIZENS,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn apply_annot_rect_resize(
-    orig: RECT,
-    rh: AnnotResizeHandle,
-    dx: i32,
-    dy: i32,
-    min_w: i32,
-    min_h: i32,
-    max_vw: i32,
-    max_vh: i32,
-) -> RECT {
-    let mut l = orig.left;
-    let mut t = orig.top;
-    let mut r = orig.right;
-    let mut b = orig.bottom;
-
-    match rh {
-        AnnotResizeHandle::TopLeft => {
-            l = (orig.left + dx).clamp(4, (r - min_w).max(4));
-            t = (orig.top + dy).clamp(4, (b - min_h).max(4));
-        }
-        AnnotResizeHandle::BottomLeft => {
-            l = (orig.left + dx).clamp(4, (r - min_w).max(4));
-            b = (orig.bottom + dy).clamp(t + min_h, (max_vh - 4).max(t + min_h));
-        }
-        AnnotResizeHandle::BottomRight => {
-            r = (orig.right + dx).clamp(l + min_w, (max_vw - 4).max(l + min_w));
-            b = (orig.bottom + dy).clamp(t + min_h, (max_vh - 4).max(t + min_h));
-        }
-        AnnotResizeHandle::Left => {
-            l = (orig.left + dx).clamp(4, (r - min_w).max(4));
-        }
-        AnnotResizeHandle::Right => {
-            r = (orig.right + dx).clamp(l + min_w, (max_vw - 4).max(l + min_w));
-        }
-        AnnotResizeHandle::Top => {
-            t = (orig.top + dy).clamp(4, (b - min_h).max(4));
-        }
-        AnnotResizeHandle::Bottom => {
-            b = (orig.bottom + dy).clamp(t + min_h, (max_vh - 4).max(t + min_h));
-        }
-    }
-
-    RECT {
-        left: l,
-        top: t,
-        right: r,
-        bottom: b,
     }
 }
 
