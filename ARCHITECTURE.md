@@ -1,5 +1,7 @@
 # SmartSnip · bản đồ bảo trì v1.0.6
 
+**SS107RC2** — surface() nhận thêm chữ số 8 hẹp có hai khoảng rỗng khép kín trước bộ lọc từ rộng. Dùng chung cho recover_buttons và cọ.
+
 **SS107RC** — AppConfig::after_selection đọc OcrDefault và FreezeAndAdjust hiện có, ưu tiên OCR nếu cấu hình cũ bật cả hai. set_after_selection ghi trạng thái loại trừ nhau. Ba nút ở HubTab::Screenshot và công tắc OcrDefault cùng dùng API này. Sau chụp: eraser::icon_strip kiểm tra mũi tên thu nhỏ; hybrid loại dải nút và biểu tượng sóng âm trước khi trả hộp.
 
 **SS106V55** — Cọ trong eraser.rs: Tool::stroke → local_ink → add_link. Riêng cụm ba chấm ngang, tâm cọ phải nằm trong chiều ngang cụm, sai lệch dọc tối đa min(bán kính, 8 px) thay vì 4 px. Không đổi bộ lọc tự động hay kích thước vùng che.

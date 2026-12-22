@@ -78,7 +78,46 @@ pub(crate) fn surface(data: &[u8], area: RECT, x: i32, y: i32, radius: i32) -> S
         let t = word.iter().map(|c| c.1).min().unwrap();
         let b = word.iter().map(|c| c.2).max().unwrap();
         let h = b - t;
-        if !(7..=42).contains(&h) || (r - l) * 2 < 3 * h || y < t - 2 || y >= b + 2 {
+        if !(7..=42).contains(&h) || y < t - 2 || y >= b + 2 {
+            continue;
+        }
+        // An isolated 8 has one connected stem group but two closed counters.
+        // Check the individual rows, not just total hollow area as for zero.
+        let w = r - l;
+        if h >= 12 && w * 2 >= h && w * 5 <= h * 4 && word.len() == w as usize {
+            let white = |u, v| rgb(u, v).iter().all(|&c| c > 160);
+            let mid = l + w / 2;
+            let mut gaps = [0, 0];
+            let mut count = 0;
+            let mut inside = false;
+            for v in t..b {
+                let closed = same(rgb(mid, v))
+                    && (l..mid).any(|u| white(u, v))
+                    && (mid + 1..r).any(|u| white(u, v));
+                if closed {
+                    if !inside {
+                        count += 1;
+                    }
+                    if count > 2 {
+                        break;
+                    }
+                    gaps[count - 1] += 1;
+                }
+                inside = closed;
+            }
+            if count == 2
+                && gaps.iter().all(|&n| n >= 2)
+                && [t, t + h / 2, b - 1].iter().all(|&v| white(mid, v))
+            {
+                return Surface::Label(RECT {
+                    left: (l - 1).max(area.left),
+                    top: t,
+                    right: (r + 1).min(area.right),
+                    bottom: b,
+                });
+            }
+        }
+        if w * 2 < 3 * h {
             continue;
         }
         let stems = word

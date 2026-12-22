@@ -2418,3 +2418,80 @@ fn brush_render_guard() {
     );
     assert!(changed > 0 && checked > 0 && bad.is_empty());
 }
+
+#[test]
+#[ignore = "SS_VISION_DIR/eight.png: white 8 beside a dropdown"]
+fn eight_on_button() {
+    let root = std::path::PathBuf::from(std::env::var_os("SS_VISION_DIR").unwrap());
+    let mut decoder = png::Decoder::new(std::fs::File::open(root.join("eight.png")).unwrap());
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut rd = decoder.read_info().unwrap();
+    let mut buf = vec![0; rd.output_buffer_size()];
+    let info = rd.next_frame(&mut buf).unwrap();
+    let src: Vec<_> = buf[..info.buffer_size()]
+        .chunks_exact(info.color_type.samples())
+        .flat_map(|p| [p[2], p[1], p[0], 255])
+        .collect();
+    let area = RECT {
+        left: 0,
+        top: 0,
+        right: info.width as i32,
+        bottom: info.height as i32,
+    };
+
+    let mut failed = Vec::new();
+    for mode in 0..5 {
+        let words = if mode < 3 {
+            use crate::config::OcrEngine::*;
+            crate::text_blur::recognize([Auto, Tiny, ViSynth][mode], &src, info.width, info.height)
+                .unwrap()
+        } else {
+            vec![]
+        };
+        let mut pixels = src.clone();
+        let mut review = Review {
+            area,
+            pending: None,
+            source: src.clone(),
+            words: words.clone(),
+            redo: vec![],
+            sweeps: vec![],
+            masked: vec![],
+            drag: None,
+            tool: Default::default(),
+            count: 0,
+            block: true,
+            pixel: 0,
+        };
+
+        if mode < 3 {
+            review.commit(Sweep::normal(area));
+        } else {
+            review.tool.manual = mode == 3;
+            review.tool.start_brush(if mode == 3 {
+                WM_LBUTTONUP
+            } else {
+                WM_RBUTTONUP
+            });
+            for x in 1134..1143 {
+                review.erase_at(POINT { x, y: 155 }, 10);
+            }
+            review.finish_erase();
+        }
+        review.apply(&mut pixels, info.width as usize);
+        let i = |x: usize, y: usize| 4 * (info.width as usize * y + x);
+        let visible = (147..164).any(|y| (1132..1144).any(|x| pixels[i(x, y) + 2] > 205));
+        if visible {
+            failed.push(mode);
+        }
+        for y in 114..198 {
+            for x in 1080..1230 {
+                if x < 1100 || x >= 1160 || y < 136 || y >= 177 {
+                    let p = i(x, y);
+                    assert_eq!(&src[p..p + 4], &pixels[p..p + 4], "mode {mode} at {x},{y}");
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "visible: {failed:?}");
+}

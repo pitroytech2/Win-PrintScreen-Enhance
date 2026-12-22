@@ -1,5 +1,7 @@
 # Bàn giao SmartSnip
 
+**SS107RC2** — 96a482f + diff local chưa commit. Sửa số 8 trắng trên nút màu, bản thử %LOCALAPPDATA%/SmartSnip-build/releases/1.0.7-rc2/WinPrintScreenEnhance.exe. 84 test thường + 22 release đạt, git diff --check sạch. Chưa chạy desktop. Tiếp: thử trên ảnh gốc chưa che chữ số phía trước, chưa public.
+
 **SS107RC** — Sau bc74004, v1.0.7 thử cục bộ. Thêm ba lựa chọn sau chọn vùng, OCR V5.5 và bảo vệ icon khi dùng cọ. 84 test thường, 21 release bổ sung, 88 ảnh × 3 engine; xem docs/OCR_BENCHMARK.md. EXE %LOCALAPPDATA%/SmartSnip-build/releases/1.0.7-rc1/WinPrintScreenEnhance.exe SHA256 35B1DAA378308E115B18A6C532A2705DB3B4B8390EFDEAC35CA7EAEA94FD2268. Chưa thử GUI thật, chưa push/tag/public. Tiếp: kiểm tra cài đặt VI/EN, Tiny còn 3 điểm chạm khi tự động.
 
 **SS106V55** — SmartSnip V5.5 thử cục bộ trên main bc74004 + diff. Cọ Tự xóa/chuột phải: bắt dấu ba chấm đen trên nền trắng khi rê lệch tâm, không đổi Auto. Test 143 vị trí: 99 → 143 đạt. 83 test thường + v54_toolbar_and_dots đạt; chưa thử desktop, chưa chạy lại toàn bộ benchmark. Xem docs/OCR_BENCHMARK.md và ROADMAP.md. EXE %LOCALAPPDATA%/SmartSnip-build/releases/1.0.6-smart-v5.5/WinPrintScreenEnhance.exe SHA256 E8447B57354AC03F65A9727B7D741FC82529FEB9565D95129AD60602D8141056. Không ghi dist, không đổi phiên bản, chưa public.

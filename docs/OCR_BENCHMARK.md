@@ -1,5 +1,7 @@
 # SmartSnip · Kiểm thử và đo OCR
 
+**SS107RC2** — eight_on_button cần SS_VISION_DIR/eight.png bên cạnh bộ v55. Trên ảnh đã che một phần, 3 engine + cọ + chuột phải trước sửa 0/5, sau sửa 5/5 (Mịn, Liền khối); so pixel ngoài vùng nhãn nút gồm mũi tên và viền. Hộp Auto của 88 ảnh cũ không đổi.
+
 **SS107RC** — V5.5 → 1.0.7. SS_VISION_DIR=%LOCALAPPDATA%/SmartSnip-build/vision-lab/smart5/v55; vision_lab_export với SS_VISION_ENGINE=auto/vi/tiny, SS_VISION_OUT là tệp mới. Đặt SS_RENDER_BOXES trỏ tới kết quả tương ứng rồi chạy brush_render_guard. 60 ảnh người dùng, 26 Lab, 2 khung dựng lại. Không đo phiên âm.
 - Liền khối: Auto / VI Synth / Tiny phủ 1736 / 1720 / 1505 trên 1748 mục chữ và 480 / 480 / 0 trên 480 số. Chạm icon 0 / 0 / 3 trên 499, viền 0/24. Tiny trước sửa chạm 18 và phủ 1506; bỏ hộp nguyên thanh công cụ user-32 giảm một điểm chữ. Trung vị nhận diện trên 60 ảnh thực lần lượt 94 / 254 / 143 ms, một lượt mỗi engine.
 - Mô phỏng Review::erase_at → finish_erase → apply, Liền khối, Pixel 4, bán kính 10 px, rê ±3 px tại điểm chữ/số, hoặc tâm hộp/tâm ảnh khi thiếu nhãn và kiểm tra thêm mũi tên. So với nguồn trên từng vùng đánh dấu. Trước sửa có 2/3/6 vùng chạm mỗi chế độ; sau sửa cả 3 engine không chạm 499 vùng icon và 24 viền mỗi chế độ. Ảnh xuất giống nhau giữa cọ và chuột phải. 79/76/76 ảnh có pixel đổi mỗi chế độ, phần còn lại không có thay đổi. Không thay thế thử GUI hoặc kiểm tra mọi vị trí.
