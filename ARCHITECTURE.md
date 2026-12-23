@@ -1,5 +1,17 @@
 # SmartSnip · bản đồ bảo trì v1.0.7
 
+**SSC5OK · SSC5PHOTO** — Ảnh cửa sổ: [quy tắc và kiểm thử](docs/WINDOW_PHOTO.md). Overlay giữ vùng tương tác riêng với khung gốc; `src/capture_overlay/photo.rs` chọn nguồn, ghép và chiếu tọa độ OCR/ghi chú khi xuất. window_capture.rs dùng chung nguồn WGC với video; không đổi VideoRequest.
+
+**SSFOLLOW107** — Sau C3, [nguồn video](docs/DEPENDENCY_MAP.md) tách WindowFrame (WGC, định danh kiểm tra theo PID/TID) khỏi Region (BitBlt). Không tự hạ xuống desktop. Đóng đích kết thúc phiên, thu nhỏ tạm dừng cả hình và tiếng.
+
+**SSCORE-C3** — VideoRequest mang ý định Window/Region và bounds màn hình qua OverlayFinishReport → hub → recorder. Ở 63563f7 cả hai còn dùng vùng cố định. Từ e167007, WindowFrame quay bám cửa sổ; Region vẫn cố định. [Chi tiết](docs/DEPENDENCY_MAP.md).
+
+**SSCORE-C2** — capture_overlay/geometry.rs tách phép tính resize (RECT chỉ là dữ liệu), history.rs sở hữu undo/redo đối tượng (64 bước); OverlaySession vẫn quản lý input, cache, clipboard, redraw và EDIT. Test tổng hợp trong core_checks.rs. Chưa thay đổi đích video.
+
+**SSCORE-MAP** — [Phụ thuộc hiện tại và hợp đồng đề xuất](docs/DEPENDENCY_MAP.md) · [Các đợt chờ duyệt](ROADMAP.md#ss-core). Chưa thay luồng runtime.
+
+**SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.
+
 **SS107PUBLIC · 22/12/2026** — Bản phát hành v1.0.7 = 2ffacf4. Luồng AfterSelection và xử lý số 8 trong surface() bên dưới đều đã phát hành.
 
 **SS107RC2** — surface() nhận thêm chữ số 8 hẹp có hai khoảng rỗng khép kín trước bộ lọc từ rộng. Dùng chung cho recover_buttons và cọ.
@@ -161,3 +173,27 @@ Review::erase_at lấy các vùng mờ đã chốt làm mốc. Tool::link nội 
 - OcrEngine::Auto ưu tiên TextDetector::run + refine, không tải recognizer khi có vùng chữ. Nếu trống thử VI Synth, lỗi khởi tạo dò vị trí thử Tiny. Tiny và VI Synth dùng read_words, chung detector và chia ô. VI Synth giải nén vi.pack vào TempDir, khi lỗi dùng Tiny. Không gửi ảnh ra mạng.
 - OcrEngine trong Registry (0 Auto, 1 Tiny, 2 ViSynth) và ocr_engine trong JSON. Khi thiếu giá trị mới, OcrTiny/ocr_tiny cũ true → Tiny, false → ViSynth. Cài mới mặc định Auto. Người đã chọn Tiny cần bấm Auto để dùng đường nhanh.
 - Hình hướng dẫn: giới hạn 360 DIP, không phóng quá 513 × 95 px, thu nhỏ bằng Lanczos3 và cache một kích thước. src/text_blur/benchmark.rs kiểm tra 5 PNG tham chiếu cục bộ qua SS_OCR_SAMPLES.
+
+## SS Workspace
+
+**SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.
+
+- Đọc `../DROPBOX_SYNC_WARNING.md` trước thao tác trong Dropbox. Chỉ đồng bộ code, tài liệu, Git. Không tạo target trong repo. Dùng 2Context project `Win-PrintScreen-Enhance` (alias `SmartSnip`).
+- Sau khi build thành công với `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA "SmartSnip-build/target"`, dùng PowerShell tại gốc repo. Không ghi đè bản cũ. Nếu dist chưa được bỏ qua thì dừng để kiểm tra dữ liệu trước khi gắn cờ.
+```powershell
+$ErrorActionPreference = 'Stop'
+if ((Get-Content -LiteralPath dist -Stream com.dropbox.ignored).Trim() -ne '1') { throw 'Check dist' }
+$build = Get-Date -Format 'yyyyMMdd-HHmmss'
+foreach ($dir in 'dist/test', "dist/test/$build") {
+    if (!(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+    Set-Content -LiteralPath $dir -Stream com.dropbox.ignored -Value 1
+    if ((Get-Content -LiteralPath $dir -Stream com.dropbox.ignored).Trim() -ne '1') { throw $dir }
+}
+$file = 'WinPrintScreenEnhance.exe'
+$out = "dist/test/$build"
+if (Test-Path "$out/$file") { throw 'Build exists' }
+Copy-Item "$env:CARGO_TARGET_DIR/release/$file" "$out/$file"
+"$((Get-FileHash "$out/$file").Hash.ToLower())  $file" | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii
+```
+- Chỉ cập nhật dist gốc sau khi GitHub Latest phát hành, tải lại EXE và SHA256SUMS.txt, kiểm phiên bản và hash trùng GitHub, lưu bản cũ vào dist/archive. Không tự tắt app. GitHub Actions chạy ở runner riêng.
+- Kiểm tra quyền bằng `git push --dry-run origin main`. Chỉ push thật khi được yêu cầu. Không dùng đường dẫn cũ trong lịch sử bàn giao.

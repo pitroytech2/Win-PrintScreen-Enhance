@@ -131,10 +131,14 @@ cd Win-PrintScreen-Enhance
 
 # Rust 1.94+
 cargo test --locked
-cargo build --release --bin WinPrintScreenEnhance
+cargo build --release --locked --bin WinPrintScreenEnhance
 ```
 
-Ausgabedatei: `target\release\WinPrintScreenEnhance.exe`
+Cargo-Ausgabe: `target/release/WinPrintScreenEnhance.exe` (`CARGO_TARGET_DIR` → `$CARGO_TARGET_DIR/release/`).
+
+- Veröffentlichte Versionen: `dist/WinPrintScreenEnhance.exe` + `dist/SHA256SUMS.txt`
+- Testversionen: `dist/test/<build>/WinPrintScreenEnhance.exe`
+- [PowerShell · Dropbox](../ARCHITECTURE.md#ss-workspace)
 
 <details>
 <summary><b>Befehlszeilenoptionen und lokale Speicherorte</b></summary>

@@ -1,5 +1,9 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
 
+**SSC5OK · SSC5PHOTO** — [Ảnh cửa sổ ngoài màn hình](WINDOW_PHOTO.md) (bản thử): src/capture_overlay/photo.rs chọn nguồn và ghép theo thứ tự Z; src/window_capture.rs lấy một frame WGC; src/capture_overlay/ocr_review.rs xử lý bản xem trước. Giữ Ctrl để thêm/bỏ cửa sổ. Kéo vùng vẫn chụp desktop.
+
+**SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.
+
 **SS107PUBLIC · 22/12/2026** — v1.0.7 đã phát hành (2ffacf4): chọn thao tác sau khi chọn vùng, cải tiến OCR, cọ và nhận diện số 8 trên nút màu.
 
 **SS107RC** — Chụp ảnh → Sau khi chọn vùng chụp: Chụp ngay / Quét làm mờ chữ / Mở Ghi chú nhanh. Đồng bộ công tắc OCR. Không thay đổi nhóm xử lý sau khi hoàn tất ảnh.
@@ -30,7 +34,7 @@
 **SS103MAP** · Thanh chọn: `src/capture_overlay/toolbar.rs`. Ô chữ, lịch sử và xuất ảnh: `src/capture_overlay.rs`. Dò chữ: `src/text_blur.rs`. Quét và cọ: `src/capture_overlay/ocr_review.rs`, `eraser.rs`. Xem [kế hoạch sau phát hành](../ROADMAP.md).
 
 **Cập nhật lần cuối:** `2026-12-20`
-**Kho GitHub Công Khai (`Public`) & Tự Cập Nhật:** `https://github.com/pitroytech2/Win-PrintScreen-Enhance` (`v1.0.1` chính thức trên GitHub & `dist\WinPrintScreenEnhance.exe`, `0` phụ thuộc ngoài)
+**GitHub:** https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/latest — v1.0.7 tại thời điểm chuyển thư mục.
 **Ngôn ngữ & Nền tảng:** Rust Native (`rustc 1.95`, `x86_64-pc-windows-msvc`, `PE_SUBSYSTEM = 2` Zero-Console GUI, `Media Foundation IMFSinkWriter` H.264/AAC, `WASAPI` Loopback + Mic, Per-Monitor DPI v2 `GetDpiForMonitor`, WinRT `ToastNotificationManager`, `WinHTTP` TLS Self-Updater, `GetUserDefaultUILanguage` + `uxtheme.dll` Immersive Dark Menus)
 **Tài liệu trạng thái & Đa ngôn ngữ đi kèm:** [`docs/UI_FLOW_STATE_GRAPH.md`](UI_FLOW_STATE_GRAPH.md) · [`README.md`](../README.md) (`EN` chính + `10` bản dịch `VI`, `ZH-CN`, `ZH-TW`, `JA`, `KO`, `ES`, `FR`, `DE`, `PT`, `RU` trong `docs/README_*.md`)
 

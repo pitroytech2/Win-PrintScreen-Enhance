@@ -131,10 +131,14 @@ cd Win-PrintScreen-Enhance
 
 # Rust 1.94+
 cargo test --locked
-cargo build --release --bin WinPrintScreenEnhance
+cargo build --release --locked --bin WinPrintScreenEnhance
 ```
 
-The standalone binary is produced at `target\release\WinPrintScreenEnhance.exe`.
+Cargo output: `target/release/WinPrintScreenEnhance.exe` (`CARGO_TARGET_DIR` → `$CARGO_TARGET_DIR/release/`).
+
+- Published builds: `dist/WinPrintScreenEnhance.exe` + `dist/SHA256SUMS.txt`
+- Test builds: `dist/test/<build>/WinPrintScreenEnhance.exe`
+- [PowerShell · Dropbox](ARCHITECTURE.md#ss-workspace)
 
 <details>
 <summary><b>Command-Line Flags & Local Storage Paths</b></summary>

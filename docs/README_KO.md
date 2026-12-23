@@ -131,10 +131,14 @@ cd Win-PrintScreen-Enhance
 
 # Rust 1.94+
 cargo test --locked
-cargo build --release --bin WinPrintScreenEnhance
+cargo build --release --locked --bin WinPrintScreenEnhance
 ```
 
-출력 파일: `target\release\WinPrintScreenEnhance.exe`
+Cargo 출력: `target/release/WinPrintScreenEnhance.exe` (`CARGO_TARGET_DIR` → `$CARGO_TARGET_DIR/release/`).
+
+- 정식 버전: `dist/WinPrintScreenEnhance.exe` + `dist/SHA256SUMS.txt`
+- 테스트 버전: `dist/test/<build>/WinPrintScreenEnhance.exe`
+- [PowerShell · Dropbox](../ARCHITECTURE.md#ss-workspace)
 
 <details>
 <summary><b>명령줄 옵션 및 로컬 저장 위치</b></summary>

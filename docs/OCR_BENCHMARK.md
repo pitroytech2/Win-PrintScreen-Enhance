@@ -1,5 +1,7 @@
 # SmartSnip · Kiểm thử và đo OCR
 
+**SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.
+
 **SS107PUBLIC · 22/12/2026** — GitHub v1.0.7 = 2ffacf4. 84 + 22 kiểm thử đạt. Trên 88 ảnh cũ, hộp Auto (Từng từ và Liền khối) không đổi sau sửa số 8. Kiểm thử riêng ảnh eight.png đạt 5/5. Không suy rộng sang chữ số khác.
 
 **SS107RC2** — eight_on_button cần SS_VISION_DIR/eight.png bên cạnh bộ v55. Trên ảnh đã che một phần, 3 engine + cọ + chuột phải trước sửa 0/5, sau sửa 5/5 (Mịn, Liền khối); so pixel ngoài vùng nhãn nút gồm mũi tên và viền. Hộp Auto của 88 ảnh cũ không đổi.

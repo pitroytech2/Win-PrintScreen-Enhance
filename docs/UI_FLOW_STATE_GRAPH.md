@@ -1,5 +1,9 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
 
+**SSC5OK · SSC5PHOTO** — Nhấp khung hoặc đổi nhóm Ctrl → prepare_photo trước đồng bộ/ghi chú/OCR. Giữ Ctrl để chọn trên desktop gốc, thả để xem ảnh ghép. Khi dùng ảnh riêng, chọn lại thay vì kéo viền. Xác nhận → extract_final_selection_bgra → Photo::export ở kích thước gốc. Lỗi WGC → thông báo và đóng, không xuất ảnh cắt thay thế. [Chi tiết](WINDOW_PHOTO.md).
+
+**SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.
+
 **SS107PUBLIC · 22/12/2026** — v1.0.7 (2ffacf4) đã phát hành ba lựa chọn AfterSelection và đồng bộ với OcrDefault. Không thay luồng quay phim.
 
 **SS107RC** — Chọn một trong ba chế độ ở tab Chụp ảnh. Bật công tắc khởi động OCR chọn Quét làm mờ chữ; tắt trở về Chụp ngay. Chọn Mở Ghi chú nhanh tắt OCR mặc định. Không áp dụng OCR mặc định cho quay video.

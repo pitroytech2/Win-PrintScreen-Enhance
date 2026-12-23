@@ -135,10 +135,14 @@ cd Win-PrintScreen-Enhance
 
 # Rust 1.94+
 cargo test --locked
-cargo build --release --bin WinPrintScreenEnhance
+cargo build --release --locked --bin WinPrintScreenEnhance
 ```
 
-Tệp thực thi: `target\release\WinPrintScreenEnhance.exe`
+Đầu ra Cargo: `target/release/WinPrintScreenEnhance.exe` (`CARGO_TARGET_DIR` → `$CARGO_TARGET_DIR/release/`).
+
+- Bản đã phát hành: `dist/WinPrintScreenEnhance.exe` + `dist/SHA256SUMS.txt`
+- Bản thử nghiệm: `dist/test/<build>/WinPrintScreenEnhance.exe`
+- [PowerShell · Dropbox](../ARCHITECTURE.md#ss-workspace)
 
 <details>
 <summary><b>Tùy chọn dòng lệnh và vị trí lưu dữ liệu</b></summary>
