@@ -1,6 +1,8 @@
-# SmartSnip · Kế hoạch sau v1.0.7
+# SmartSnip · Kế hoạch sau v1.0.8
 
-**SSC5OK · SSC5PHOTO** — Pitroy xác nhận [bản thử chụp cửa sổ ngoài màn hình](docs/WINDOW_PHOTO.md) ổn. Chưa phát hành. Giữ bố cục gốc; không tự xếp lại cửa sổ. Trước phát hành nên kiểm tra DPI hỗn hợp, chữ nhỏ khi thu ảnh và độ trễ GPU.
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Đã phát hành SS-VIDEO-FOLLOW và SSC5PHOTO. Không coi C4 và toàn bộ C5 đã xong.
+
+**SSC5OK · SSC5PHOTO** — Pitroy xác nhận [bản thử chụp cửa sổ ngoài màn hình](docs/WINDOW_PHOTO.md) ổn. Giữ bố cục gốc; không tự xếp lại cửa sổ. Tiếp tục kiểm tra DPI hỗn hợp, chữ nhỏ khi thu ảnh và độ trễ GPU.
 
 **SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.
 
@@ -54,10 +56,10 @@ Tạm hoãn SS-VI, SS-NOTES, SS-CORE và SS-OCR. Không gộp refactor với hot
 | C4 | Tách từng phụ thuộc ngược, bố cục Settings và điều phối phiên theo nhu cầu (D8/D9) | Mỗi thay đổi riêng; VI/EN, DPI, phím tắt, đóng overlay, không thoát hub |
 | C5 · đã tách nguồn ảnh cửa sổ, còn một phần | Cô lập kết xuất và đầu ra ảnh/video (D5/D7); chỉ tách sâu nếu có lợi ích đo được | So pixel, Vision Lab, tệp khôi phục và lỗi clipboard; không đổi mô hình OCR |
 
-### SS-VIDEO-FOLLOW · Bản thử riêng sau C3
+### SS-VIDEO-FOLLOW · Đã phát hành sau C3
 
 - Nhấp WindowFrame dùng WGC. Kéo hoặc chỉnh lại vùng dùng BitBlt. Test cửa sổ nhân tạo: di chuyển, che, resize, thu nhỏ, khôi phục và đóng.
-- Chờ kiểm tra app thật, chuyển màn hình khác DPI, cửa sổ đặc biệt, âm thanh thật, pause/stop/discard và Trim. Chưa public. Không tự triển khai C4 hoặc phần còn lại của C5.
+- Chờ kiểm tra app thật, chuyển màn hình khác DPI, cửa sổ đặc biệt, âm thanh thật, pause/stop/discard và Trim. Không tự triển khai C4 hoặc phần còn lại của C5.
 
 ## SS-OCR · Giảm sót chữ, bảo vệ icon
 

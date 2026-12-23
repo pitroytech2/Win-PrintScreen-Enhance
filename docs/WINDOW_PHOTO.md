@@ -1,5 +1,7 @@
 # SSC5PHOTO · Ảnh cửa sổ ngoài màn hình
 
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Chụp ngoài màn hình và quay bám cửa sổ đã phát hành. Các số đo bản thử bên dưới là dữ liệu trước phát hành.
+
 **SSC5OK · 23/12/2026** — Pitroy xác nhận bản thử ổn. Bản v1.0.7 thử từ e167007 với thay đổi sau đó commit tại d363923, không phải bản GitHub. Đường dẫn: `dist/test/SS-WINDOW-PHOTO-20261223-032720/`. Đã đối chiếu SHA-256 của EXE với tệp kiểm tra. Danh sách dưới đây là hướng dẫn kiểm tra lại, không phải xác nhận từng ca.
 
 ## Thử trên Windows

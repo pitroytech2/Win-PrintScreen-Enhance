@@ -1,6 +1,8 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
 
-**SSC5OK · SSC5PHOTO** — [Ảnh cửa sổ ngoài màn hình](WINDOW_PHOTO.md) (bản thử): src/capture_overlay/photo.rs chọn nguồn và ghép theo thứ tự Z; src/window_capture.rs lấy một frame WGC; src/capture_overlay/ocr_review.rs xử lý bản xem trước. Giữ Ctrl để thêm/bỏ cửa sổ. Kéo vùng vẫn chụp desktop.
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Chụp ngoài màn hình và quay bám cửa sổ đã phát hành. Xem [luồng ảnh](WINDOW_PHOTO.md) và [luồng video](VIDEO_FOLLOW.md).
+
+**SSC5OK · SSC5PHOTO** — [Ảnh cửa sổ ngoài màn hình](WINDOW_PHOTO.md) (v1.0.8): src/capture_overlay/photo.rs chọn nguồn và ghép theo thứ tự Z; src/window_capture.rs lấy một frame WGC; src/capture_overlay/ocr_review.rs xử lý bản xem trước. Giữ Ctrl để thêm/bỏ cửa sổ. Kéo vùng vẫn chụp desktop.
 
 **SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.
 

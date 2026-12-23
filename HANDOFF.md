@@ -1,8 +1,14 @@
 # Bàn giao SmartSnip
 
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. GitHub Latest, CI main 51229899358 và tag 51229899588 đạt. Changelog Anh/Việt đã đối chiếu. Test local: 93 đạt, 25 bỏ qua mặc định. Đã tải lại EXE Windows x64 từ GitHub: ProductVersion 1.0.8, 13.493.248 byte; SHA-256 `e9239d8628e0579003b388430fea4a2a4281710f2c4ee2cdb9c25669d737b188` khớp SHA256SUMS.txt và digest GitHub. Bản phát hành ở `dist/`; đã lưu v1.0.7 ở `dist/archive/1.0.7/`. Không thay bản thử trong dist/test, không tắt hay cài lại ứng dụng.
+
+[Quay bám cửa sổ](docs/VIDEO_FOLLOW.md): nhấp khung dùng WGC, kéo vùng cố định. [Chụp cửa sổ](docs/WINDOW_PHOTO.md): hỗ trợ ngoài màn hình, bị che, Ctrl nhiều cửa sổ, OCR và ghi chú trên bản xem trước. Không nhầm bản thử SSC5OK v1.0.7 với bản phát hành. Tiếp theo: theo dõi DPI hỗn hợp, GPU chậm, OCR khi thu nhỏ; C4 và phần còn lại C5 chưa hoàn tất. Tra cứu SS108PUBLIC qua 2Context và Context Mode.
+
+## Lịch sử kiểm thử trước v1.0.8
+
 **SSC5OK · SSC5PHOTO · 23/12/2026** — Pitroy xác nhận bản thử ổn. Repo Dropbox Win-PrintScreen-Enhance, main, commit tính năng d363923 sau e167007. [Smart Window Capture](docs/WINDOW_PHOTO.md) gồm cả file mới `src/capture_overlay/photo.rs`. Bản thử v1.0.7 `dist/test/SS-WINDOW-PHOTO-20261223-032720/WinPrintScreenEnhance.exe` (13.434.368 byte); đã đối chiếu SHA-256 với SHA256SUMS.txt. Không phải EXE GitHub cùng phiên bản.
 
-Kết quả lượt build trước: debug/release mỗi lượt 93 đạt, 25 bỏ qua mặc định; WGC ngoài màn hình/bị che, ghép + mặt nạ giả lập, stress 500, Vision Lab 264/264 khớp, 8/8 hash render khớp. Đã commit mã nguồn tại d363923, đối chiếu tag GitHub v1.0.7 (2ffacf4). Changelog v1.0.8 đang chờ duyệt; chưa tăng phiên bản, tạo tag hay phát hành. Không suy ra đã thử từng ca DPI hỗn hợp, OCR thu nhỏ hay GPU chậm từ phản hồi chung. C4 và phần còn lại của C5 chưa hoàn tất. Không tự commit, push, phát hành hoặc thay dist gốc.
+Kết quả lượt build trước: debug/release mỗi lượt 93 đạt, 25 bỏ qua mặc định; WGC ngoài màn hình/bị che, ghép + mặt nạ giả lập, stress 500, Vision Lab 264/264 khớp, 8/8 hash render khớp. Đã commit mã nguồn tại d363923, đối chiếu tag GitHub v1.0.7 (2ffacf4). Changelog đã được duyệt và phát hành ở mốc SS108PUBLIC. Không suy ra đã thử từng ca DPI hỗn hợp, OCR thu nhỏ hay GPU chậm từ phản hồi chung. C4 và phần còn lại của C5 chưa hoàn tất. Không tự commit, push, phát hành hoặc thay dist gốc.
 
 Tra cứu: dùng `SSC5OK` ở 2Context (Win-PrintScreen-Enhance) và Context Mode. Bảy tài liệu: HANDOFF, ROADMAP, ARCHITECTURE, docs/WINDOW_PHOTO, DEPENDENCY_MAP, FEATURE_MAP, UI_FLOW_STATE_GRAPH.
 

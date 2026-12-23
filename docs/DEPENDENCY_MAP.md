@@ -1,5 +1,7 @@
 # SmartSnip · Bản đồ phụ thuộc và hợp đồng dữ liệu
 
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Chụp ngoài màn hình và quay bám cửa sổ đã phát hành. Xem [luồng ảnh](WINDOW_PHOTO.md) và [luồng video](VIDEO_FOLLOW.md).
+
 **SSC5OK · SSC5PHOTO** — Ảnh: OverlaySession → prepare_photo → collect_photo → WindowKey + window_capture::snapshot hoặc crop_bgra_region → Photo::export → snipping_bridge. WindowSnap.rect_local là vùng chọn; SnapCandidate.rect là khung màn hình chưa cắt. Photo.view là vùng xem trước, Photo.bounds là kích thước và vị trí gốc. Video tiếp tục dùng VideoRequest. [Chi tiết](WINDOW_PHOTO.md).
 
 **SSCORE-MAP · SSFOLLOW107 · v1.0.7 · e167007** — Phần 1–3 mô tả mã hiện có. Phần 4–6 là đích thiết kế; C1–C3 đã tách resize, lịch sử và ý định chọn nguồn video; SS-VIDEO-FOLLOW thêm nguồn WGC riêng cho WindowFrame. Phạm vi: binary Windows, module kiểm thử OCR và build.rs; không tính thư viện bên thứ ba là module nội bộ.

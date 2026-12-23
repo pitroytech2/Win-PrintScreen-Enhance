@@ -1,5 +1,7 @@
 # BẢN ĐỒ LUỒNG TRẠNG THÁI PHÂN CẤP & MA TRẬN KHÓA NÚT (`UI_FLOW_STATE_GRAPH.md`)
 
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Chụp ngoài màn hình và quay bám cửa sổ đã phát hành. Xem [luồng ảnh](WINDOW_PHOTO.md) và [luồng video](VIDEO_FOLLOW.md).
+
 **SSC5OK · SSC5PHOTO** — Nhấp khung hoặc đổi nhóm Ctrl → prepare_photo trước đồng bộ/ghi chú/OCR. Giữ Ctrl để chọn trên desktop gốc, thả để xem ảnh ghép. Khi dùng ảnh riêng, chọn lại thay vì kéo viền. Xác nhận → extract_final_selection_bgra → Photo::export ở kích thước gốc. Lỗi WGC → thông báo và đóng, không xuất ảnh cắt thay thế. [Chi tiết](WINDOW_PHOTO.md).
 
 **SSWORK107** — Repo phát triển: `%USERPROFILE%/Dropbox/ALL MY SOFTWARE/Win-PrintScreen-Enhance`. Bản GitHub đã phát hành: `dist/`; bản chưa phát hành: `dist/test/<build>/`. Cargo và dữ liệu kiểm thử ở ngoài Dropbox.

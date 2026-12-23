@@ -1,4 +1,6 @@
-# SS-VIDEO-FOLLOW · kiểm thử bản nội bộ
+# SS-VIDEO-FOLLOW · kiểm thử quay bám cửa sổ
+
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Chụp ngoài màn hình và quay bám cửa sổ đã phát hành. Các số đo bản thử bên dưới là dữ liệu trước phát hành.
 
 Mốc so sánh: C3 `63563f7`. Các lệnh dưới đây dành cho Windows, dùng PowerShell ở gốc repo. Không chạy app chính hoặc ghi màn hình làm benchmark tự động.
 

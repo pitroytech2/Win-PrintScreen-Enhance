@@ -1,4 +1,6 @@
-# SmartSnip · bản đồ bảo trì v1.0.7
+# SmartSnip · bản đồ bảo trì v1.0.8
+
+**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Ảnh và video dùng chung WindowKey, nhưng nguồn ảnh chụp một frame và phiên quay có vòng đời riêng. Xem docs/WINDOW_PHOTO.md và docs/VIDEO_FOLLOW.md.
 
 **SSC5OK · SSC5PHOTO** — Ảnh cửa sổ: [quy tắc và kiểm thử](docs/WINDOW_PHOTO.md). Overlay giữ vùng tương tác riêng với khung gốc; `src/capture_overlay/photo.rs` chọn nguồn, ghép và chiếu tọa độ OCR/ghi chú khi xuất. window_capture.rs dùng chung nguồn WGC với video; không đổi VideoRequest.
 
