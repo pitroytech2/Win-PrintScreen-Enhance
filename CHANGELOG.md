@@ -2,6 +2,39 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.0.8] - 2026-12-23
+
+### New Features
+
+- **Window-following screen recording:** Record a selected window even when it moves, resizes, or is covered by other windows. Dragging to select a region still records a fixed area.
+- **Full off-screen window capture:** Capture entire windows even when partially outside the screen or obscured by other windows. Also supports multi-window capture using Ctrl + Click.
+
+### Improvements
+
+- Automatically pause recording when the selected window is minimized and resume when restored.
+- Automatically stop recording when the selected window is closed.
+- Improved OCR and Quick Notes compatibility with screenshots larger than the screen.
+- Refactored parts of the application core for improved maintainability and future development.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.0.8</b></summary>
+
+### Tính năng mới
+
+- **Quay phim bám theo cửa sổ:** Khi chọn một cửa sổ để quay, phần mềm sẽ tự động ghi hình theo cửa sổ đó ngay cả khi di chuyển, thay đổi kích thước hoặc bị cửa sổ khác che khuất. Kéo chọn vùng vẫn giữ chế độ quay cố định như trước.
+- **Chụp toàn bộ cửa sổ ngoài màn hình:** Cho phép chụp đầy đủ nội dung cửa sổ ngay cả khi một phần nằm ngoài màn hình hoặc bị che khuất. Hỗ trợ cả chế độ chụp nhiều cửa sổ bằng Ctrl + Click.
+
+### Cải tiến
+
+- Tự động tạm dừng ghi hình khi cửa sổ được thu nhỏ và tiếp tục khi khôi phục.
+- Tự động kết thúc ghi hình khi đóng cửa sổ đang quay.
+- Cải thiện khả năng tương thích của OCR và Ghi chú nhanh với ảnh chụp có kích thước lớn hơn màn hình.
+- Tái cấu trúc một phần lõi ứng dụng để dễ bảo trì và mở rộng tính năng trong tương lai.
+
+</details>
+
+---
+
 ## [v1.0.7] - 2026-12-22
 
 ### Improvements
