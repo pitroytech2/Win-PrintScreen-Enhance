@@ -13,6 +13,10 @@ pub(crate) struct WindowKey {
 }
 
 impl WindowKey {
+    pub(crate) fn from_snapshot(hwnd: isize, owner: (u32, u32)) -> Option<Self> {
+        Some(Self { id: NonZeroIsize::new(hwnd)?, owner })
+    }
+
     pub(crate) fn owner(hwnd: HWND) -> (u32, u32) {
         let mut pid = 0;
         let tid = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };

@@ -198,6 +198,10 @@ unsafe fn crosshair() {
 }
 
 impl Review {
+    pub(super) fn masked_regions(&self) -> &[RECT] {
+        &self.masked
+    }
+
     pub(super) fn controls_width(&self, mon: RECT, scale: f32) -> i32 {
         (eraser::bar_dip(self.tool.manual) as f32 * eraser::fitted_scale(mon, scale)).round() as i32
     }
@@ -741,6 +745,7 @@ impl OverlaySession {
         let Some(sel) = self.selection_local else {
             return;
         };
+        let use_photo = self.current_photo().is_some();
         let area = intersect_rect(
             &sel,
             &RECT {
@@ -757,7 +762,12 @@ impl OverlaySession {
             (area.right - area.left) as u32,
             (area.bottom - area.top) as u32,
         );
-        let pixels = raw_crop(self.full_dib.as_slice(), self.vw as usize, area);
+        let pixels = if let Some(photo) = self.photo.as_mut().filter(|_| use_photo) {
+            photo.begin_review(self.vw, self.vh);
+            raw_crop(photo.working.as_deref().unwrap(), self.vw as usize, area)
+        } else {
+            raw_crop(self.full_dib.as_slice(), self.vw as usize, area)
+        };
         let (tx, rx) = mpsc::channel();
         self.phase = OverlayPhase::AdjustingSelection;
         self.clipboard_sync_pending = false;
@@ -1079,7 +1089,7 @@ impl OverlaySession {
                     && r.drag.is_none()
                 {
                     crosshair();
-                    self.review = None;
+                    if self.photo.is_none() { self.review = None; }
                     self.instant_ocr_mode = false;
                     self.execute_default_confirm();
                     return Some(LRESULT(0));
@@ -1109,7 +1119,9 @@ impl OverlaySession {
         }
         let redock = self.notes_from_ocr && (r.tool.moving.is_some() || msg == WM_LBUTTONUP);
         if apply {
-            r.apply(self.full_dib.as_mut_slice(), self.vw as usize);
+            let target = self.photo.as_mut().and_then(|p| p.working.as_deref_mut())
+                .unwrap_or_else(|| self.full_dib.as_mut_slice());
+            r.apply(target, self.vw as usize);
         }
         if redock {
             self.rebuild_post_bar_layout();
@@ -1129,7 +1141,8 @@ impl OverlaySession {
         let buf = self.back_dib.as_mut_slice();
         buf.copy_from_slice(self.dim_dib.as_slice());
         let width = self.vw as usize;
-        let src = self.full_dib.as_slice();
+        let src = self.photo.as_ref().and_then(|p| p.working.as_deref())
+            .unwrap_or_else(|| self.full_dib.as_slice());
         for y in area.top..area.bottom {
             let i = (y as usize * width + area.left as usize) * 4;
             let j = i + (area.right - area.left) as usize * 4;
@@ -2494,4 +2507,29 @@ fn eight_on_button() {
         }
     }
     assert!(failed.is_empty(), "visible: {failed:?}");
+}
+
+#[cfg(test)]
+impl OverlaySession {
+    pub(super) fn verify_photo_review(&mut self) {
+        let r = self.review.as_mut().unwrap();
+        let v = r.area;
+        assert_eq!(v.right - v.left, 640);
+        let region = RECT { left: v.left+16, top: v.top+16, right: v.left+80, bottom: v.top+80 };
+        r.masked.push(region);
+        let buf = self.photo.as_mut().unwrap().working.as_mut().unwrap();
+        for y in region.top..region.bottom {
+            let i = ((y*self.vw + region.left)*4) as usize;
+            buf[i..i+64*4].fill(55);
+        }
+        let (_, _, out) = self.extract_final_selection_bgra().unwrap();
+        assert_eq!(out[(50*800+50)*4], 55);
+        assert_eq!(out[(50*800+110)*4], 255);
+        self.annotations.push(AnnotationItem::HighlightBox {
+            rect_local: region, shape: HighlightShape::RoundedRect, rgb: 0xff0000,
+        });
+        let (_, _, marked) = self.extract_final_selection_bgra().unwrap();
+        assert_ne!(out, marked);
+        self.annotations.clear();
+    }
 }

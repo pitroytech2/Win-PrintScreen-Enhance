@@ -1,3 +1,4 @@
+mod photo;
 mod ocr_review;
 use crate::capture_target::VideoRequest;
 mod toolbar;
@@ -329,6 +330,7 @@ pub struct OverlaySession {
     top_bar_scale: f32,
     post_bar_scale: f32,
 
+    photo: Option<photo::Photo>,
     full_dib: DibBuffer,
     dim_dib: DibBuffer,
     back_dib: DibBuffer,
@@ -554,6 +556,7 @@ impl OverlaySession {
                 active_mon_local,
                 top_bar_scale: init_scale,
                 post_bar_scale: init_scale,
+                photo: None,
                 full_dib,
                 dim_dib,
                 back_dib,
@@ -2591,6 +2594,7 @@ impl OverlaySession {
         }
 
         if self.multi_window_snaps.is_empty() {
+            self.photo = None;
             self.stop_glow_timer();
             self.clear_all_annotations();
             self.discard_unconfirmed_autosave();
@@ -2610,6 +2614,7 @@ impl OverlaySession {
         self.selection_local = Some(u);
         self.selected_window_snap = None;
         self.freeform_pts.clear();
+        if !self.prepare_photo() { return; }
 
         if self.phase != OverlayPhase::AdjustingSelection {
             self.enter_frozen_adjust_phase();
@@ -2931,7 +2936,7 @@ impl OverlaySession {
             }
 
             // Ưu tiên kéo 4 góc / cạnh khung vùng chọn (cố định phần ruột vùng chọn, không di chuyển cả khung khi rê vào trong!)
-            if !self.notes_from_ocr && self.freeform_pts.is_empty() {
+            if !self.notes_from_ocr && self.freeform_pts.is_empty() && self.current_photo().is_none() {
                 if let Some(handle) = self.hit_test_selection_handles(pt) {
                     self.selected_annot_idx = None;
                     self.drag_start_sel = self.selection_local.unwrap_or_default();
@@ -3029,6 +3034,7 @@ impl OverlaySession {
             self.selection_local = None;
             self.selected_window_snap = None;
             self.multi_window_snaps.clear();
+            self.photo = None;
             self.freeform_pts.clear();
             self.post_buttons.clear();
         }
@@ -3083,6 +3089,7 @@ impl OverlaySession {
                 self.color_picker_active = false;
                 self.instant_ocr_mode = false;
                 self.multi_window_snaps.clear();
+                self.photo = None;
                 self.freeform_pts.clear();
                 self.rebuild_top_bar_layout();
                 self.rebuild_post_bar_layout();
@@ -3097,6 +3104,7 @@ impl OverlaySession {
                 self.selection_local = Some(self.active_mon_local);
                 self.selected_window_snap = None;
                 self.multi_window_snaps.clear();
+                self.photo = None;
                 self.freeform_pts.clear();
                 self.finish_selection_or_adjust();
                 self.update_hover_states();
@@ -3296,6 +3304,7 @@ impl OverlaySession {
                     self.hover_rect_local = None;
                     self.hover_hwnd = 0;
                     self.multi_window_snaps.clear();
+                    self.photo = None;
                     self.selected_window_snap = None;
                     self.phase = OverlayPhase::DraggingRect;
                     self.update_dragging_rect(clamped);
@@ -3626,6 +3635,7 @@ impl OverlaySession {
                         }
                     } else if let Some(hov) = self.hover_rect_local {
                         self.multi_window_snaps.clear();
+                        self.photo = None;
                         self.selection_local = Some(hov);
                         self.selected_window_snap = match self.hover_snap_meta {
                             Some((SnapLayerKind::WindowFrame, ds, cr)) => Some(WindowSnap {
@@ -3648,6 +3658,7 @@ impl OverlaySession {
             OverlayPhase::DraggingRect => {
                 self.selected_window_snap = None;
                 self.multi_window_snaps.clear();
+                self.photo = None;
                 if self.has_valid_selection() {
                     self.finish_selection_or_adjust();
                 } else {
@@ -3659,6 +3670,7 @@ impl OverlaySession {
             OverlayPhase::DraggingFreeform => {
                 self.selected_window_snap = None;
                 self.multi_window_snaps.clear();
+                self.photo = None;
                 if self.freeform_pts.len() >= 3 && self.has_valid_selection() {
                     self.finish_selection_or_adjust();
                 } else {
@@ -3807,6 +3819,9 @@ impl OverlaySession {
         let sel = self.selection_local?;
         if (sel.right - sel.left) < 2 || (sel.bottom - sel.top) < 2 {
             return None;
+        }
+        if let Some(photo) = self.current_photo() {
+            return Some(photo.export(self));
         }
         let (cw, ch, mut bgra) = crop_bgra_region(
             self.full_dib.as_slice(),
@@ -4023,6 +4038,7 @@ impl OverlaySession {
             }
             return;
         }
+        if !self.prepare_photo() { return; }
         if self.instant_ocr_mode {
             self.start_review();
         } else if self.config.freeze_and_adjust && !alt_instant {
@@ -4200,6 +4216,7 @@ impl OverlaySession {
                 self.selection_local = None;
                 self.selected_window_snap = None;
                 self.multi_window_snaps.clear();
+                self.photo = None;
                 self.freeform_pts.clear();
                 self.post_buttons.clear();
                 self.phase = OverlayPhase::Hovering;
@@ -4455,6 +4472,7 @@ impl OverlaySession {
                 self.selection_local = None;
                 self.selected_window_snap = None;
                 self.multi_window_snaps.clear();
+                self.photo = None;
                 self.freeform_pts.clear();
                 self.post_buttons.clear();
                 self.phase = OverlayPhase::Hovering;
@@ -4472,6 +4490,7 @@ impl OverlaySession {
                 self.selection_local = None;
                 self.selected_window_snap = None;
                 self.multi_window_snaps.clear();
+                self.photo = None;
                 self.freeform_pts.clear();
                 self.post_buttons.clear();
                 self.phase = OverlayPhase::Hovering;
@@ -4646,7 +4665,7 @@ impl OverlaySession {
 
     fn on_key_up(&mut self, vk: u32) {
         if matches!(vk, x if x == VK_CONTROL.0 as u32 || x == 0xA2 || x == 0xA3) {
-            if self.phase == OverlayPhase::AdjustingSelection && self.hover_rect_local.is_some() {
+            if self.phase == OverlayPhase::AdjustingSelection && (self.hover_rect_local.is_some() || self.photo.is_some()) {
                 self.hover_rect_local = None;
                 self.hover_hwnd = 0;
                 self.hover_title.clear();
@@ -4904,7 +4923,11 @@ impl OverlaySession {
             None
         };
 
-        if !self.multi_window_snaps.is_empty() {
+        if self.current_photo().is_some() && !self.is_ctrl_multi_hover_active() {
+            if let Some(photo) = &self.photo {
+                photo.paint(self.back_dib.as_mut_slice(), self.vw);
+            }
+        } else if !self.multi_window_snaps.is_empty() {
             SelectObject(hdc_src, self.full_dib.hbitmap);
             let sel_clip = self
                 .selection_local
@@ -5199,7 +5222,9 @@ impl OverlaySession {
 
             let multi_list = self.multi_window_snaps.clone();
             for (idx, w) in multi_list.iter().enumerate() {
-                let wr = w.rect_local;
+                let wr = self.current_photo()
+                    .filter(|_| !self.is_ctrl_multi_hover_active())
+                    .and_then(|p| p.outline(*w)).unwrap_or(w.rect_local);
                 {
                     let buf = self.back_dib.as_mut_slice();
                     if show_glow {
@@ -7837,3 +7862,6 @@ fn overlay_outlives_child_edit() { exercise_overlay_close(1); }
 #[test]
 #[ignore = "500 hidden Win32 overlay captures"]
 fn stress_overlay_close_500() { exercise_overlay_close(500); }
+
+#[cfg(test)]
+pub(crate) use photo::check_native_photo;

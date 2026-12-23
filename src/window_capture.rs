@@ -280,7 +280,52 @@ mod tests {
     }
 }
 
-// Run explicitly on an interactive Windows desktop. Only our own test HWND is captured.
+/// One native frame. Keep COM and session teardown off the overlay STA.
+/// A timeout, size mismatch or dead target must never pull in desktop pixels.
+pub(crate) fn snapshot(key: WindowKey, cursor: bool, width: i32, height: i32) -> Option<Vec<u8>> {
+    use std::time::{Duration, Instant};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    if !(2..=16384).contains(&width)
+        || !(2..=16384).contains(&height)
+        || width * height > 40_000_000
+    {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let deadline = Instant::now() + Duration::from_millis(800);
+    std::thread::Builder::new()
+        .name("Window photo".into())
+        .spawn(move || unsafe {
+            if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
+                return;
+            }
+            let _ = (|| {
+                let mut source = WindowCapture::start(key, cursor).ok()?;
+                let (w, h) = (width as usize, height as usize);
+                let mut bytes = vec![0; w * h * 4];
+                while Instant::now() < deadline && source.state() == Availability::Live {
+                    if source.size.Width != width || source.size.Height != height {
+                        return None;
+                    }
+                    if source.read(&mut bytes, w, h).ok()? && key.valid() {
+                        // Recorder frames are bottom up, the editor uses top down.
+                        for y in 0..h / 2 {
+                            let (top, bottom) = bytes.split_at_mut((h - 1 - y) * w * 4);
+                            top[y * w * 4..][..w * 4].swap_with_slice(&mut bottom[..w * 4]);
+                        }
+                        // Release the UI before the driver tears down the session.
+                        return tx.send(bytes).ok();
+                    }
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+                None
+            })();
+            CoUninitialize();
+        })
+        .ok()?;
+    rx.recv_timeout(Duration::from_millis(950)).ok()
+}
+
 #[cfg(test)]
 #[test]
 #[ignore = "briefly shows a generated popup and captures only that window"]
@@ -354,6 +399,8 @@ fn window_follow_fixture() {
         let (tx, rx) = std::sync::mpsc::channel();
         let ui = std::thread::spawn(move || {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let framed = popup(6 | WS_CAPTION.0 | WS_THICKFRAME.0);
+            tx.send((framed.0).0 as isize).unwrap();
             let white = popup(6); // SS_WHITERECT
             tx.send((white.0).0 as isize).unwrap();
             let mut msg = MSG::default();
@@ -364,7 +411,16 @@ fn window_follow_fixture() {
             // Already destroyed via WM_CLOSE.
             std::mem::forget(white);
         });
+        let framed = HWND(rx.recv().unwrap() as *mut _);
         let hwnd = HWND(rx.recv().unwrap() as *mut _);
+        let framed_key =
+            WindowKey::from_snapshot(framed.0 as isize, WindowKey::owner(framed)).unwrap();
+        let frame_rect = crate::window_snap::get_accurate_window_rect(framed);
+        let fw = frame_rect.right - frame_rect.left;
+        let fh = frame_rect.bottom - frame_rect.top;
+        let framed_result = snapshot(framed_key, false, fw, fh);
+        assert!(framed_result.is_some());
+        eprintln!("PHOTO frame {fw}x{fh}, native={}", framed_result.is_some());
         let owner = WindowKey::owner(hwnd);
         let req = VideoRequest::new(
             Default::default(),
@@ -374,6 +430,17 @@ fn window_follow_fixture() {
         let SelectionTarget::Window(key) = req.target else {
             panic!()
         };
+        // The left half is outside the virtual desktop. A screen crop cannot pass.
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN) - 160;
+        SetWindowPos(hwnd, HWND_TOP, x, 80, 320, 180, SWP_NOACTIVATE).unwrap();
+        let now = Instant::now();
+        let photo = snapshot(key, false, 320, 180).expect("offscreen frame");
+        assert_eq!(photo.len(), 320 * 180 * 4);
+        for col in [16, 300] {
+            assert!(photo[(90 * 320 + col) * 4..][..3].iter().all(|&v| v > 220));
+        }
+        eprintln!("PHOTO offscreen 320x180 {:?}", now.elapsed());
+        crate::capture_overlay::check_native_photo(hwnd, owner);
         let mut source = WindowCapture::start(key, false).unwrap();
         let mut pixels = vec![0; 320 * 180 * 4];
         wait_frame(&mut source, 320, 180, &mut pixels);
@@ -392,6 +459,8 @@ fn window_follow_fixture() {
         .unwrap();
         wait_frame(&mut source, 400, 200, &mut pixels);
         assert_eq!(&pixels[..4], &[0; 4]);
+        let covered = snapshot(key, false, 400, 200).expect("occluded frame");
+        assert_eq!(&covered[(100 * 400 + 200) * 4..][..3], &[255; 3]);
         drop(black);
         let _ = ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
         assert_eq!(source.state(), Availability::Hidden);
