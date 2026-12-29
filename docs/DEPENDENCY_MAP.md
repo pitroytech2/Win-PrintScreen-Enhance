@@ -53,6 +53,7 @@ flowchart TD
 | `capture_overlay/history.rs` | annotations | — |
 | `capture_overlay/marks.rs` | annotations | — |
 | `capture_overlay/typing.rs` | note_input, win_integration | — |
+| `hub_window/fit.rs` | hub_window | hub_window |
 | `note_input.rs` | win_integration | main, capture_overlay |
 | `capture_overlay/ocr_review.rs` | config, text_blur | — |
 | `capture_overlay/smart_sweep.rs` | — | — |

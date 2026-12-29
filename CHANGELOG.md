@@ -15,10 +15,12 @@ All notable changes to **Win PrintScreen Enhance** are documented in this file.
 - Tidier editing toolbar, with drawing tools and text tools in separate groups.
 - More colors for notes. Hold Shift to draw straight lines.
 - Smoother area selection and note drawing, especially on high-resolution screens.
+- The settings window now adapts its height to the screen it is on.
 
 ### Bug Fixes
 
 - Fixed Vietnamese typing in Quick Notes.
+- Fixed the settings window overflowing on Full HD screens.
 - Fixed an issue where undoing while drawing could remove the wrong note.
 
 <details>
@@ -35,10 +37,12 @@ All notable changes to **Win PrintScreen Enhance** are documented in this file.
 - Thanh chỉnh sửa gọn hơn, tách riêng nhóm công cụ vẽ và nhóm công cụ chữ.
 - Thêm màu cho ghi chú. Giữ Shift để vẽ nét thẳng.
 - Chọn vùng và vẽ ghi chú mượt hơn, nhất là trên màn hình độ phân giải cao.
+- Cửa sổ cài đặt tự điều chỉnh chiều cao theo từng màn hình.
 
 ### Sửa lỗi
 
 - Sửa lỗi gõ tiếng Việt trong Ghi chú nhanh.
+- Sửa lỗi cửa sổ cài đặt bị tràn trên màn hình Full HD.
 - Sửa lỗi hoàn tác khi đang vẽ có thể xóa nhầm ghi chú khác.
 
 </details>

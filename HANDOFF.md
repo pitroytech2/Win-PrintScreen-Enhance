@@ -1,8 +1,12 @@
 # Bàn giao SmartSnip
 
-**SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. GitHub Latest, CI main 51229899358 và tag 51229899588 đạt. Changelog Anh/Việt đã đối chiếu. Test local: 93 đạt, 25 bỏ qua mặc định. Đã tải lại EXE Windows x64 từ GitHub: ProductVersion 1.0.8, 13.493.248 byte; SHA-256 `e9239d8628e0579003b388430fea4a2a4281710f2c4ee2cdb9c25669d737b188` khớp SHA256SUMS.txt và digest GitHub. Bản phát hành ở `dist/`; đã lưu v1.0.7 ở `dist/archive/1.0.7/`. Không thay bản thử trong dist/test, không tắt hay cài lại ứng dụng.
-
-[Quay bám cửa sổ](docs/VIDEO_FOLLOW.md): nhấp khung dùng WGC, kéo vùng cố định. [Chụp cửa sổ](docs/WINDOW_PHOTO.md): hỗ trợ ngoài màn hình, bị che, Ctrl nhiều cửa sổ, OCR và ghi chú trên bản xem trước. Không nhầm bản thử SSC5OK v1.0.7 với bản phát hành. Tiếp theo: theo dõi DPI hỗn hợp, GPU chậm, OCR khi thu nhỏ; C4 và phần còn lại C5 chưa hoàn tất. Tra cứu SS108PUBLIC qua 2Context và Context Mode.
+**Đang giữ:** SmartSnip, phát hành v1.1.0, đang chờ GitHub Actions trên `main`.
+**Trạng thái 29/12/2026:** Pitroy đã duyệt changelog và đồng ý phát hành v1.1.0, nhưng bản công khai vẫn là v1.0.8. Lần gắn tag đầu (commit `b7d73c2`) không ra bản phát hành vì hai test ô gõ hỏng trên máy GitHub; app không sai. Đã sửa test và thêm: cửa sổ Cài đặt cao tối đa 70% màn hình, tính lại khi đổi màn hình; tên kiểu thanh công cụ không còn bị cắt. Đã kiểm: 130 test đạt, 28 bỏ qua mặc định; ảnh vẽ thử cửa sổ Cài đặt ở Full HD 100% và 125% đúng; Pitroy xác nhận gõ được tiếng Việt. Chưa kiểm: cửa sổ Cài đặt trên màn Full HD thật, hàng màu khi mở ghi chú từ OCR.
+**Mốc:** nhánh main, phần sửa Full HD nằm ngay sau `b7d73c2`. Tag `v1.1.0` còn trỏ `b7d73c2`, phải dời sang commit mới. `tools/__pycache__/` có từ trước, không commit.
+**Bước kế tiếp:** Khi build của `main` đạt, dời tag `v1.1.0` sang commit mới rồi kiểm bản phát hành có đủ EXE và mã kiểm tra.
+**Kiểm lại:** `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'SmartSnip-build\target'; cargo test --locked --offline --quiet` phải thấy 130 passed, 0 failed, 28 ignored.
+**Đã thử mà hỏng:** Test giả định máy không có quyền Admin thì hỏng trên GitHub Actions, vì máy đó chạy quyền Admin. Gắn tag trước khi `main` build đạt làm tag trỏ vào bản không phát hành được.
+**Chờ Pitroy:** không. Đã chốt: không làm phím số đổi công cụ; changelog và tên commit chỉ ghi chung chung, không giải thích cơ chế.
 
 ## Lịch sử kiểm thử trước v1.0.8
 

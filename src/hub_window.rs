@@ -7,6 +7,8 @@ use windows::Win32::System::Registry::{
     REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 
+mod fit;
+
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -45,7 +47,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SIZE_MINIMIZED, SM_CXICON, SM_CXSMICON, SM_CYICON,
     SM_CYSMICON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
     SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_CREATE,
-    WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP,
     WM_SETCURSOR, WM_SETTINGCHANGE, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CAPTION,
     WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
@@ -436,6 +438,63 @@ unsafe fn load_embedded_fluent_icons(
 }
 
 impl HubAppController {
+    fn assemble(
+        runtime: HubRuntimeState,
+        (app_hicon, app_hicon_big): (HICON, HICON),
+        taskbar_created_msg: u32,
+        (active_tab, status_line_vi): (HubTab, String),
+        just_updated: bool,
+    ) -> Self {
+        let gates = compute_hub_ui_gates(&runtime);
+        let theme = FluentTheme::resolve(runtime.draft_config.theme_mode);
+        HubAppController {
+            hwnd: HWND::default(),
+            app_hicon,
+            app_hicon_big,
+            theme,
+            compact_mode: false,
+            active_tab,
+            runtime,
+            gates,
+            hotkey_mgr: None,
+            active_overlay_hwnd: None,
+            active_recorder: None,
+            status_line_vi,
+            sidebar_width: 210,
+            section_cards: Vec::new(),
+            seg_track_rects: Vec::new(),
+            sheet_rows: Vec::new(),
+            controls: Vec::new(),
+            hovered_idx: None,
+            scroll_y: 0,
+            max_scroll_y: 0,
+            last_valid_client_size: (820, 826),
+            content_viewport_rect: RECT::default(),
+            scrollbar_track_rect: RECT::default(),
+            scrollbar_thumb_rect: RECT::default(),
+            dragging_scrollbar: false,
+            scrollbar_grab_dy: 0,
+            open_dropdown: None,
+            dropdown_anchor_rect: RECT::default(),
+            dropdown_popup_rect: RECT::default(),
+            dropdown_items: Vec::new(),
+            hovered_dropdown_idx: None,
+            tracking_mouse: false,
+            dragging_glow_slider: false,
+            glow_slider_track_rect: RECT::default(),
+            last_tray_click_ms: 0,
+            taskbar_created_msg,
+            update_status: if just_updated {
+                UpdateStatus::UpToDate {
+                    version: format!("v{}", current_version_str()),
+                }
+            } else {
+                UpdateStatus::Idle
+            },
+            custom_color_palette: [0x00FF_FFFF; 16],
+        }
+    }
+
     pub fn create_and_show(start_hidden: bool, just_updated: bool) -> Result<HWND, String> {
         unsafe {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
@@ -488,58 +547,17 @@ impl HubAppController {
                 update_busy: false,
                 snipping_tool_available: snip_avail,
             };
-            let gates = compute_hub_ui_gates(&runtime);
             let tb_msg_name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
             let taskbar_created_msg = RegisterWindowMessageW(PCWSTR(tb_msg_name.as_ptr()));
             sync_win32_immersive_menu_theme(runtime.draft_config.theme_mode);
-            let theme = FluentTheme::resolve(runtime.draft_config.theme_mode);
 
-            let controller = Box::new(HubAppController {
-                hwnd: HWND::default(),
-                app_hicon,
-                app_hicon_big,
-                theme,
-                compact_mode: false,
-                active_tab: init_tab,
+            let controller = Box::new(HubAppController::assemble(
                 runtime,
-                gates,
-                hotkey_mgr: None,
-                active_overlay_hwnd: None,
-                active_recorder: None,
-                status_line_vi: init_status,
-                sidebar_width: 210,
-                section_cards: Vec::new(),
-                seg_track_rects: Vec::new(),
-                sheet_rows: Vec::new(),
-                controls: Vec::new(),
-                hovered_idx: None,
-                scroll_y: 0,
-                max_scroll_y: 0,
-                last_valid_client_size: (820, 826),
-                content_viewport_rect: RECT::default(),
-                scrollbar_track_rect: RECT::default(),
-                scrollbar_thumb_rect: RECT::default(),
-                dragging_scrollbar: false,
-                scrollbar_grab_dy: 0,
-                open_dropdown: None,
-                dropdown_anchor_rect: RECT::default(),
-                dropdown_popup_rect: RECT::default(),
-                dropdown_items: Vec::new(),
-                hovered_dropdown_idx: None,
-                tracking_mouse: false,
-                dragging_glow_slider: false,
-                glow_slider_track_rect: RECT::default(),
-                last_tray_click_ms: 0,
+                (app_hicon, app_hicon_big),
                 taskbar_created_msg,
-                update_status: if just_updated {
-                    UpdateStatus::UpToDate {
-                        version: format!("v{}", current_version_str()),
-                    }
-                } else {
-                    UpdateStatus::Idle
-                },
-                custom_color_palette: [0x00FF_FFFF; 16],
-            });
+                (init_tab, init_status),
+                just_updated,
+            ));
 
             let raw_ptr = Box::into_raw(controller);
             let title_utf16: Vec<u16> = "Win PrintScreen Enhance\0".encode_utf16().collect();
@@ -551,26 +569,19 @@ impl HubAppController {
                 cbSize: size_of::<MONITORINFO>() as u32,
                 ..Default::default()
             };
-            let (mon_x, mon_y, mon_w, mon_h) = if GetMonitorInfoW(hmon, &mut mi).as_bool() {
-                (
-                    mi.rcWork.left,
-                    mi.rcWork.top,
-                    mi.rcWork.right - mi.rcWork.left,
-                    mi.rcWork.bottom - mi.rcWork.top,
-                )
-            } else {
-                (0, 0, 1920, 1040)
-            };
-
-            let base_style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+            if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                let (right, bottom) = (1920, 1080);
+                mi.rcMonitor = RECT { left: 0, top: 0, right, bottom };
+                mi.rcWork = RECT { bottom: 1040, ..mi.rcMonitor };
+            }
 
             let hwnd = CreateWindowExW(
                 Default::default(),
                 PCWSTR(cls_utf16.as_ptr()),
                 PCWSTR(title_utf16.as_ptr()),
-                base_style,
-                mon_x + 32,
-                mon_y + 32,
+                fit::HUB_STYLE,
+                mi.rcWork.left + 32,
+                mi.rcWork.top + 32,
                 820,
                 660,
                 None,
@@ -585,7 +596,7 @@ impl HubAppController {
 
             let app_ref = &mut *(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut HubAppController);
             allow_uipi_ipc_messages(hwnd, app_ref.taskbar_created_msg);
-            app_ref.fit_window_to_monitor(mon_x, mon_y, mon_w, mon_h, base_style, start_hidden);
+            app_ref.fit_window_to_monitor(&mi, true, start_hidden);
             apply_win11_window_chrome(hwnd, app_ref.theme.is_light);
             app_ref.init_tray_and_hotkeys();
             app_ref.rebuild_control_layout();
@@ -598,56 +609,6 @@ impl HubAppController {
             }
 
             Ok(hwnd)
-        }
-    }
-
-    unsafe fn fit_window_to_monitor(
-        &mut self,
-        mon_x: i32,
-        mon_y: i32,
-        mon_w: i32,
-        mon_h: i32,
-        style: windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE,
-        keep_hidden: bool,
-    ) {
-        let dpi = GetDpiForWindow(self.hwnd).max(96);
-        let scale = (dpi as f32) / 96.0;
-        let logical_work_h = (mon_h as f32) / scale;
-        let logical_work_w = (mon_w as f32) / scale;
-
-        self.compact_mode = logical_work_h < 720.0;
-        let want_logical_w = if logical_work_w < 870.0 {
-            (logical_work_w - 28.0).max(660.0)
-        } else {
-            820.0
-        };
-        let want_logical_h = if self.compact_mode { 744.0 } else { 826.0 };
-
-        let client_w = (want_logical_w * scale).round() as i32;
-        let client_h = (want_logical_h * scale).round() as i32;
-        let mut wr = RECT {
-            left: 0,
-            top: 0,
-            right: client_w,
-            bottom: client_h,
-        };
-        let _ = AdjustWindowRectExForDpi(&mut wr, style, false, Default::default(), dpi);
-        let full_w = (wr.right - wr.left).min(mon_w - 12);
-        let full_h = (wr.bottom - wr.top).min(mon_h - 8);
-        let cx = mon_x + ((mon_w - full_w) / 2).max(6);
-        let cy = mon_y + ((mon_h - full_h) / 2).max(4);
-        let mut flags = SWP_NOZORDER | SWP_NOACTIVATE;
-        if keep_hidden {
-            flags |= SWP_HIDEWINDOW;
-        }
-        let _ = SetWindowPos(self.hwnd, None, cx, cy, full_w, full_h, flags);
-        let mut cr = RECT::default();
-        if !IsIconic(self.hwnd).as_bool() && GetClientRect(self.hwnd, &mut cr).is_ok() {
-            let rw = cr.right - cr.left;
-            let rh = cr.bottom - cr.top;
-            if rw >= 480 && rh >= 360 {
-                self.last_valid_client_size = (rw, rh);
-            }
         }
     }
 
@@ -2035,7 +1996,8 @@ impl HubAppController {
                 let s2_top = sec2_bot + self.sc(4);
                 let mut r2y = s2_top;
 
-                let theme_block_h = self.sc(if compact { 90 } else { 98 });
+                // Header 36, preview, one label line and margins; less cuts the labels in half.
+                let theme_block_h = self.sc(100);
                 let r_post = RECT {
                     left: pane_left,
                     top: r2y,
@@ -3022,6 +2984,7 @@ impl HubAppController {
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_RESTORE);
             let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+            self.refit_to_current_monitor();
             let _ = SetForegroundWindow(self.hwnd);
         }
         self.sync_hub_action_availability();
@@ -5415,6 +5378,10 @@ unsafe extern "system" fn hub_wnd_proc(
             app.sync_hub_action_availability();
             LRESULT(0)
         }
+        WM_DISPLAYCHANGE | WM_EXITSIZEMOVE => {
+            app.refit_to_current_monitor();
+            LRESULT(0)
+        }
         WM_DPICHANGED => {
             let suggested = &*(lparam.0 as *const RECT);
             let hmon = MonitorFromPoint(
@@ -5429,15 +5396,7 @@ unsafe extern "system" fn hub_wnd_proc(
                 ..Default::default()
             };
             if GetMonitorInfoW(hmon, &mut mi).as_bool() {
-                let base_style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-                app.fit_window_to_monitor(
-                    mi.rcWork.left,
-                    mi.rcWork.top,
-                    mi.rcWork.right - mi.rcWork.left,
-                    mi.rcWork.bottom - mi.rcWork.top,
-                    base_style,
-                    false,
-                );
+                app.fit_window_to_monitor(&mi, true, false);
             } else {
                 let _ = SetWindowPos(
                     hwnd,

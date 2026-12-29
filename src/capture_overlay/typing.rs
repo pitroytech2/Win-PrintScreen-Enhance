@@ -9,12 +9,18 @@ const POLL_MS: u32 = 15;
 /// Restarts allowed per overlay before staying with our own EDIT.
 const MAX_FAILURES: u8 = 3;
 
+/// Tests supply their own typing window: build machines run as administrator, and the test
+/// program must never be started as one.
+fn needs_typing_window() -> bool {
+    !cfg!(test) && crate::win_integration::is_current_process_elevated()
+}
+
 impl OverlaySession {
     /// Start the typing window early, while the user is still aiming at the image.
     pub(super) fn prepare_note_input(&mut self) {
         if self.note_input.is_none()
             && self.note_input_failures < MAX_FAILURES
-            && crate::win_integration::is_current_process_elevated()
+            && needs_typing_window()
         {
             self.note_input = Some(NoteInput::start(self.hwnd));
         }
