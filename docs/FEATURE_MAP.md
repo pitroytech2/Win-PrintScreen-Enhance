@@ -1,6 +1,8 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
 
-**SSBLUR · 29/12/2026** — Bản thử, chưa phát hành. Thanh làm mờ: Xóa chữ tự động, Xóa chữ thủ công, Bỏ mờ chữ | Làm mờ ảnh, Bỏ mờ ảnh, rồi Ghi chú nhanh, OK và Snipping Tool. Hai nút Bỏ mờ chỉ hiện khi lớp của mình còn chỗ mờ. Mỗi nút có tooltip, chữ Việt và Anh nằm trong `src/i18n.rs`. Xem `src/capture_overlay/blur_tray.rs`.
+**SS111PUBLIC · 29/12/2026** — [v1.1.1](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.1.1) · tag `1cc5be2`. Làm mờ ảnh bằng Khung hoặc Cọ, thanh làm mờ mới, căn giữa thanh công cụ.
+
+**SSBLUR · 29/12/2026** — Đã phát hành ở v1.1.1. Thanh làm mờ: Xóa chữ tự động, Xóa chữ thủ công, Bỏ mờ chữ | Làm mờ ảnh, Bỏ mờ ảnh (Khung hoặc Cọ), rồi Ghi chú nhanh, OK và Snipping Tool. Hai nút Bỏ mờ chỉ hiện khi lớp của mình còn chỗ mờ. Mỗi nút có tooltip, chữ Việt và Anh nằm trong `src/i18n.rs`. Xem `src/capture_overlay/blur_tray.rs`.
 
 **SS110PUBLIC · 29/12/2026** — [v1.1.0](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.1.0) · tag `34c5946`. Công cụ ghi chú mới, hàng màu và cỡ, gõ tiếng Việt, cửa sổ Cài đặt theo màn hình.
 

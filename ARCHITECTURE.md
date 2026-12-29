@@ -1,6 +1,8 @@
-# SmartSnip · bản đồ bảo trì v1.1.0
+# SmartSnip · bản đồ bảo trì v1.1.1
 
-**SSBLUR · 29/12/2026** — Bản thử, chưa phát hành. Mờ chữ và mờ ảnh là hai lớp riêng trong `ocr_review.rs`: `Sweep.image` cho biết nét thuộc lớp nào, `MaskLevels` giữ `restored` cho chữ và `image_restored` cho ảnh. Thứ tự vẽ: ảnh gốc → mờ chữ → phần bỏ mờ chữ → mờ ảnh; phần bỏ mờ ảnh hiện lại lớp chữ bên dưới, không lấy ảnh gốc, nên chữ đã che không lộ ra. Cọ bỏ mờ chữ bỏ qua phần đang nằm dưới vùng ảnh mờ. Sau mỗi lần vẽ, app so vùng mờ với phần đã khôi phục để ẩn hoặc hiện hai nút Bỏ mờ. Cọ tô ảnh chép từ một bản mờ sẵn của cả ảnh (`Review.soft`, tính một lần khi chọn Cọ), nên mỗi lần rê chỉ tốn một lượt chép; `Sweep.shape` giữ hình nét cọ. `blur_tray.rs` giữ danh sách nút, vị trí, tooltip và phần vẽ; `eraser.rs` chỉ còn cọ và việc di chuyển thanh.
+**SS111PUBLIC · 29/12/2026** — [v1.1.1](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.1.1) · tag `1cc5be2`. Gồm SSBLUR bên dưới. Thanh ghi chú và thanh làm mờ căn giữa theo vùng chọn, không tính nút Snipping Tool (`toolbar::SNIP_TAIL_DIP`); thanh nào người dùng đã kéo thì giữ nguyên chỗ.
+
+**SSBLUR · 29/12/2026** — Đã phát hành ở v1.1.1. Mờ chữ và mờ ảnh là hai lớp riêng trong `ocr_review.rs`: `Sweep.image` cho biết nét thuộc lớp nào, `MaskLevels` giữ `restored` cho chữ và `image_restored` cho ảnh. Thứ tự vẽ: ảnh gốc → mờ chữ → phần bỏ mờ chữ → mờ ảnh; phần bỏ mờ ảnh hiện lại lớp chữ bên dưới, không lấy ảnh gốc, nên chữ đã che không lộ ra. Cọ bỏ mờ chữ bỏ qua phần đang nằm dưới vùng ảnh mờ. Sau mỗi lần vẽ, app so vùng mờ với phần đã khôi phục để ẩn hoặc hiện hai nút Bỏ mờ. Cọ tô ảnh chép từ một bản mờ sẵn của cả ảnh (`Review.soft`, tính một lần khi chọn Cọ), nên mỗi lần rê chỉ tốn một lượt chép; `Sweep.shape` giữ hình nét cọ. `blur_tray.rs` giữ danh sách nút, vị trí, tooltip và phần vẽ; `eraser.rs` chỉ còn cọ và việc di chuyển thanh.
 
 **SS110PUBLIC · 29/12/2026** — [v1.1.0](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.1.0) · tag `34c5946`. Gồm SSMARKS, SSVITYPE và SSHUBFIT bên dưới.
 
