@@ -1,12 +1,12 @@
 # Bàn giao SmartSnip
 
-**Đang giữ:** (trống)
-**Trạng thái 29/12/2026:** Đã phát hành [v1.1.0](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.1.0) (tag `34c5946`), GitHub đang để là bản mới nhất. Gồm công cụ ghi chú mới, hàng màu và cỡ, nút ✓ OK, sửa gõ tiếng Việt, cửa sổ Cài đặt cao tối đa 70% màn hình. Đã kiểm: 130 test đạt, 28 bỏ qua mặc định; build GitHub của `main` và tag đều đạt; mã SHA-256 của EXE trên GitHub khớp SHA256SUMS.txt; Pitroy xác nhận gõ được tiếng Việt trên bản thử. Chưa kiểm: cửa sổ Cài đặt trên màn Full HD thật, hàng màu khi mở ghi chú từ OCR, tự cập nhật từ v1.0.8 lên v1.1.0.
-**Mốc:** nhánh main, tag `v1.1.0` tại `34c5946`. `dist/` gốc trên máy vẫn là bản cũ, chưa thay. `tools/__pycache__/` có từ trước, không commit.
-**Bước kế tiếp:** Nhận phản hồi của Pitroy về cửa sổ Cài đặt ở màn Full HD; còn lệch thì bắt đầu từ `src/hub_window/fit.rs`.
-**Kiểm lại:** `gh release view v1.1.0` phải thấy `WinPrintScreenEnhance.exe` và `SHA256SUMS.txt`; `cargo test --locked --offline --quiet` phải thấy 130 passed, 0 failed, 28 ignored.
-**Đã thử mà hỏng:** Test giả định máy không có quyền Admin thì hỏng trên GitHub Actions, vì máy đó chạy quyền Admin. Lần sau push `main`, đợi build đạt rồi mới gắn tag.
-**Chờ Pitroy:** Quyết có thay EXE trong `dist/` gốc bằng bản v1.1.0 không. Đã chốt: không làm phím số đổi công cụ; changelog và tên commit chỉ ghi chung chung, không giải thích cơ chế.
+**Đang giữ:** SmartSnip, phát hành v1.1.1, đang chờ GitHub Actions trên `main`.
+**Trạng thái 29/12/2026:** Pitroy đã yêu cầu phát hành v1.1.1; bản công khai lúc này vẫn là v1.1.0. Gồm thanh làm mờ mới (SSBLUR): tách mờ chữ và mờ ảnh, làm mờ ảnh bằng Khung hoặc Cọ, nút OK, tooltip, chữ Việt – Anh thống nhất; nút Snipping Tool gọn hơn; hai thanh căn giữa theo vùng chọn, không tính nút Snipping Tool. Đã kiểm: 150 test đạt, 30 bỏ qua mặc định; ảnh vẽ thử đúng; đã soát mã độc lập thanh và cọ, sửa cả 6 điểm. Chưa kiểm: nhấn OK và Snipping Tool ở bước làm mờ trên app thật, các giao diện macOS, Linux, Huawei.
+**Mốc:** nhánh main, commit phát hành nằm ngay sau `91c3de4`. `dist/` gốc trên máy vẫn là bản cũ, Pitroy dùng tính năng cập nhật nên không thay. `tools/__pycache__/` có từ trước, không commit.
+**Bước kế tiếp:** Khi build của `main` đạt, gắn tag `v1.1.1` rồi kiểm bản phát hành có đủ EXE và mã kiểm tra.
+**Kiểm lại:** `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'SmartSnip-build\target'; cargo test --locked --offline --quiet` phải thấy 150 passed, 0 failed, 30 ignored.
+**Đã thử mà hỏng:** Test giả định máy không có quyền Admin thì hỏng trên GitHub Actions. Luôn push `main`, đợi build đạt rồi mới gắn tag.
+**Chờ Pitroy:** không. Đã chốt: tên nút để dài, không thu còn icon; hai nút Bỏ mờ không đụng vùng của nhau; không làm phím số đổi công cụ; changelog và tên commit chỉ ghi chung chung, không giải thích cơ chế.
 
 ## Lịch sử kiểm thử trước v1.0.8
 

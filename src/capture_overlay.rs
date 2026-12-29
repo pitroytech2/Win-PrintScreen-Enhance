@@ -1,5 +1,6 @@
 mod photo;
 mod ocr_review;
+use ocr_review::{BlurItem, BlurMode};
 use crate::capture_target::VideoRequest;
 mod toolbar;
 mod typing;
@@ -162,9 +163,7 @@ struct ModeMenuItemBox {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PostBarBtnId {
-    BlurAuto,
-    BlurManual,
-    Unblur,
+    Blur(BlurMode),
     ToggleEditor,
     Shape(HighlightShape),
     Freehand,
@@ -227,6 +226,8 @@ enum TooltipAnchorId {
     PostBtn(usize),
     PostGrip,
     AnnotSubBtn(usize),
+    /// `None` is the drag handle.
+    BlurTray(Option<BlurItem>),
 }
 
 #[derive(Debug, Clone)]
@@ -1045,9 +1046,12 @@ impl OverlaySession {
             s *= 0.9;
         }
         if self.notes_from_ocr && !self.unified() {
-            // Leave room for both sets of controls at high display scaling.
-            let remaining = sel_mon.right - sel_mon.left - self.review.as_ref().map_or(0, |r| r.controls_width(sel_mon, self.top_bar_scale)) - 12;
-            s = s.min((remaining as f32 / 540.0).max(0.65));
+            // Side by side when both fit at full size, otherwise one above the other.
+            let mon_w = sel_mon.right - sel_mon.left;
+            let tray = self.review.as_ref().map_or(0, |r| r.controls_width(sel_mon, self.top_bar_scale, false));
+            if tray + 12 + (540.0 * s) as i32 > mon_w {
+                s = s.min(((mon_w - 16) as f32 / 540.0).max(0.65));
+            }
         }
         self.post_bar_scale = s;
         let sc = |px: i32| ((px as f32) * s).round() as i32;
@@ -2046,9 +2050,14 @@ impl OverlaySession {
         let min_y = mon.top + margin;
         let max_y = (mon.bottom - bar_h - margin).max(min_y);
 
+        let tail = if self.unified() {
+            (toolbar::SNIP_TAIL_DIP as f32 * self.post_bar_scale).round() as i32
+        } else {
+            0
+        };
         if self.notes_from_ocr && self.unified() {
             if let Some(review) = &self.review {
-                let origin = review.editor_origin();
+                let origin = review.editor_origin(total_w - tail);
                 return (origin.x.clamp(min_x,max_x),(origin.y-bar_h/2).clamp(min_y,max_y));
             }
         }
@@ -2071,7 +2080,7 @@ impl OverlaySession {
             | PostCaptureTheme::LinuxGnome
             | PostCaptureTheme::MacOs => {
                 let sel_cx = (sel.left + sel.right) / 2;
-                (sel_cx - total_w / 2).clamp(min_x, max_x)
+                (sel_cx - (total_w - tail) / 2).clamp(min_x, max_x)
             }
             // Huawei bám mép phải dưới vùng chọn
             PostCaptureTheme::HuaweiHarmony => {
@@ -2452,6 +2461,10 @@ impl OverlaySession {
             )
         {
             return None;
+        }
+
+        if let Ok(tray) = self.blur_tray_tooltip() {
+            return tray;
         }
 
         let t = Tr(self.lang);
@@ -4222,7 +4235,7 @@ impl OverlaySession {
         }
         self.restart_guide();
         match btn_id {
-            PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual | PostBarBtnId::Unblur | PostBarBtnId::ToggleEditor => {
+            PostBarBtnId::Blur(_) | PostBarBtnId::ToggleEditor => {
                 self.switch_to_blur(btn_id);
             }
             PostBarBtnId::Shape(shape) => self.handle_annot_sub_click(AnnotSubAction::SelectHighlightShape(shape)),
@@ -6020,13 +6033,6 @@ impl OverlaySession {
                             } else {
                                 th.text_primary
                             };
-                            if b.id == PostBarBtnId::Unblur {
-                                SelectObject(hdc, f_txt);
-                                SetTextColor(hdc, fg.to_colorref());
-                                toolbar::unblur_button(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, s, &th, self.lang);
-                                SelectObject(hdc, f_icon);
-                                continue;
-                            }
                             if b.id == PostBarBtnId::CopyOnly {
                                 SelectObject(hdc, f_txt);
                                 let ink = if b.gate.enabled { Rgba::rgb(255, 255, 255) } else { fg };
@@ -6034,9 +6040,8 @@ impl OverlaySession {
                                 SelectObject(hdc, f_icon);
                                 continue;
                             }
-                            if matches!(b.id, PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual) {
-                                toolbar::blur_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, s, &th,
-                                    b.id == PostBarBtnId::BlurManual);
+                            if let PostBarBtnId::Blur(mode) = b.id {
+                                toolbar::mode_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, s, &th, mode);
                                 continue;
                             }
                             let (id, rect) = (b.id, b.rect);
@@ -7080,7 +7085,7 @@ impl OverlaySession {
                 }
                 TopBarBtnId::ToggleAdjust => {},
                 TopBarBtnId::ColorPicker => draw_centered_glyph(hdc, "\u{EF3C}", b.rect),
-                TopBarBtnId::TextExtractor => toolbar::blur_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, scale, &th, false),
+                TopBarBtnId::TextExtractor => toolbar::mode_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, scale, &th, BlurMode::Auto),
                 TopBarBtnId::Close => draw_centered_glyph(hdc, "\u{E711}", b.rect),
             }
         }
@@ -7573,7 +7578,9 @@ unsafe extern "system" fn overlay_wnd_proc(
                 if changed {
                     if let Some(ref spec) = sess.tooltip_active_spec {
                         let s = spec.scale;
-                        let half_w = ((210.0 * s).round() as i32).max(180);
+                        // Wide enough for the longest text, or its ends would lag behind the fade.
+                        let half_dip = (spec.text.chars().count() as f32 * 4.0 + 30.0).max(210.0);
+                        let half_w = ((half_dip * s).round() as i32).max(180);
                         let hh = ((52.0 * s).round() as i32).max(44);
                         let tip_dirty = RECT {
                             left: (spec.center_x - half_w).clamp(0, sess.vw),
@@ -7987,10 +7994,11 @@ fn exercise_overlay_with(rounds: usize, check: impl Fn(&mut OverlaySession)) -> 
                 session.rebuild_post_bar_layout();
                 let button = |id| session.post_buttons.iter().find(|b| b.id == id).unwrap().rect;
                 let gap = (6. * session.post_bar_scale).round() as i32;
-                let unblur = button(PostBarBtnId::Unblur);
-                assert!(button(PostBarBtnId::BlurManual).right <= unblur.left);
-                assert!(unblur.right - unblur.left >= (80. * session.post_bar_scale) as i32);
-                assert!(unblur.right < session.post_divider3_x - gap);
+                let image = button(PostBarBtnId::Blur(BlurMode::Image));
+                assert!(button(PostBarBtnId::Blur(BlurMode::Manual)).right <= image.left);
+                assert!(image.right < session.post_divider3_x - gap);
+                let unblur = [BlurMode::Unblur, BlurMode::ImageUnblur].map(PostBarBtnId::Blur);
+                assert!(session.post_buttons.iter().all(|b| !unblur.contains(&b.id)));
                 assert!(button(PostBarBtnId::ToggleEditor).left > session.post_divider3_x + gap);
                 let snip = button(PostBarBtnId::OpenSnipOcr);
                 assert!(snip.left - button(PostBarBtnId::Cancel).right >= 2 * gap);

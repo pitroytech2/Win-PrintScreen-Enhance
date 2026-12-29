@@ -499,8 +499,8 @@ impl Tr {
 
     pub fn seg_flow_blur(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Quét làm mờ chữ",
-            UiLang::En => "Blur text with OCR",
+            UiLang::Vi => "Làm mờ chữ, ảnh",
+            UiLang::En => "Blur text, images",
         }
     }
 
@@ -1308,11 +1308,171 @@ impl Tr {
         }
     }
 
-    pub fn blur_mode(self, manual: bool) -> &'static str {
-        match (self.0, manual) {
-            (_, false) => "Auto",
-            (UiLang::Vi, true) => "Tự xóa",
-            (UiLang::En, true) => "Manual",
+    pub fn blur_text_auto(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Xóa chữ tự động",
+            UiLang::En => "Auto text blur",
+        }
+    }
+
+    pub fn blur_text_manual(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Xóa chữ thủ công",
+            UiLang::En => "Manual text blur",
+        }
+    }
+
+    pub fn unblur_text(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Bỏ mờ chữ",
+            UiLang::En => "Unblur text",
+        }
+    }
+
+    pub fn blur_image(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Làm mờ ảnh",
+            UiLang::En => "Blur image",
+        }
+    }
+
+    pub fn unblur_image(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Bỏ mờ ảnh",
+            UiLang::En => "Unblur image",
+        }
+    }
+
+    pub fn how_blur_text_auto(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Kéo qua chữ cần làm mờ",
+            UiLang::En => "Drag over text to blur it",
+        }
+    }
+
+    pub fn how_blur_text_manual(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Rê cọ qua chữ còn sót",
+            UiLang::En => "Brush over missed text",
+        }
+    }
+
+    pub fn how_unblur_text(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Rê cọ để hiện lại chữ",
+            UiLang::En => "Brush to bring text back",
+        }
+    }
+
+    pub fn how_blur_image(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Kéo khung hoặc tô cọ lên chỗ cần làm mờ",
+            UiLang::En => "Drag a frame or brush over any area",
+        }
+    }
+
+    pub fn how_unblur_image(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Kéo khung hoặc tô cọ để hiện lại ảnh",
+            UiLang::En => "Drag a frame or brush to bring the image back",
+        }
+    }
+
+    pub fn hint_blur_image_release(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Làm mờ ảnh · Thả chuột để làm mờ cả vùng màu cam",
+            UiLang::En => "Blur image · Release to blur the whole orange area",
+        }
+    }
+
+    pub fn hint_unblur_image_release(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Bỏ mờ ảnh · Thả chuột để hiện lại vùng màu xanh",
+            UiLang::En => "Unblur image · Release to bring back the green area",
+        }
+    }
+
+    pub fn hint_smart_sweep(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Quét nhanh · Rê ngang rồi thả để làm mờ vùng xanh",
+            UiLang::En => "Quick sweep · Move along the line, then release to blur the blue area",
+        }
+    }
+
+    pub fn hint_ocr_scanning(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Đang tìm chữ… · Kéo để chọn chữ · Esc để hủy",
+            UiLang::En => "Finding text… · Drag to select text · Esc to cancel",
+        }
+    }
+
+    pub fn hint_ocr_failed(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Không tìm được chữ · Esc để hủy",
+            UiLang::En => "Text detection failed · Esc to cancel",
+        }
+    }
+
+    pub fn hint_no_text(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Không thấy chữ · Dùng Làm mờ ảnh để che vùng bất kỳ",
+            UiLang::En => "No text found · Use Blur image to cover any area",
+        }
+    }
+
+    pub fn hint_quick_notes(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Ghi chú nhanh · Ctrl+Z để hoàn tác · Enter để hoàn tất",
+            UiLang::En => "Quick notes · Ctrl+Z to undo · Enter to finish",
+        }
+    }
+
+    pub fn tip_quick_notes(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Ghi chú nhanh · Thêm khung, mũi tên, chữ và số",
+            UiLang::En => "Quick notes · Add frames, arrows, text and numbers",
+        }
+    }
+
+    pub fn image_frame(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khung",
+            UiLang::En => "Frame",
+        }
+    }
+
+    pub fn image_brush(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Cọ",
+            UiLang::En => "Brush",
+        }
+    }
+
+    pub fn tip_image_frame(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Khung · Kéo khung chữ nhật trên ảnh",
+            UiLang::En => "Frame · Drag a rectangle on the image",
+        }
+    }
+
+    pub fn tip_image_brush(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Cọ · Tô tự do trên ảnh",
+            UiLang::En => "Brush · Paint freely on the image",
+        }
+    }
+
+    pub fn tip_brush_size(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Cỡ cọ · Kéo để đổi",
+            UiLang::En => "Brush size · Drag to change",
+        }
+    }
+
+    pub fn tip_drag_blur_bar(self) -> &'static str {
+        match self.0 {
+            UiLang::Vi => "Kéo để di chuyển · Tab để đổi chỗ",
+            UiLang::En => "Drag to move · Tab to switch sides",
         }
     }
 
@@ -1332,8 +1492,8 @@ impl Tr {
 
     pub fn tip_text_extractor(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Làm mờ chữ (OCR) · Quét để che, Enter để tiếp tục",
-            UiLang::En => "Blur text (OCR) · Drag to mask, Enter to continue",
+            UiLang::Vi => "Làm mờ chữ và ảnh · Enter để hoàn tất",
+            UiLang::En => "Blur text and images · Enter to finish",
         }
     }
 

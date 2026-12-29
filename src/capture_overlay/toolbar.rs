@@ -1,11 +1,13 @@
 use super::*;
 
 pub(super) const BAR_HEIGHT: i32 = 34;
-// Reserve space for the wider layout in either mode so switching never changes DPI.
-pub(super) const UNBLUR_DIP: i32 = 84;
 /// Tick plus "OK" on the button that copies the image and closes.
 const OK_DIP: i32 = 62;
-const EDITOR_WIDTH: i32 = 26 + 18 * 36 + UNBLUR_DIP + 2 + (OK_DIP - 34) + 134 + 20 + 16 + 4 * 7;
+// Reserve space for both unblur buttons, so showing them never changes the scale.
+const EDITOR_WIDTH: i32 = 26 + 21 * 36 + (OK_DIP - 34) + SNIP_DIP + 20 + 16 + 4 * 7;
+pub(super) const SNIP_DIP: i32 = 120;
+/// The Snipping Tool button and the gap before it. Toolbars centre without this part.
+pub(super) const SNIP_TAIL_DIP: i32 = SNIP_DIP + 12;
 pub(super) fn bar_scale(mon: RECT, scale: f32) -> f32 {
     scale.min(((mon.right - mon.left - 28) as f32 / EDITOR_WIDTH as f32).max(0.5))
 }
@@ -333,20 +335,17 @@ impl OverlaySession {
                 self.annot_tool == tool,
             )
         };
-        let items = [
-            (
-                BlurAuto,
-                "",
-                ControlGate::open(Tr(self.lang).blur_mode(false)),
-                false,
-            ),
-            (
-                BlurManual,
-                "",
-                ControlGate::open(Tr(self.lang).blur_mode(true)),
-                false,
-            ),
-            (Unblur, "", ControlGate::open(unblur_name(self.lang)), false),
+        let (text_blurred, image_blurred) =
+            self.review.as_ref().map_or((false, false), |r| r.blurred());
+        let blur = BlurMode::ALL
+            .into_iter()
+            .filter(|mode| match mode {
+                BlurMode::Unblur => text_blurred,
+                BlurMode::ImageUnblur => image_blurred,
+                _ => true,
+            })
+            .map(|mode| (Blur(mode), "", ControlGate::open(&mode.tip(self.lang)), false));
+        let editor = [
             (
                 ToggleEditor,
                 "",
@@ -390,9 +389,9 @@ impl OverlaySession {
             (Cancel, "\u{E711}", g.act_cancel, false),
             (OpenSnipOcr, "\u{F406}", g.act_open_snip_ocr, false),
         ];
+        let items: Vec<_> = blur.chain(editor).collect();
         let item_width = |id| match id {
-            OpenSnipOcr => 134,
-            Unblur => UNBLUR_DIP,
+            OpenSnipOcr => SNIP_DIP,
             CopyOnly => OK_DIP,
             _ => 34,
         };
@@ -409,7 +408,7 @@ impl OverlaySession {
                 .iter()
                 .map(|(id, ..)| item_width(*id) + spacing(*id) + trailing(*id))
                 .sum::<i32>();
-        debug_assert_eq!(total, EDITOR_WIDTH);
+        debug_assert!(total <= EDITOR_WIDTH);
         let s = bar_scale(mon, self.post_bar_scale);
         self.post_bar_scale = s;
         let sc = |v: i32| (v as f32 * s).round() as i32;
@@ -500,7 +499,17 @@ pub(super) fn underline(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, color: 
     );
 }
 
-pub(super) unsafe fn blur_icon(
+/// Icon width beside a label.
+pub(super) fn mode_icon_dip(mode: BlurMode) -> f32 {
+    match mode {
+        BlurMode::Auto => 26.,
+        BlurMode::Unblur => 22.,
+        _ => 18.,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn mode_icon(
     dc: HDC,
     buf: &mut [u8],
     w: i32,
@@ -508,14 +517,115 @@ pub(super) unsafe fn blur_icon(
     rect: RECT,
     s: f32,
     theme: &FluentTheme,
-    manual: bool,
+    mode: BlurMode,
 ) {
-    if manual {
-        mosaic_icon(buf, w, h, rect, s, theme.text_primary);
-        return;
+    let fg = theme.text_primary;
+    match mode {
+        BlurMode::Auto => {
+            auto_mosaic(buf, w, h, rect, s, theme.is_light);
+            symbol(dc, rect, s, 16., fg, "\u{EE6F}");
+        }
+        BlurMode::Manual => mosaic_icon(buf, w, h, rect, s, fg),
+        BlurMode::Unblur => unblur_text_icon(dc, buf, w, h, rect, s, fg),
+        BlurMode::Image => picture_icon(buf, w, h, rect, s, fg, false),
+        BlurMode::ImageUnblur => picture_icon(buf, w, h, rect, s, fg, true),
     }
-    auto_mosaic(buf, w, h, rect, s, theme.is_light);
-    symbol(dc, rect, s, 16., theme.text_primary, "\u{EE6F}");
+}
+
+/// A square holding "OCR": the O and half of the C are blurred, the rest is sharp.
+unsafe fn unblur_text_icon(dc: HDC, buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, fg: Rgba) {
+    let side = (22. * s).round() as i32;
+    let left = (r.left + r.right - side) / 2;
+    let top = (r.top + r.bottom - side) / 2;
+    let frame = RECT { left, top, right: left + side, bottom: top + side };
+    let clear = Rgba::rgba(0, 0, 0, 0);
+    fill_round_rect_aa(buf, w, h, frame, 4. * s, clear, Some((1.2 * s, fg)));
+
+    let Ok(mut ink) = DibBuffer::new(dc, side, side) else { return };
+    let mem = CreateCompatibleDC(dc);
+    let bitmap = SelectObject(mem, ink.hbitmap);
+    let font = make_fluent_text_font((7.8 * s).round() as i32, 700);
+    let old = SelectObject(mem, font);
+    SetBkMode(mem, TRANSPARENT);
+    SetTextColor(mem, Rgba::rgb(255, 255, 255).to_colorref());
+    draw_centered_glyph(mem, "OCR", RECT { left: 0, top: 0, right: side, bottom: side });
+    let _ = windows::Win32::Graphics::Gdi::GdiFlush();
+    let cover: Vec<f32> = ink
+        .as_mut_slice()
+        .chunks_exact(4)
+        .map(|p| (p[0] as f32 + p[1] as f32 + p[2] as f32) / 765.)
+        .collect();
+    SelectObject(mem, old);
+    SelectObject(mem, bitmap);
+    let _ = DeleteObject(font);
+    let _ = DeleteDC(mem);
+
+    let at = |x: i32, y: i32| {
+        let inside = (0..side).contains(&x) && (0..side).contains(&y);
+        if inside { cover[(y * side + x) as usize] } else { 0. }
+    };
+    let reach = (1.1 * s).round().max(1.) as i32;
+    for y in 0..side {
+        for x in 0..side {
+            let (px, py) = (left + x, top + y);
+            if px < 0 || py < 0 || px >= w || py >= h {
+                continue;
+            }
+            let a = if x * 2 < side {
+                let near = (-reach..=reach).flat_map(|j| (-reach..=reach).map(move |i| (i, j)));
+                near.map(|(i, j)| at(x + i, y + j)).sum::<f32>() / ((2 * reach + 1).pow(2) as f32)
+            } else {
+                at(x, y)
+            };
+            let i = ((py * w + px) * 4) as usize;
+            for (c, tint) in [fg.2, fg.1, fg.0].into_iter().enumerate() {
+                let base = buf[i + c] as f32;
+                buf[i + c] = (base + (tint as f32 - base) * a.min(1.)).round() as u8;
+            }
+        }
+    }
+}
+
+/// A picture frame filled with tiles; once `half` is set the right side is a clear picture.
+fn picture_icon(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, fg: Rgba, half: bool) {
+    let cx = (r.left + r.right) as f32 / 2.;
+    let cy = (r.top + r.bottom) as f32 / 2.;
+    let area = |l: f32, t: f32, rr: f32, b: f32| RECT {
+        left: (cx + l * s).round() as i32,
+        top: (cy + t * s).round() as i32,
+        right: (cx + rr * s).round() as i32,
+        bottom: (cy + b * s).round() as i32,
+    };
+    let clear = Rgba::rgba(0, 0, 0, 0);
+    fill_round_rect_aa(buf, w, h, area(-9., -7.5, 9., 7.5), 3. * s, clear, Some((1.3 * s, fg)));
+    let shades = [230, 90, 170, 60, 70, 200, 80, 220, 180, 60, 240, 100];
+    for (k, a) in shades.into_iter().enumerate() {
+        let (col, row) = ((k % 4) as f32, (k / 4) as f32);
+        if half && col >= 2. {
+            continue;
+        }
+        let (x, y) = (-6. + col * 3., -4.5 + row * 3.);
+        let tile = Rgba::rgba(fg.0, fg.1, fg.2, a);
+        fill_round_rect_aa(buf, w, h, area(x, y, x + 3., y + 3.), 0., tile, None);
+    }
+    if half {
+        fill_round_rect_aa(buf, w, h, area(3., -4.5, 6., -1.5), 1.5 * s, fg, None);
+        // Mountain: solid columns under two slopes.
+        let base = area(1., 0., 7., 4.8);
+        for x in base.left..base.right {
+            let t = (x - base.left) as f32 / (base.right - base.left).max(1) as f32;
+            let rise = 1. - (t * 2. - 1.).abs();
+            let column = RECT {
+                left: x,
+                right: x + 1,
+                top: base.bottom - ((base.bottom - base.top) as f32 * rise).round() as i32,
+                bottom: base.bottom,
+            };
+            if column.top < column.bottom {
+                fill_round_rect_aa(buf, w, h, column, 0., fg, None);
+            }
+        }
+    }
 }
 
 pub(super) const OK_GLYPH: &str = "\u{E73E}";
@@ -567,86 +677,6 @@ fn auto_mosaic(buf: &mut [u8], vw: i32, vh: i32, rect: RECT, scale: f32, light: 
                 bottom: cy + edge(row + 1),
             };
             fill_round_rect_aa(buf, vw, vh, tile, 0.0, Rgba::rgb(gray, gray, gray), None);
-        }
-    }
-}
-
-fn unblur_name(lang: UiLang) -> &'static str {
-    match lang {
-        UiLang::Vi => "Bỏ mờ",
-        UiLang::En => "Unblur",
-    }
-}
-
-// Both toolbars select the normal text font before drawing this button.
-pub(super) unsafe fn unblur_button(
-    dc: HDC,
-    buf: &mut [u8],
-    w: i32,
-    h: i32,
-    r: RECT,
-    s: f32,
-    theme: &FluentTheme,
-    lang: UiLang,
-) -> RECT {
-    let name = unblur_name(lang);
-    let size = (16. * s).round() as i32;
-    let gap = (5. * s).round() as i32;
-    let width = measure_text_px(dc, name);
-    let left = (r.left + r.right - size - gap - width) / 2;
-    unblur_icon(
-        buf,
-        w,
-        h,
-        RECT {
-            left,
-            right: left + size,
-            ..r
-        },
-        s,
-        theme,
-    );
-    let text = RECT {
-        left: left + size + gap,
-        right: left + size + gap + width,
-        ..r
-    };
-    draw_centered_glyph(dc, name, text);
-    text
-}
-
-fn unblur_icon(buf: &mut [u8], w: i32, h: i32, r: RECT, s: f32, theme: &FluentTheme) {
-    mosaic_icon(buf, w, h, r, s, theme.text_primary);
-    let x = (r.left + r.right) / 2;
-    let y = (r.top + r.bottom) / 2;
-    let rad = (7.5 * s).round() as i32;
-    for (width, color) in [
-        (
-            2.0,
-            if theme.is_light {
-                Rgba::rgb(250, 250, 250)
-            } else {
-                Rgba::rgb(38, 38, 38)
-            },
-        ),
-        (0.92, theme.text_primary),
-    ] {
-        let d = (width * s).round().max(1.) as i32;
-        for i in -rad..=rad {
-            fill_round_rect_aa(
-                buf,
-                w,
-                h,
-                RECT {
-                    left: x + i - d,
-                    right: x + i + d,
-                    top: y - i - d,
-                    bottom: y - i + d,
-                },
-                d as f32,
-                color,
-                None,
-            );
         }
     }
 }

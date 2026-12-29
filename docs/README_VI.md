@@ -64,7 +64,7 @@ Phần mềm miễn phí, mã nguồn mở, viết bằng Rust. Một tệp EXE 
 ## Tính năng chính
 
 - **Chụp thông minh (Smart Select).** Viền sáng đánh dấu cửa sổ dưới con trỏ. Lăn chuột để chọn khung con hoặc kéo để chọn vùng tùy ý. Áp dụng cho cả chụp ảnh và quay màn hình.
-- **Làm mờ chữ bằng OCR.** Để ẩn địa chỉ email trên ảnh chụp tài khoản, bật OCR trước khi chụp. Trong chế độ **Auto**, kéo qua vùng cần xử lý. Ứng dụng làm mờ chữ và số nhận diện được thay vì làm mờ toàn bộ ảnh và biểu tượng trong vùng chọn. Kiểm tra kết quả trước khi chia sẻ. Nếu còn sót chữ, giữ chuột phải và rê cọ qua phần đó.
+- **Làm mờ chữ bằng OCR.** Để ẩn địa chỉ email trên ảnh chụp tài khoản, bật OCR trước khi chụp. Chọn **Xóa chữ tự động**, kéo qua vùng cần xử lý. Ứng dụng làm mờ chữ và số nhận diện được thay vì làm mờ toàn bộ ảnh và biểu tượng trong vùng chọn. Kiểm tra kết quả trước khi chia sẻ. Nếu còn sót chữ, giữ chuột phải và rê cọ qua phần đó.
 - **Chụp nhiều cửa sổ trong một ảnh.** Trong chế độ Chụp thông minh hoặc Chụp cửa sổ, giữ Ctrl, nhấp lần lượt vào các cửa sổ rồi nhấn Enter. Ví dụ, có thể chụp hộp thoại báo lỗi cùng cửa sổ cài đặt. Phần nền bên ngoài các cửa sổ đã chọn sẽ trong suốt.
 - **Góc bo và bóng đổ.** Loại bỏ phần nền thừa ở góc cửa sổ, chọn nền trắng hoặc trong suốt và giữ hoặc bỏ bóng đổ.
 - **Ghi chú nhanh.** Khoanh tròn, vẽ khung, vẽ tự do hoặc kéo từ vị trí cần chú thích để tạo bong bóng ghi chú. Có thể mở công cụ này ngay từ thanh làm mờ chữ.
@@ -75,7 +75,7 @@ Phần mềm miễn phí, mã nguồn mở, viết bằng Rust. Một tệp EXE 
   <img src="../assets/ocr-guide.png" width="580" alt="Vị trí nút OCR trên thanh công cụ chụp ảnh" />
 </p>
 
-**Điều chỉnh độ mờ:** Quét lại cùng một vùng chữ tối đa **5 lần**. Chọn **Tự xóa** (Manual) để điều chỉnh kích thước cọ. Trong **Cài đặt → OCR**, chọn Từng từ hoặc Liền khối, hiệu ứng Mịn hoặc Pixel (4, 8, 12, 16 px).
+**Điều chỉnh độ mờ:** Quét lại cùng một vùng chữ tối đa **5 lần**. Chọn **Xóa chữ thủ công** để điều chỉnh kích thước cọ. Trong **Cài đặt → OCR**, chọn Từng từ hoặc Liền khối, hiệu ứng Mịn hoặc Pixel (4, 8, 12, 16 px).
 
 ## Giao diện thực tế
 
@@ -112,9 +112,10 @@ Phần mềm miễn phí, mã nguồn mở, viết bằng Rust. Một tệp EXE 
 
 | Thao tác | Kết quả |
 | --- | --- |
-| **Bỏ mờ** | Rê cọ trên vùng đã làm mờ để khôi phục phần ảnh gốc trước khi hoàn tất |
+| **Bỏ mờ chữ** | Rê cọ trên vùng đã làm mờ để khôi phục phần ảnh gốc trước khi hoàn tất |
+| **Làm mờ ảnh** | Che bất cứ chỗ nào trên ảnh. Chọn **Khung** để kéo hình chữ nhật hoặc **Cọ** để tô tự do. **Bỏ mờ ảnh** hiện lại vùng đó, chữ đã làm mờ vẫn giữ nguyên |
 | Giữ chuột phải và rê | Dùng cọ tạm thời. Thả nút chuột để trở về chế độ trước. |
-| `Shift` + kéo trong Auto | Che toàn bộ vùng chọn, bao gồm hình ảnh và biểu tượng. |
+| `Shift` + kéo khi đang chọn Xóa chữ tự động | Che toàn bộ vùng chọn, bao gồm hình ảnh và biểu tượng. |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Hoàn tác / Làm lại |
 | `Enter` / `Esc` | Hoàn tất / Hủy |
 

@@ -64,14 +64,14 @@ Gratuit et open source, écrit en Rust. Un seul fichier EXE portable d’environ
 ## Fonctionnalités principales
 
 - **Smart Select.** Un contour lumineux suit la fenêtre pointée. Utilisez la molette pour cibler un volet ou faites glisser la souris pour choisir une zone, en photo comme en vidéo.
-- **Floutage du texte par OCR.** Pour masquer une adresse e-mail sur une page de compte, activez l’OCR avant la capture. En mode **Auto**, sélectionnez la zone : seuls les caractères détectés sont ciblés, plutôt que l’ensemble des images et icônes. Vérifiez avant de partager et passez le pinceau sur les oublis avec le bouton droit enfoncé.
+- **Floutage du texte par OCR.** Pour masquer une adresse e-mail sur une page de compte, activez l’OCR avant la capture. En mode **Auto text blur**, sélectionnez la zone : seuls les caractères détectés sont ciblés, plutôt que l’ensemble des images et icônes. Vérifiez avant de partager et passez le pinceau sur les oublis avec le bouton droit enfoncé.
 - **Plusieurs fenêtres sur une image.** En mode Smart Select ou Fenêtre, maintenez Ctrl, cliquez sur les fenêtres puis appuyez sur Entrée. Vous pouvez ainsi montrer une erreur et les paramètres associés sur fond transparent.
 - **Coins arrondis et ombres.** Nettoyez les coins des fenêtres, choisissez un fond blanc ou transparent et conservez ou retirez l’ombre.
 - **Annotations rapides.** Entourez un détail, tracez un cadre, dessinez à main levée ou tirez une bulle depuis le point à commenter. Accès direct depuis la barre de floutage.
 - **Vidéo MP4.** Cadrez une fenêtre avec Smart Select. Enregistrez le son du système, le micro ou les deux, affichez ou masquez le pointeur et faites une pause au besoin.
 - **Outils pratiques.** Relevez une couleur HEX à la loupe, définissez les raccourcis par mode et choisissez le format des noms de fichiers.
 
-**Astuce :** répétez le geste jusqu’à **cinq fois** pour accentuer le flou. Réglez la taille du pinceau en mode **Manual**. Dans **Paramètres → OCR**, choisissez des mots ou des blocs, un flou lisse ou une pixellisation (4, 8, 12 ou 16 px).
+**Astuce :** répétez le geste jusqu’à **cinq fois** pour accentuer le flou. Réglez la taille du pinceau en mode **Manual text blur**. Dans **Paramètres → OCR**, choisissez des mots ou des blocs, un flou lisse ou une pixellisation (4, 8, 12 ou 16 px).
 
 ## Aperçu de l'interface
 
@@ -108,9 +108,10 @@ Gratuit et open source, écrit en Rust. Un seul fichier EXE portable d’environ
 
 | Action | Résultat |
 | --- | --- |
-| **Unblur** | Avant de terminer, passez le pinceau sur la zone floutée pour restaurer les pixels d’origine |
+| **Unblur text** | Avant de terminer, passez le pinceau sur la zone floutée pour restaurer les pixels d’origine |
+| **Blur image** | Masquer n’importe quelle zone. **Frame** trace un rectangle, **Brush** permet de peindre librement. **Unblur image** la rétablit sans toucher au texte flouté |
 | Glisser avec le bouton droit | Pinceau temporaire, retour au mode précédent au relâchement |
-| `Shift` + glisser en mode Auto | Masquer toute la zone, images et icônes comprises |
+| `Shift` + glisser en mode Auto text blur | Masquer toute la zone, images et icônes comprises |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Annuler / Rétablir |
 | `Enter` / `Esc` | Terminer / Abandonner |
 

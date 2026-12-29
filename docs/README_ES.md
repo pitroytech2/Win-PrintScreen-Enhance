@@ -64,14 +64,14 @@ Gratis y de código abierto. Escrito en Rust, con OCR sin conexión incluido en 
 ## Funciones principales
 
 - **Smart Select.** Un borde luminoso resalta la ventana bajo el puntero. Usa la rueda para elegir un panel o arrastra para delimitar un área, tanto en capturas como en grabaciones.
-- **Difuminado de texto con OCR.** Para ocultar tu correo al mostrar tu cuenta, activa el OCR antes de capturar. En **Auto**, arrastra sobre el área. Se difuminan las letras y cifras detectadas en lugar de cubrir también las imágenes y los iconos. Revisa el resultado antes de compartirlo y repasa el texto omitido con el botón derecho pulsado.
+- **Difuminado de texto con OCR.** Para ocultar tu correo al mostrar tu cuenta, activa el OCR antes de capturar. En **Auto text blur**, arrastra sobre el área. Se difuminan las letras y cifras detectadas en lugar de cubrir también las imágenes y los iconos. Revisa el resultado antes de compartirlo y repasa el texto omitido con el botón derecho pulsado.
 - **Varias ventanas en una imagen.** En Smart Select o Ventana, mantén pulsada Ctrl, selecciona las ventanas y pulsa Enter. Así puedes mostrar un error junto a la configuración con el resto del escritorio transparente.
 - **Esquinas redondeadas y sombras.** Elimina los restos de fondo en las esquinas, elige un fondo blanco o transparente y conserva o quita la sombra.
 - **Notas rápidas.** Rodea detalles, dibuja recuadros o trazos libres y arrastra desde un punto para añadir un globo de texto. También puedes acceder desde la barra de difuminado.
 - **Grabación en MP4.** Encuadra una ventana con Smart Select. Graba el audio del sistema, el micrófono o ambos, muestra u oculta el puntero y pausa cuando lo necesites.
 - **Utilidades.** Obtén colores HEX con la lupa, asigna atajos a cada modo y elige el formato de los nombres de archivo.
 
-**Consejo:** repasa el mismo texto hasta **cinco veces** para intensificar el efecto. Ajusta el tamaño del pincel en **Manual**. En **Configuración → OCR**, elige palabras o bloques y aplica desenfoque suave o pixelado (4, 8, 12 o 16 px).
+**Consejo:** repasa el mismo texto hasta **cinco veces** para intensificar el efecto. Ajusta el tamaño del pincel en **Manual text blur**. En **Configuración → OCR**, elige palabras o bloques y aplica desenfoque suave o pixelado (4, 8, 12 o 16 px).
 
 ## Capturas de la interfaz
 
@@ -108,9 +108,10 @@ Gratis y de código abierto. Escrito en Rust, con OCR sin conexión incluido en 
 
 | Acción | Resultado |
 | --- | --- |
-| **Unblur** | Pasa el pincel sobre la zona difuminada para restaurar los píxeles originales antes de terminar |
+| **Unblur text** | Pasa el pincel sobre la zona difuminada para restaurar los píxeles originales antes de terminar |
+| **Blur image** | Ocultar cualquier zona. Con **Frame** arrastras un rectángulo y con **Brush** pintas libremente. **Unblur image** la recupera sin tocar el texto difuminado |
 | Arrastrar con el botón derecho | Usar el pincel hasta soltar el botón y volver al modo anterior |
-| `Shift` + arrastrar en Auto | Cubrir toda el área, incluidas imágenes e iconos |
+| `Shift` + arrastrar en Auto text blur | Cubrir toda el área, incluidas imágenes e iconos |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Deshacer / Rehacer |
 | `Enter` / `Esc` | Finalizar / Cancelar |
 

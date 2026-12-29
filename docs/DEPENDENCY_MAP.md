@@ -48,7 +48,8 @@ flowchart TD
 | `annotations.rs` | fluent_gfx | capture_overlay, geometry, history |
 | `annotations/marks.rs` | annotations, fluent_gfx | annotations |
 | `capture_overlay/core_checks.rs` | capture_target | — |
-| `capture_overlay/eraser.rs` | config, text_blur | — |
+| `capture_overlay/blur_tray.rs` | eraser, i18n, toolbar | ocr_review, eraser, toolbar |
+| `capture_overlay/eraser.rs` | blur_tray, config, text_blur | — |
 | `capture_overlay/geometry.rs` | annotations | — |
 | `capture_overlay/history.rs` | annotations | — |
 | `capture_overlay/marks.rs` | annotations | — |

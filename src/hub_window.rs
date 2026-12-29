@@ -1651,7 +1651,7 @@ impl HubAppController {
                      vec![(if vi {"Từng từ"} else {"Words"},HubControlId::OcrBlock(false),!cfg.ocr_block),
                           (if vi {"Liền khối"} else {"Blocks"},HubControlId::OcrBlock(true),cfg.ocr_block)]),
                     ("\u{E80A}", if vi {"Kích thước pixel"} else {"Pixel size"},
-                     [0,4,8,12,16].into_iter().zip([if vi {"Mịn"} else {"Blur"},"4","8","12","16"])
+                     [0,4,8,12,16].into_iter().zip([if vi {"Mịn"} else {"Soft"},"4","8","12","16"])
                        .map(|(v,label)|(label,HubControlId::OcrPixel(v),cfg.ocr_pixel==v)).collect()),
                 ];
                 for (icon,title,items) in choices {
@@ -1694,12 +1694,12 @@ impl HubAppController {
                     ry += visible + self.sc(8);
                 }
                 let steps=if vi {[
-                    ("\u{E7C9}", "Có 2 chế độ chọn gồm Auto: Tự động làm mờ chữ. Tự xóa: Làm mờ bằng cọ."),
+                    ("\u{E7C9}", "Xóa chữ: kéo qua chữ hoặc dùng cọ. Làm mờ ảnh: kéo khung hoặc tô cọ."),
                     ("\u{E70F}", "Quét nhiều lần để tăng độ mờ (tối đa 5 lần)."),
                     ("\u{E7A7}", "Ctrl+Z hoàn tác   ·   Ctrl+Shift+Z làm lại."),
                     ("\u{E765}", "Enter hoàn tất   ·   Esc hủy."),
                 ]} else {[
-                    ("\u{E7C9}", "Two modes: Auto blurs text automatically. Manual lets you use a brush."),
+                    ("\u{E7C9}", "Text blur: drag over text or use the brush. Blur image: frame or brush."),
                     ("\u{E70F}", "Repeat to increase blur strength (up to 5 times)."),
                     ("\u{E7A7}", "Ctrl+Z Undo   ·   Ctrl+Shift+Z Redo."),
                     ("\u{E765}", "Enter Finish   ·   Esc Cancel."),

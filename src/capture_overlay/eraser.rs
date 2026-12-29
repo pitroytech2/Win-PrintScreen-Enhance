@@ -1,26 +1,8 @@
 use super::*;
+use super::blur_tray::{BlurMode, Item, Shown};
 use crate::text_blur::surface::{surface, Surface};
 
-pub(super) const BAR_DIP: i32 = 464 + toolbar::UNBLUR_DIP;
-const NOTES_DIP: i32 = 140;
-const GAP_DIP: i32 = 12;
-const SLIDER_DIP: i32 = 124;
-pub(super) fn fitted_scale(mon: RECT, scale: f32) -> f32 {
-    toolbar::bar_scale(mon, scale).min((mon.right - mon.left).max(1) as f32 / (BAR_DIP + 16) as f32)
-}
-pub(super) fn bar_dip(manual: bool) -> i32 {
-    if manual {
-        BAR_DIP
-    } else {
-        BAR_DIP - SLIDER_DIP
-    }
-}
-fn units(bar: RECT, manual: bool, dip: i32) -> i32 {
-    let width = bar_dip(manual);
-    ((bar.right - bar.left) * dip + width / 2) / width
-}
-
-// Auto, Manual and Unblur are mutually exclusive. The tray is drawn only in the
+// The tray is drawn only in the
 // overlay's back buffer, never in the capture. Tab moves a floating tray.
 fn layout(
     mon: RECT,
@@ -29,26 +11,32 @@ fn layout(
     s: f32,
     hint: bool,
     flip: bool,
-    manual: bool,
+    shown: Shown,
 ) -> (Option<RECT>, RECT) {
     let px = |v: f32| (v * s).round() as i32;
     let gap = px(7.);
     let available = (mon.right - mon.left - 2 * gap).max(2);
-    let bw = px(bar_dip(manual) as f32).min(available);
+    let bw = px(shown.dip() as f32).min(available);
     let bh = px(toolbar::BAR_HEIGHT as f32);
     let hh = px(23.);
     let show = hint && w <= available && mon.bottom - mon.top >= hh + bh + 3 * gap;
-    let width = if show { w.max(bw) } else { bw };
+    // Centre the hint and the bar without its Snipping Tool button.
+    let tail = bw * shown.tail_dip() / shown.dip();
+    let main = bw - tail;
+    let before = if show { w.max(main) } else { main } / 2;
+    let after = before.max(main - main / 2 + tail);
     let height = if show { hh + gap + bh } else { bh };
     let full = (area.right - area.left) * 10 >= (mon.right - mon.left) * 9
         && (area.bottom - area.top) * 10 >= (mon.bottom - mon.top) * 9;
     let outside = if full || flip {
         None
     } else {
-        place_hint(mon, area, width, height, gap)
+        place_hint(mon, area, (before, after), height, gap)
     };
     let group = outside.unwrap_or_else(|| {
-        let left = (mon.left + mon.right - width) / 2;
+        let width = before + after;
+        let last = (mon.right - width).max(mon.left);
+        let left = ((mon.left + mon.right) / 2 - before).clamp(mon.left, last);
         let top = if flip {
             mon.top + gap
         } else {
@@ -61,7 +49,8 @@ fn layout(
             bottom: top + height,
         }
     });
-    let left = (group.left + group.right - bw) / 2;
+    let center = group.left + before;
+    let left = center - main / 2;
     let bar = RECT {
         left,
         right: left + bw,
@@ -70,8 +59,10 @@ fn layout(
     };
     (
         show.then_some(RECT {
+            left: center - before,
+            right: center + before,
             top: group.bottom - hh,
-            ..group
+            bottom: group.bottom,
         }),
         bar,
     )
@@ -82,63 +73,6 @@ pub(super) fn grip(bar: RECT) -> RECT {
         right: bar.left + (bar.bottom - bar.top) * 4 / 5,
         ..bar
     }
-}
-
-// Shared bounds for hit testing, track and both mode tabs.
-pub(super) fn notes(bar: RECT, manual: bool) -> RECT {
-    RECT {
-        left: bar.right - units(bar, manual, NOTES_DIP),
-        ..bar
-    }
-}
-pub(super) fn slider(bar: RECT, manual: bool) -> RECT {
-    let right = notes(bar, manual).left - units(bar, manual, GAP_DIP);
-    RECT {
-        left: right
-            - if manual {
-                units(bar, manual, SLIDER_DIP)
-            } else {
-                0
-            },
-        right,
-        ..bar
-    }
-}
-pub(super) fn unblur_tab(bar: RECT, manual: bool) -> RECT {
-    let right = slider(bar, manual).left;
-    RECT {
-        left: right - units(bar, manual, toolbar::UNBLUR_DIP),
-        right,
-        ..bar
-    }
-}
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Mode {
-    Auto,
-    Manual,
-    Unblur,
-}
-pub(super) fn mode_split(bar: RECT, manual: bool) -> i32 {
-    let left = grip(bar).right;
-    left + (unblur_tab(bar, manual).left - left) * 46 / 100
-}
-fn track(bar: RECT) -> (i32, i32) {
-    let h = bar.bottom - bar.top;
-    let start = slider(bar, true).left + h / 3;
-    (start, (slider(bar, true).right - h * 4 / 3).max(start + 1))
-}
-
-pub(super) fn hit(bar: RECT, manual: bool, p: POINT) -> Option<Mode> {
-    if !pt_in_rect(p, &bar) || pt_in_rect(p, &grip(bar)) || p.x >= slider(bar, manual).left {
-        return None;
-    }
-    Some(if p.x >= unblur_tab(bar, manual).left {
-        Mode::Unblur
-    } else if p.x >= mode_split(bar, manual) {
-        Mode::Manual
-    } else {
-        Mode::Auto
-    })
 }
 
 // When OCR correctly rejects all the icons, don't let the local glyph
@@ -506,11 +440,17 @@ fn extract_inner(src: &[u8], area: RECT, rect: RECT, manual: bool) -> Option<Ink
 
 #[derive(Default)]
 pub(super) struct Tool {
-    pub manual: bool,
-    pub unblur: bool,
+    pub mode: BlurMode,
+    /// Where to return once there is no blurred text left to restore.
+    text_mode: BlurMode,
+    pub shown: Shown,
+    /// Paint or restore images with the round brush instead of a frame.
+    pub image_brush: bool,
+    /// Pixels under the current stroke of an unblur or image brush.
     pub(super) restore: Restored,
     pub resizing: bool,
-    pub pressing_notes: bool,
+    /// Button held down; it acts only when released over itself.
+    pub pressing: Option<Item>,
     radius_dip: Option<i32>,
     pub flip: bool,
     pub bar: RECT,
@@ -529,13 +469,72 @@ pub(super) struct Tool {
 impl Tool {
     const MIN: i32 = 4;
     const MAX: i32 = 32;
+    pub fn set_mode(&mut self, mode: BlurMode) {
+        if matches!(mode, BlurMode::Auto | BlurMode::Manual) {
+            self.text_mode = mode;
+        }
+        self.mode = mode;
+    }
+    pub fn shown(&self) -> Shown {
+        Shown {
+            brush: self.uses_brush(),
+            image: self.mode.image(),
+            ..self.shown
+        }
+    }
+    /// Show each unblur button only while its layer has something left to restore.
+    pub fn sync_blurred(&mut self, text: bool, image: bool) {
+        self.shown.text_blurred = text;
+        self.shown.image_blurred = image;
+        match self.mode {
+            BlurMode::Unblur if !text => self.mode = self.text_mode,
+            BlurMode::ImageUnblur if !image => self.mode = BlurMode::Image,
+            _ => {}
+        }
+    }
+    pub fn uses_brush(&self) -> bool {
+        match self.mode {
+            BlurMode::Auto => false,
+            BlurMode::Manual | BlurMode::Unblur => true,
+            BlurMode::Image | BlurMode::ImageUnblur => self.image_brush,
+        }
+    }
+    /// What the round brush does now. A right-drag always blurs text.
+    pub fn brush_mode(&self) -> BlurMode {
+        if self.uses_brush() && self.release != Some(WM_RBUTTONUP) {
+            self.mode
+        } else {
+            BlurMode::Manual
+        }
+    }
+    pub fn hit(&self, p: POINT) -> Option<Item> {
+        let items = self.shown().slots(self.bar).items;
+        items
+            .into_iter()
+            .find(|(_, r)| pt_in_rect(p, r))
+            .map(|(item, _)| item)
+    }
+    pub fn item_rect(&self, item: Item) -> Option<RECT> {
+        let items = self.shown().slots(self.bar).items;
+        items.into_iter().find(|(i, _)| *i == item).map(|(_, r)| r)
+    }
+    fn track(&self) -> (i32, i32) {
+        let r = self.item_rect(Item::Slider).unwrap_or(self.bar);
+        let h = r.bottom - r.top;
+        let start = r.left + h / 3;
+        (start, (r.right - h * 4 / 3).max(start + 1))
+    }
+    /// A pointer gesture is under way.
+    pub fn busy(&self) -> bool {
+        self.pressing.is_some() || self.resizing || self.drawing() || self.moving.is_some()
+    }
     pub fn radius(&self, scale: f32) -> i32 {
         (self.radius_dip.unwrap_or(10) as f32 * scale)
             .round()
             .max(1.) as i32
     }
     pub fn begin_resize(&mut self, p: POINT) -> bool {
-        if !self.manual || !pt_in_rect(p, &slider(self.bar, true)) {
+        if self.hit(p) != Some(Item::Slider) {
             return false;
         }
         self.resizing = true;
@@ -544,14 +543,14 @@ impl Tool {
         true
     }
     pub fn resize(&mut self, x: i32) {
-        let (lo, hi) = track(self.bar);
+        let (lo, hi) = self.track();
         self.radius_dip = Some(
             Self::MIN
                 + ((x.clamp(lo, hi) - lo) * (Self::MAX - Self::MIN) + (hi - lo) / 2) / (hi - lo),
         );
     }
     pub fn slider_positions(&self) -> (i32, i32, i32) {
-        let (lo, hi) = track(self.bar);
+        let (lo, hi) = self.track();
         let range = Self::MAX - Self::MIN;
         (
             lo,
@@ -561,7 +560,7 @@ impl Tool {
     }
 
     pub fn arrange(&mut self, mon: RECT, area: RECT, w: i32, s: f32, show: bool) {
-        let (mut hint, mut bar) = layout(mon, area, w, s, show, self.flip, self.manual);
+        let (mut hint, mut bar) = layout(mon, area, w, s, show, self.flip, self.shown());
         if let Some(anchor) = self.anchor {
             // Anchor by tray center so changes to the hint don't shift the buttons.
             let bounds = hint.unwrap_or(bar);
@@ -585,6 +584,9 @@ impl Tool {
     }
     // Dock against the toggle, shifting the entire group only if it would clip.
     pub fn dock(&mut self, mon: RECT, w: i32, h: i32) -> (i32, i32) {
+        if self.bar.right - self.bar.left + w + 8 > mon.right - mon.left {
+            return self.stack(mon, w, h);
+        }
         let b = self.bar;
         let top = (b.top + b.bottom - h) / 2;
         let dx = (mon.right - b.right - w - 4)
@@ -608,6 +610,25 @@ impl Tool {
             r.bottom += dy + lift;
         }
         (self.bar.right, top + dy)
+    }
+    /// Too wide side by side: the note toolbar goes below, with room for its color row.
+    fn stack(&mut self, mon: RECT, w: i32, h: i32) -> (i32, i32) {
+        const GAP: i32 = 8;
+        let within = |v: i32, size: i32, a: i32, b: i32| v.clamp(a + 4, (b - 4 - size).max(a + 4));
+        let (bar_w, bar_h) = (self.bar.right - self.bar.left, self.bar.bottom - self.bar.top);
+        let hint_h = self.hint.map_or(0, |r| r.bottom - r.top + GAP);
+        let below = bar_h + GAP + h + h + GAP;
+        let top = within(self.bar.top - hint_h, hint_h + below, mon.top, mon.bottom) + hint_h;
+        let left = within(self.bar.left, bar_w, mon.left, mon.right);
+        self.bar = RECT { left, top, right: left + bar_w, bottom: top + bar_h };
+        let center = left + bar_w / 2;
+        if let Some(r) = &mut self.hint {
+            let (width, height) = (r.right - r.left, r.bottom - r.top);
+            let x = within(center - width / 2, width, mon.left, mon.right);
+            let y = top - GAP - height;
+            *r = RECT { left: x, top: y, right: x + width, bottom: y + height };
+        }
+        (within(center - w / 2, w, mon.left, mon.right), top + bar_h + GAP)
     }
     pub fn handle(&self, p: POINT) -> bool {
         pt_in_rect(p, &grip(self.bar))
@@ -643,7 +664,7 @@ impl Tool {
         self.release.is_some()
     }
     pub fn restoring(&self) -> bool {
-        self.manual && self.unblur && self.release != Some(WM_RBUTTONUP)
+        self.brush_mode() == BlurMode::Unblur
     }
     pub fn restore_at(&mut self, p: POINT, radius: i32, area: RECT, masks: &[RECT]) {
         self.pointer = Some(p);
@@ -679,7 +700,7 @@ impl Tool {
         }
     }
     pub fn brushing(&self) -> bool {
-        self.manual || self.drawing()
+        self.uses_brush() || self.drawing()
     }
     pub fn ends_brush(&self, msg: u32) -> bool {
         self.release == Some(msg)
@@ -692,7 +713,7 @@ impl Tool {
             })
     }
     pub fn cancel(&mut self) {
-        self.pressing_notes = false;
+        self.pressing = None;
         self.resizing = false;
         self.release = None;
         self.last = None;
@@ -1024,47 +1045,26 @@ mod tests {
     fn two_modes_fit_below_hint_or_move_out_of_the_way() {
         let mon = rect(0, 0, 1483, 945);
         let area = rect(67, 58, 1301, 802);
-        let (hint, bar) = layout(mon, area, 785, 1.5, true, false, true);
+        let shown = Shown { brush: true, ..Default::default() };
+        let (hint, bar) = layout(mon, area, 785, 1., true, false, shown);
         assert!(hint.unwrap().top >= bar.bottom && hint.unwrap().bottom < 945);
-        assert_eq!(
-            hit(
-                bar,
-                true,
-                POINT {
-                    x: bar.left + 60,
-                    y: bar.top + 5
-                }
-            ),
-            Some(Mode::Auto)
-        );
-        assert_eq!(
-            hit(
-                bar,
-                true,
-                POINT {
-                    x: slider(bar, true).left - 15,
-                    y: bar.top + 5
-                }
-            ),
-            Some(Mode::Unblur)
-        );
-        let (_, a) = layout(mon, mon, 785, 1.5, true, false, true);
-        let (_, b) = layout(mon, mon, 785, 1.5, true, true, true);
+        let (_, a) = layout(mon, mon, 785, 1., true, false, shown);
+        let (_, b) = layout(mon, mon, 785, 1., true, true, shown);
         assert!(a.top > b.bottom);
         assert!(a.bottom > mon.bottom - 90);
         let mut tool = Tool::default();
-        tool.arrange(mon, mon, 760, 1.5, true);
+        tool.arrange(mon, mon, 760, 1., true);
         let h = tool.hint.unwrap();
         assert!(tool.begin_move(POINT {
             x: h.left + 10,
             y: h.top + 10
         }));
         tool.move_to(POINT { x: -200, y: -500 });
-        tool.arrange(mon, mon, 760, 1.5, true);
+        tool.arrange(mon, mon, 760, 1., true);
         assert!(tool.hint.unwrap().left >= 0 && tool.hint.unwrap().top >= 0);
         assert!(tool.hint.unwrap().top >= tool.bar.bottom);
         tool.move_to(POINT { x: 2500, y: 2200 });
-        tool.arrange(mon, mon, 760, 1.5, true);
+        tool.arrange(mon, mon, 760, 1., true);
         assert!(tool.hint.unwrap().right <= mon.right && tool.bar.bottom <= mon.bottom);
         assert!(tool.pending.is_empty() && !tool.drawing());
         tool.moving = None;
@@ -1072,7 +1072,7 @@ mod tests {
             x: tool.bar.left + 5,
             y: tool.bar.top + 12
         }));
-        assert!(!tool.manual);
+        assert_eq!(tool.mode, BlurMode::Auto);
     }
 
     #[test]
@@ -1102,6 +1102,8 @@ mod tests {
                     source: src.clone(),
                     words: vec![glyph],
                     masked: vec![],
+                    image_masked: vec![],
+                    soft: vec![],
                     redo: vec![],
                     sweeps: vec![],
                     tool: Tool::default(),
@@ -1214,6 +1216,8 @@ fn manual_review_fixture() {
                 source: crop.clone(),
                 words: words.clone(),
                 masked: vec![],
+                image_masked: vec![],
+                soft: vec![],
                 redo: vec![],
                 sweeps: vec![],
                 tool,
@@ -1409,6 +1413,8 @@ fn manual_bridge_without_ocr_previews_and_undoes_as_one_stroke() {
             source: source.clone(),
             words: vec![],
             masked: vec![],
+            image_masked: vec![],
+            soft: vec![],
             redo: vec![],
             sweeps: vec![],
             tool: Tool::default(),
@@ -1474,6 +1480,8 @@ fn manual_matches_auto_on_button_text() {
         source: src.clone(),
         words,
         masked: vec![],
+        image_masked: vec![],
+        soft: vec![],
         redo: vec![],
         sweeps: vec![],
         tool: Tool::default(),
@@ -1513,142 +1521,6 @@ fn manual_matches_auto_on_button_text() {
         r.apply(&mut frame, 1243);
         assert!(frame == src);
         println!("parity {pixel}: {picked:?}");
-    }
-}
-
-#[test]
-fn brush_slider_scales_clamps_and_never_selects_a_mode() {
-    let mon = RECT {
-        left: 0,
-        top: 0,
-        right: 1440,
-        bottom: 900,
-    };
-    for scale in [1., 1.5, 2.] {
-        let mut tool = Tool::default();
-        tool.arrange(mon, mon, 600, scale, true);
-        let auto = tool.bar;
-        let hidden = slider(auto, false);
-        assert_eq!(hidden.left, hidden.right);
-        assert_eq!(
-            hit(
-                auto,
-                false,
-                POINT {
-                    x: hidden.left - 10,
-                    y: auto.top + 5
-                }
-            ),
-            Some(Mode::Unblur)
-        );
-        assert_eq!(
-            hit(
-                auto,
-                false,
-                POINT {
-                    x: notes(auto, false).left + 5,
-                    y: auto.top + 5
-                }
-            ),
-            None
-        );
-        tool.manual = true;
-        tool.arrange(mon, mon, 600, scale, true);
-        assert_eq!(
-            tool.bar.right - tool.bar.left - (auto.right - auto.left),
-            (SLIDER_DIP as f32 * scale).round() as i32
-        );
-        let track = slider(tool.bar, true);
-        let y = track.top + 10;
-        assert_eq!(tool.radius(scale), (10. * scale).round() as i32);
-        assert!(!tool.begin_resize(POINT {
-            x: track.left - 10,
-            y
-        }));
-        assert!(tool.begin_resize(POINT {
-            x: track.left + 1,
-            y
-        }));
-        assert_eq!(
-            hit(
-                tool.bar,
-                true,
-                POINT {
-                    x: track.left + 1,
-                    y
-                }
-            ),
-            None
-        );
-        assert_eq!(tool.radius(scale), (4. * scale).round() as i32);
-        tool.resize(track.right + 500);
-        assert_eq!(tool.radius(scale), (32. * scale).round() as i32);
-        tool.cancel();
-        tool.manual = false;
-        tool.arrange(mon, mon, 600, scale, true);
-        assert!(!tool.begin_resize(POINT {
-            x: track.left + 1,
-            y
-        }));
-        assert_eq!(tool.radius(scale), (32. * scale).round() as i32);
-        assert!(!tool.resizing && !tool.drawing() && !tool.manual && tool.pending.is_empty());
-    }
-}
-
-#[test]
-fn compact_modes_and_notes_have_separate_targets() {
-    let mon = RECT {
-        left: 0,
-        top: 0,
-        right: 1440,
-        bottom: 900,
-    };
-    for scale in [1., 1.5, 2.] {
-        let (_, bar) = layout(mon, mon, 700, scale, true, false, true);
-        let edit = notes(bar, true);
-        let p = POINT {
-            x: (edit.left + edit.right) / 2,
-            y: (bar.top + bar.bottom) / 2,
-        };
-        assert_eq!(hit(bar, true, p), None);
-        assert_eq!(
-            hit(
-                bar,
-                true,
-                POINT {
-                    x: unblur_tab(bar, true).left - 5,
-                    ..p
-                }
-            ),
-            Some(Mode::Manual)
-        );
-        assert!(edit.left - slider(bar, true).right >= (11. * scale) as i32);
-        assert!(edit.right - edit.left >= (128. * scale) as i32);
-        assert!(slider(bar, true).right - slider(bar, true).left >= (115. * scale) as i32);
-        assert!(!pt_in_rect(p, &grip(bar)));
-        assert!(unblur_tab(bar, true).left - grip(bar).right < (190. * scale) as i32);
-        assert_eq!(
-            hit(
-                bar,
-                true,
-                POINT {
-                    x: slider(bar, true).left - 4,
-                    ..p
-                }
-            ),
-            Some(Mode::Unblur)
-        );
-        assert_eq!(
-            hit(
-                bar,
-                true,
-                POINT {
-                    x: grip(bar).right + 4,
-                    ..p
-                }
-            ),
-            Some(Mode::Auto)
-        );
     }
 }
 
@@ -1769,6 +1641,8 @@ fn smart_brush_real_gaps() {
                     source: src.clone(),
                     words,
                     masked: vec![],
+                    image_masked: vec![],
+                    soft: vec![],
                     redo: vec![],
                     sweeps: vec![],
                     tool: Tool::default(),
@@ -1789,7 +1663,7 @@ fn smart_brush_real_gaps() {
                 let mut frame = src.clone();
                 r.apply(&mut frame, w);
                 let before = frame.clone();
-                r.tool.manual = release == WM_LBUTTONUP;
+                r.tool.set_mode(if release == WM_LBUTTONUP { BlurMode::Manual } else { BlurMode::Auto });
                 r.tool.start_brush(release);
                 for x in (x0 + 2..x1).step_by(4) {
                     r.erase_at(
@@ -1940,28 +1814,4 @@ fn v3_button_edges() {
         }
     }
     assert_eq!(bad, 0);
-}
-
-#[test]
-fn unblur_label_has_room_in_both_modes() {
-    let mon = RECT {
-        left: 0,
-        top: 0,
-        right: 2400,
-        bottom: 1200,
-    };
-    for manual in [true, false] {
-        for scale in [1., 1.5, 2.] {
-            let (_, bar) = layout(mon, mon, 600, scale, true, false, manual);
-            let tab = unblur_tab(bar, manual);
-            assert!(tab.right - tab.left >= (80. * scale) as i32);
-            assert_eq!(tab.right, slider(bar, manual).left);
-            for x in [tab.left + 2, tab.right - 2] {
-                assert_eq!(
-                    hit(bar, manual, POINT { x, y: tab.top + 4 }),
-                    Some(Mode::Unblur)
-                );
-            }
-        }
-    }
 }

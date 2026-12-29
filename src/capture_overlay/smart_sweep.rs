@@ -4,6 +4,10 @@ use std::time::Instant;
 pub(super) struct Sweep {
     pub rect: RECT,
     pub manual: bool,
+    /// Belongs to the image layer; text tools never touch it.
+    pub image: bool,
+    /// Brushed part of the image layer; empty when `rect` is a whole frame.
+    pub(super) shape: Restored,
     pub extra: Vec<RECT>,
     pub brush_words: Vec<RECT>,
     pub(super) restore: Restored,
@@ -13,6 +17,8 @@ impl Sweep {
         Self {
             rect,
             manual: false,
+            image: false,
+            shape: Default::default(),
             extra: vec![],
             brush_words: vec![],
             restore: Default::default(),
@@ -134,6 +140,7 @@ impl Drag {
         (rect.right > rect.left && rect.bottom > rect.top).then(|| {
             let mut sweep = Sweep::normal(rect);
             sweep.manual = self.force || self.smart();
+            sweep.image = self.force;
             sweep
         })
     }

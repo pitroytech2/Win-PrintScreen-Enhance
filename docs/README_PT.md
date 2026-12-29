@@ -64,14 +64,14 @@ Gratuito e de código aberto. Escrito em Rust, com OCR offline em um único EXE 
 ## Principais recursos
 
 - **Smart Select.** Uma borda iluminada destaca a janela sob o ponteiro. Use a roda do mouse para selecionar um painel ou arraste para definir a área, tanto em capturas quanto em gravações.
-- **Desfoque de texto com OCR.** Para ocultar seu e-mail ao mostrar a conta, ative o OCR antes da captura. Em **Auto**, arraste sobre a área. O recurso procura letras e números em vez de desfocar também as imagens e os ícones. Confira antes de compartilhar e use o botão direito para passar o pincel sobre o texto que restar.
+- **Desfoque de texto com OCR.** Para ocultar seu e-mail ao mostrar a conta, ative o OCR antes da captura. Em **Auto text blur**, arraste sobre a área. O recurso procura letras e números em vez de desfocar também as imagens e os ícones. Confira antes de compartilhar e use o botão direito para passar o pincel sobre o texto que restar.
 - **Várias janelas na mesma imagem.** Em Smart Select ou Janela, segure Ctrl, clique nas janelas e pressione Enter. Assim, é possível mostrar um erro e as configurações lado a lado, deixando o restante da área de trabalho transparente.
 - **Cantos arredondados e sombras.** Remova resíduos do fundo nos cantos, escolha um fundo branco ou transparente e mantenha ou remova a sombra.
 - **Notas rápidas.** Circule detalhes, desenhe retângulos ou à mão livre e arraste a partir de um ponto para adicionar um balão de texto. Acesse também pela barra de desfoque.
 - **Gravação em MP4.** Enquadre a janela com Smart Select. Grave o áudio do sistema, o microfone ou ambos, mostre ou oculte o ponteiro e pause quando precisar.
 - **Utilitários.** Obtenha cores HEX com a lupa, configure atalhos por modo e escolha o padrão dos nomes de arquivo.
 
-**Dica:** passe sobre o texto até **cinco vezes** para aumentar o desfoque. Ajuste o tamanho do pincel em **Manual**. Em **Configurações → OCR**, escolha palavras ou blocos e aplique desfoque suave ou pixelização (4, 8, 12 ou 16 px).
+**Dica:** passe sobre o texto até **cinco vezes** para aumentar o desfoque. Ajuste o tamanho do pincel em **Manual text blur**. Em **Configurações → OCR**, escolha palavras ou blocos e aplique desfoque suave ou pixelização (4, 8, 12 ou 16 px).
 
 ## Capturas da interface
 
@@ -108,9 +108,10 @@ Gratuito e de código aberto. Escrito em Rust, com OCR offline em um único EXE 
 
 | Ação | Resultado |
 | --- | --- |
-| **Unblur** | Antes de concluir, passe o pincel na área desfocada para restaurar os pixels originais |
+| **Unblur text** | Antes de concluir, passe o pincel na área desfocada para restaurar os pixels originais |
+| **Blur image** | Ocultar qualquer área. Use **Frame** para arrastar um retângulo ou **Brush** para pintar livremente. **Unblur image** restaura a área sem alterar o texto desfocado |
 | Arrastar com o botão direito | Usar o pincel temporariamente e voltar ao modo anterior ao soltar |
-| `Shift` + arrastar em Auto | Cobrir toda a área, incluindo imagens e ícones |
+| `Shift` + arrastar em Auto text blur | Cobrir toda a área, incluindo imagens e ícones |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Desfazer / Refazer |
 | `Enter` / `Esc` | Concluir / Cancelar |
 

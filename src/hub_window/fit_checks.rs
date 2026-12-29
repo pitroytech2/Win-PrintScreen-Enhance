@@ -139,7 +139,7 @@ fn hub_contact_sheet() {
         return;
     };
     for (n, client_h) in [725, 574].into_iter().enumerate() {
-        for (k, tab) in [HubTab::Hotkeys, HubTab::Screenshot, HubTab::Appearance].into_iter().enumerate() {
+        for (k, tab) in [HubTab::Ocr, HubTab::Screenshot, HubTab::Appearance].into_iter().enumerate() {
             with_hub(tab, client_h, true, |app| unsafe {
                 let screen = windows::Win32::Graphics::Gdi::GetDC(None);
                 let dc = CreateCompatibleDC(screen);

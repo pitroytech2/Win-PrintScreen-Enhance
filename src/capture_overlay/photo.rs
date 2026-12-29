@@ -178,7 +178,7 @@ impl Photo {
             // substitute unblurred high-resolution pixels under a mask.
             let v = self.view;
             for rect in review.masked_regions() {
-                let mut r = intersect_rect(&v, rect);
+                let mut r = intersect_rect(&v, &rect);
                 if r.left >= r.right || r.top >= r.bottom {
                     continue;
                 }

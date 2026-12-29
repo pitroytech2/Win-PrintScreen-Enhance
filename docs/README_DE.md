@@ -64,14 +64,14 @@ Kostenlos und quelloffen, in Rust geschrieben. Eine portable EXE-Datei mit rund 
 ## Hauptfunktionen
 
 - **Smart Select.** Ein leuchtender Rahmen markiert das Fenster unter dem Mauszeiger. Wählen Sie mit dem Mausrad einen Teilbereich oder ziehen Sie einen eigenen Rahmen auf. Das funktioniert für Bilder und Videos.
-- **Text per OCR unkenntlich machen.** Um etwa Ihre E-Mail-Adresse im Konto auszublenden, aktivieren Sie vor der Aufnahme OCR. Ziehen Sie im Modus **Auto** über den Bereich. Die Funktion erfasst erkannte Schrift und Zahlen, statt auch Bilder und Symbole flächig zu verwischen. Prüfen Sie das Ergebnis vor dem Teilen und übermalen Sie übersehene Stellen mit gedrückter rechter Maustaste.
+- **Text per OCR unkenntlich machen.** Um etwa Ihre E-Mail-Adresse im Konto auszublenden, aktivieren Sie vor der Aufnahme OCR. Ziehen Sie im Modus **Auto text blur** über den Bereich. Die Funktion erfasst erkannte Schrift und Zahlen, statt auch Bilder und Symbole flächig zu verwischen. Prüfen Sie das Ergebnis vor dem Teilen und übermalen Sie übersehene Stellen mit gedrückter rechter Maustaste.
 - **Mehrere Fenster in einem Bild.** Halten Sie bei Smart Select oder im Fenstermodus Strg gedrückt, klicken Sie etwa auf Fehlermeldung und Einstellungen und drücken Sie die Eingabetaste. Der übrige Desktop bleibt transparent.
 - **Runde Ecken und Schatten.** Entfernen Sie Hintergrundreste an Fensterecken. Wählen Sie einen weißen oder transparenten Hintergrund mit oder ohne Schatten.
 - **Schnellnotizen.** Kreisen Sie Details ein, zeichnen Sie Rahmen oder Freihandlinien und ziehen Sie Sprechblasen vom Bezugspunkt aus auf. Auch über die OCR-Leiste erreichbar.
 - **MP4-Aufnahme.** Wählen Sie mit Smart Select ein Fenster. Nehmen Sie Systemton, Mikrofon oder beides auf, blenden Sie den Zeiger ein oder aus und pausieren Sie bei Bedarf.
 - **Weitere Werkzeuge.** Lesen Sie HEX-Farben mit der Lupe aus, legen Sie Tastenkürzel pro Modus fest und wählen Sie das Dateinamensformat.
 
-**Tipp:** Bis zu **fünf Durchgänge** verstärken die Unschärfe. Unter **Manual** stellen Sie die Pinselgröße ein. **Einstellungen → OCR** bietet einzelne Wörter oder Textblöcke sowie Weichzeichnung oder Verpixelung (4, 8, 12 oder 16 px).
+**Tipp:** Bis zu **fünf Durchgänge** verstärken die Unschärfe. Unter **Manual text blur** stellen Sie die Pinselgröße ein. **Einstellungen → OCR** bietet einzelne Wörter oder Textblöcke sowie Weichzeichnung oder Verpixelung (4, 8, 12 oder 16 px).
 
 ## Programmoberfläche
 
@@ -108,9 +108,10 @@ Kostenlos und quelloffen, in Rust geschrieben. Eine portable EXE-Datei mit rund 
 
 | Aktion | Ergebnis |
 | --- | --- |
-| **Unblur** | Vor dem Abschließen über einen weichgezeichneten Bereich streichen, um die Originalpixel wiederherzustellen |
+| **Unblur text** | Vor dem Abschließen über einen weichgezeichneten Bereich streichen, um die Originalpixel wiederherzustellen |
+| **Blur image** | Beliebige Bereiche verdecken. Mit **Frame** ein Rechteck ziehen oder mit **Brush** frei malen. **Unblur image** stellt sie wieder her, unkenntlich gemachter Text bleibt unverändert |
 | Mit rechter Maustaste ziehen | Vorübergehend pinseln, beim Loslassen zum vorherigen Modus zurückkehren |
-| `Shift` + Ziehen im Modus Auto | Ganzen Bereich einschließlich Bildern und Symbolen verdecken |
+| `Shift` + Ziehen im Modus Auto text blur | Ganzen Bereich einschließlich Bildern und Symbolen verdecken |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Rückgängig / Wiederholen |
 | `Enter` / `Esc` | Abschließen / Abbrechen |
 

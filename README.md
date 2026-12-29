@@ -64,14 +64,14 @@ Blur text and add notes right on the screenshot. If you prefer the familiar Wind
 ## Key features
 
 - **Smart Select for screenshots and recordings.** A glowing outline follows the window under your pointer. Scroll to select a smaller pane or drag to define your own region.
-- **OCR text blur.** Sharing an account dashboard but want to hide your email? Turn on OCR before capturing. In **Auto**, drag across the whole area. The app targets detected text and numbers rather than blurring the entire image, including avatars and icons. Check the result before sharing and right-drag over any missed text.
+- **OCR text blur.** Sharing an account dashboard but want to hide your email? Turn on OCR before capturing. In **Auto text blur**, drag across the whole area. The app targets detected text and numbers rather than blurring the entire image, including avatars and icons. Check the result before sharing and right-drag over any missed text.
 - **Multiple windows in one screenshot.** Need to show an error dialog alongside your settings? In Smart Select or Window mode, hold `Ctrl`, click each window and press `Enter`. The surrounding desktop becomes transparent.
 - **Rounded corners and shadows.** Remove stray background pixels around Windows 11 corners, choose a white or transparent background, and keep or drop the window shadow.
 - **Quick notes.** Circle a detail, draw a box, sketch freehand or drag a speech bubble from the spot you want to explain. You can open Quick notes directly from the blur toolbar.
 - **MP4 recording.** Use Smart Select to frame a window. Record system audio, your microphone or both, toggle the pointer and pause as needed.
 - **Everyday tools.** Pick a HEX color with the magnifier, set a shortcut for each capture mode, and choose how saved files are named.
 
-**Tip:** Go over the same text up to **five times** for stronger blur. Choose **Manual** to resize the brush. In **Settings → OCR**, blur individual words or blocks of text and choose smooth blur or pixelation (4, 8, 12 or 16 px).
+**Tip:** Go over the same text up to **five times** for stronger blur. Choose **Manual text blur** to resize the brush. In **Settings → OCR**, blur individual words or blocks of text and choose smooth blur or pixelation (4, 8, 12 or 16 px).
 
 ## Screenshots
 
@@ -108,9 +108,10 @@ Blur text and add notes right on the screenshot. If you prefer the familiar Wind
 
 | Action | Result |
 | --- | --- |
-| **Unblur** | Brush over a blurred area to restore the original pixels before finishing |
+| **Unblur text** | Brush over a blurred area to restore the original pixels before finishing |
+| **Blur image** | Hide any area. Choose **Frame** to drag a rectangle or **Brush** to paint freely. **Unblur image** brings it back and leaves blurred text alone |
 | Right-drag | Use the brush temporarily; release to return to the previous mode |
-| `Shift` + drag in Auto | Mask the entire region, including images and icons |
+| `Shift` + drag in Auto text blur | Mask the entire region, including images and icons |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |
 | `Enter` / `Esc` | Finish / cancel |
 
