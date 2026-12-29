@@ -2,6 +2,43 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.1.1] - 2026-12-29
+
+### New Features
+
+- **Blur image:** Hide any part of a screenshot with a frame or a brush. **Unblur image** brings it back.
+
+### Improvements
+
+- New blur toolbar with clearer names, separate tools for text and images, and an **OK** button.
+- The unblur buttons appear only when there is something to restore, and each one affects only its own type of blur.
+- Added tooltips to the blur toolbar and made the English and Vietnamese wording consistent.
+- Slimmer Snipping Tool button, and toolbars are now centered on the selection.
+
+### Bug Fixes
+
+- Fixed an extra undo step after brushing over text that was already restored.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.1.1</b></summary>
+
+### Tính năng mới
+
+- **Làm mờ ảnh:** Che bất cứ chỗ nào trên ảnh chụp bằng khung hoặc cọ tô. **Bỏ mờ ảnh** để hiện lại.
+
+### Cải tiến
+
+- Thanh làm mờ mới: tên nút rõ hơn, tách riêng công cụ cho chữ và cho ảnh, có thêm nút **OK**.
+- Nút bỏ mờ chỉ hiện khi có chỗ cần khôi phục, và mỗi nút chỉ tác động lên đúng loại của mình.
+- Thêm chú thích khi rê chuột trên thanh làm mờ, thống nhất câu chữ tiếng Việt và tiếng Anh.
+- Nút Snipping Tool gọn hơn, thanh công cụ căn giữa theo vùng chọn.
+
+### Sửa lỗi
+
+- Sửa lỗi hoàn tác thừa một bước khi rê cọ qua chữ đã khôi phục.
+
+</details>
+
 ## [v1.1.0] - 2026-12-29
 
 ### New Features
