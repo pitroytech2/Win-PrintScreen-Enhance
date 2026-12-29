@@ -2,7 +2,9 @@ mod photo;
 mod ocr_review;
 use crate::capture_target::VideoRequest;
 mod toolbar;
+mod typing;
 mod geometry;
+mod marks;
 mod history;
 use history::AnnotationHistory;
 use geometry::apply_annot_rect_resize;
@@ -29,8 +31,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallWindowProcW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    DestroyWindow, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowTextW, KillTimer, LoadCursorW, RegisterClassExW, SendMessageW, SetCursor,
+    DestroyWindow, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, KillTimer, LoadCursorW, MoveWindow, RegisterClassExW, SendMessageW, SetCursor,
     SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     TrackPopupMenu, CREATESTRUCTW, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, ES_AUTOVSCROLL,
     ES_MULTILINE, GWLP_USERDATA, GWLP_WNDPROC, HWND_TOPMOST, IDC_ARROW, IDC_CROSS, IDC_HAND,
@@ -49,8 +50,8 @@ use crate::annotations::{
     draw_thinking_cloud_button_glyph, draw_trash_delete_glyph, map_crlf_utf16_sel_to_lf_bytes,
     measure_thinking_box_min_height, render_annotations_cached_onto_bgra,
     render_annotations_onto_bgra, smooth_freehand_points, AnnotResizeHandle, AnnotationHitKind,
-    AnnotationItem, AnnotationRenderCache, AnnotationTool, HighlightShape, ThinkingEditVisual,
-    HIGHLIGHT_COLOR_PRESETS, THINKING_CLOUD_STYLES,
+    draw_mark_glyph, AnnotationItem, AnnotationRenderCache, AnnotationTool, HighlightShape,
+    ThinkingEditVisual, ToolSizes, HIGHLIGHT_COLOR_PRESETS, MARKER_YELLOW, THINKING_CLOUD_STYLES,
 };
 
 use crate::config::{
@@ -87,8 +88,15 @@ const TIMER_RECORD_SWITCH: usize = 802;
 const TIMER_TOOLTIP_ANIM: usize = 803;
 const TIMER_CARET_BLINK: usize = 804;
 const TIMER_CLIPBOARD_SYNC: usize = 805;
-const EM_GETSEL_MSG: u32 = 0x00B0;
+/// Balloons wrap like the hidden EDIT. Plain text wraps only at the capture edge, so its
+/// EDIT must not wrap, or Home/End would stop at line breaks nobody sees.
+const BALLOON_EDIT_W: i32 = 260;
+const TEXT_EDIT_W: i32 = 32000;
 const EM_SETSEL_MSG: u32 = 0x00B1;
+#[cfg(test)]
+const EM_GETSEL_MSG: u32 = 0x00B0;
+#[cfg(test)]
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextLengthW, GetWindowTextW};
 const TOOLTIP_INITIAL_DELAY_MS: u64 = 380;
 const TOOLTIP_RESHOW_DELAY_MS: u64 = 95;
 pub const WM_APP_OVERLAY_FINISHED: u32 = 0x8010;
@@ -118,6 +126,8 @@ pub enum OverlayPhase {
     DrawingHighlight,
     DrawingFreehand,
     DrawingThinkingCloud,
+    DrawingLine,
+    PlacingNumber,
     InteractingAnnotation {
         idx: usize,
         kind: AnnotationHitKind,
@@ -158,7 +168,7 @@ enum PostBarBtnId {
     ToggleEditor,
     Shape(HighlightShape),
     Freehand,
-    Palette,
+    Tool(AnnotationTool),
     ToggleToolHighlight,
     ToggleToolThinking,
     UndoAnnotation,
@@ -179,6 +189,8 @@ enum PostBarBtnId {
 enum AnnotSubAction {
     SelectHighlightShape(HighlightShape),
     SelectHighlightFreehand,
+    SelectTool(AnnotationTool),
+    SelectSize(i32),
     SelectHighlightColor(u32),
     SelectThinkingStyle(usize),
     DeleteSelectedAnnotation,
@@ -343,7 +355,6 @@ pub struct OverlaySession {
     color_picker_active: bool,
     instant_ocr_mode: bool,
     notes_from_ocr: bool,
-    palette_open: bool,
     guide_start: u64,
     guide_edit: bool,
     guide_rect: RECT,
@@ -393,6 +404,10 @@ pub struct OverlaySession {
     annot_tool: AnnotationTool,
     highlight_shape: HighlightShape,
     highlight_rgb: u32,
+    marker_rgb: u32,
+    tool_sizes: ToolSizes,
+    wheel_rest: i32,
+    last_size_edit: Option<(usize, u64)>,
     thinking_style_idx: usize,
     annotations: Vec<AnnotationItem>,
     history: AnnotationHistory,
@@ -402,13 +417,18 @@ pub struct OverlaySession {
     annot_drag_origin_rect: RECT,
     annot_drag_origin_tail: POINT,
     annot_drag_origin_pts: Vec<POINT>,
+    annot_drag_origin_item: Option<AnnotationItem>,
     annot_subbar_rect: RECT,
-    annot_sub_divider_x: i32,
-    annot_sub_divider2_x: i32,
+    annot_sub_dividers: Vec<i32>,
+    annot_size_label: Option<(RECT, i32)>,
+    post_group_divider_x: i32,
     annot_sub_buttons: Vec<AnnotSubBtnBox>,
     hovered_annot_sub_idx: Option<usize>,
     annot_cache: AnnotationRenderCache,
     text_edit_hwnd: HWND,
+    /// Set only while the app is elevated and notes were typed.
+    note_input: Option<crate::note_input::NoteInput>,
+    note_input_failures: u8,
     composing_note: bool,
     orig_edit_wndproc: isize,
     caret_visible: bool,
@@ -568,7 +588,6 @@ impl OverlaySession {
                 color_picker_active: false,
                 instant_ocr_mode: ocr_default,
                 notes_from_ocr: false,
-                palette_open: false,
                 guide_start: overlay_now_ms(),
                 guide_edit: false,
                 guide_rect: RECT::default(),
@@ -621,6 +640,10 @@ impl OverlaySession {
                 annot_tool: AnnotationTool::None,
                 highlight_shape: HighlightShape::RoundedRect,
                 highlight_rgb: HIGHLIGHT_COLOR_PRESETS[0],
+                marker_rgb: MARKER_YELLOW,
+                tool_sizes: ToolSizes::default(),
+                wheel_rest: 0,
+                last_size_edit: None,
                 thinking_style_idx: 0,
                 annotations: Vec::new(),
                 history: AnnotationHistory::default(),
@@ -630,13 +653,17 @@ impl OverlaySession {
                 annot_drag_origin_rect: RECT::default(),
                 annot_drag_origin_tail: POINT::default(),
                 annot_drag_origin_pts: Vec::new(),
+                annot_drag_origin_item: None,
                 annot_subbar_rect: RECT::default(),
-                annot_sub_divider_x: 0,
-                annot_sub_divider2_x: 0,
+                annot_sub_dividers: Vec::new(),
+                annot_size_label: None,
+                post_group_divider_x: 0,
                 annot_sub_buttons: Vec::new(),
                 hovered_annot_sub_idx: None,
                 annot_cache: AnnotationRenderCache::new(),
                 text_edit_hwnd: HWND::default(),
+                note_input: None,
+                note_input_failures: 0,
                 composing_note: false,
                 orig_edit_wndproc: 0,
                 caret_visible: true,
@@ -983,8 +1010,8 @@ impl OverlaySession {
         self.post_divider3_x = 0;
         self.post_close_divider_x = 0;
         self.annot_subbar_rect = RECT::default();
-        self.annot_sub_divider_x = 0;
-        self.annot_sub_divider2_x = 0;
+        self.annot_sub_dividers.clear();
+        self.annot_size_label = None;
         self.annot_sub_buttons.clear();
         self.hovered_annot_sub_idx = None;
 
@@ -995,6 +1022,8 @@ impl OverlaySession {
                 | OverlayPhase::DrawingHighlight
                 | OverlayPhase::DrawingFreehand
                 | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber
                 | OverlayPhase::InteractingAnnotation { .. }
         ) {
             self.hovered_post_idx = None;
@@ -1026,7 +1055,7 @@ impl OverlaySession {
 
         let t = Tr(self.lang);
         let hl_mode = self.annot_tool.highlight_mode_code();
-        let hl_active = hl_mode > 0;
+        let hl_active = hl_mode > 0 || self.annot_tool.is_mark();
         let is_freehand = hl_mode == 2;
         let thk_active = self.annot_tool == AnnotationTool::ThinkingCloud;
         let gates: OverlayUiGates = compute_overlay_ui_gates(OverlayGateInput {
@@ -1242,17 +1271,17 @@ impl OverlaySession {
                 let div_gap = sc(7);
                 let lbl_hl = t.ov_btn_highlight(is_freehand);
                 let lbl_thk = t.ov_btn_thinking();
-                let lbl_copy = t.ov_btn_copy();
+                let lbl_ok = t.ov_btn_ok();
                 let lbl_save = t.ov_btn_save();
                 let lbl_retake = t.ov_btn_retake();
 
-                let (w_hl, w_thk, w_copy, w_save, w_redo, w_open) = unsafe {
+                let (w_hl, w_thk, w_ok, w_save, w_redo, w_open) = unsafe {
                     let hdc = GetDC(self.hwnd);
                     let f_txt = make_fluent_text_font(sc(13), FW_NORMAL.0 as i32);
                     let old = SelectObject(hdc, f_txt);
                     let hl = measure_text_px(hdc, lbl_hl) + sc(32);
                     let tk = measure_text_px(hdc, lbl_thk) + sc(32);
-                    let c = measure_text_px(hdc, lbl_copy) + sc(34);
+                    let c = measure_text_px(hdc, lbl_ok) + sc(34);
                     let sv = measure_text_px(hdc, lbl_save) + sc(34);
                     let rd = measure_text_px(hdc, lbl_retake) + sc(34);
                     let op = measure_text_px(hdc, "Snipping Tool") + sc(38);
@@ -1273,7 +1302,7 @@ impl OverlaySession {
                     + gap
                     + div_gap * 2
                     + 1
-                    + w_copy
+                    + w_ok
                     + gap
                     + w_save
                     + gap
@@ -1375,16 +1404,16 @@ impl OverlaySession {
                     rect: RECT {
                         left: x,
                         top: y0,
-                        right: x + w_copy,
+                        right: x + w_ok,
                         bottom: y1,
                     },
                     gate: gates.act_copy_only,
                     visual: PostBtnVisual::MacGhostText,
-                    glyph: "\u{E8C8}",
-                    text: lbl_copy,
+                    glyph: toolbar::OK_GLYPH,
+                    text: lbl_ok,
                     is_active_toggle: false,
                 });
-                x += w_copy + gap;
+                x += w_ok + gap;
 
                 self.post_buttons.push(PostBarBtnBox {
                     id: PostBarBtnId::SavePng,
@@ -1536,7 +1565,7 @@ impl OverlaySession {
                         gates.act_redo_annotation,
                         false,
                     ),
-                    (PostBarBtnId::CopyOnly, "\u{E8C8}", gates.act_copy_only, false),
+                    (PostBarBtnId::CopyOnly, toolbar::OK_GLYPH, gates.act_copy_only, false),
                     (PostBarBtnId::SavePng, "\u{E896}", gates.act_save_png, false),
                     (PostBarBtnId::Reselect, "\u{E722}", gates.act_reselect, false),
                 ] {
@@ -1718,7 +1747,7 @@ impl OverlaySession {
                 x += 1 + div_gap;
 
                 for (id, gl, gate) in [
-                    (PostBarBtnId::CopyOnly, "\u{E8C8}", gates.act_copy_only),
+                    (PostBarBtnId::CopyOnly, toolbar::OK_GLYPH, gates.act_copy_only),
                     (PostBarBtnId::SavePng, "\u{E896}", gates.act_save_png),
                     (PostBarBtnId::Reselect, "\u{E722}", gates.act_reselect),
                     (PostBarBtnId::Cancel, "\u{E711}", gates.act_cancel),
@@ -1768,16 +1797,14 @@ impl OverlaySession {
             }
         }
 
-        if !self.unified() || self.palette_open {
-            self.rebuild_annot_subbar_layout(&sel, &sel_mon);
-        }
+        self.rebuild_annot_subbar_layout(&sel, &sel_mon);
         self.update_hover_states();
     }
 
     fn rebuild_annot_subbar_layout(&mut self, sel: &RECT, sel_mon: &RECT) {
         self.annot_subbar_rect = RECT::default();
-        self.annot_sub_divider_x = 0;
-        self.annot_sub_divider2_x = 0;
+        self.annot_sub_dividers.clear();
+        self.annot_size_label = None;
         self.annot_sub_buttons.clear();
 
         if self.video_mode {
@@ -1794,10 +1821,7 @@ impl OverlaySession {
             true
         } else if self.annot_tool == AnnotationTool::ThinkingCloud {
             true
-        } else if matches!(
-            self.annot_tool,
-            AnnotationTool::HighlightShape | AnnotationTool::HighlightFreehand
-        ) {
+        } else if self.annot_tool != AnnotationTool::None {
             false
         } else if self.selected_annot_idx.is_some() {
             false
@@ -1823,19 +1847,47 @@ impl OverlaySession {
             0
         };
 
-        let total_w = if show_thinking_palette || self.unified() {
-            pad_x * 2 + dot_sz * 4 + gap * 3 + del_extra
+        let dots = if show_thinking_palette {
+            THINKING_CLOUD_STYLES.len()
         } else {
-            pad_x * 2 + shape_w * 3 + gap * 2 + sc(10) + 1 + dot_sz * 4 + gap * 3 + del_extra
+            HIGHLIGHT_COLOR_PRESETS.len()
+        } as i32;
+        let dots_w = dot_sz * dots + gap * (dots - 1);
+        let sizes = if show_thinking_palette {
+            &[][..]
+        } else {
+            crate::annotations::size_presets(self.focus_size().0)
         };
+        let (size_w, size_gap, value_w) = (sc(26), sc(2), sc(26));
+        let sizes_w = if sizes.is_empty() {
+            0
+        } else {
+            sc(8) + 1 + sc(8) + (size_w + size_gap) * sizes.len() as i32 + value_w
+        };
+        let tools_w = if show_thinking_palette || self.unified() {
+            0
+        } else {
+            let tools = 3 + AnnotationTool::MARKS.len() as i32;
+            shape_w * tools + gap * (tools - 1) + sc(10) + 1
+        };
+        let base_w = pad_x * 2 + tools_w + dots_w + sizes_w;
+        let total_w = base_w + del_extra;
 
-        let bar_cx = (self.post_bar_rect.left + self.post_bar_rect.right) / 2;
         let min_x = sel_mon.left + sc(8);
         let max_x = (sel_mon.right - total_w - sc(8)).max(min_x);
-        let sub_left = (bar_cx - total_w / 2).clamp(min_x, max_x);
+        let sub_left = if self.unified() {
+            // Center under the note tools, from the note switch to the line before Undo.
+            // The delete button is left out so the colors stay put when it appears.
+            let first = self.post_buttons.iter().find(|b| b.id == PostBarBtnId::ToggleEditor);
+            let left = first.map_or(self.post_bar_rect.left, |b| b.rect.left);
+            (left + self.post_divider_x) / 2 - base_w / 2
+        } else {
+            (self.post_bar_rect.left + self.post_bar_rect.right) / 2 - total_w / 2
+        }
+        .clamp(min_x, max_x);
 
         let bar_is_above_sel = self.post_bar_rect.bottom <= sel.top + sc(4);
-        let sub_top = if (self.notes_from_ocr || !bar_is_above_sel)
+        let sub_top = if (self.unified() || self.notes_from_ocr || !bar_is_above_sel)
             && self.post_bar_rect.bottom + sc(6) + sub_h <= sel_mon.bottom - sc(6)
         {
             self.post_bar_rect.bottom + sc(6)
@@ -1877,20 +1929,14 @@ impl OverlaySession {
             }
         } else {
             let selected_item = self.selected_annot_idx.and_then(|i| self.annotations.get(i));
-            let is_freehand_sel = match selected_item {
-                Some(AnnotationItem::FreehandStroke { .. }) => true,
-                Some(AnnotationItem::HighlightBox { .. }) => false,
-                _ => self.annot_tool == AnnotationTool::HighlightFreehand,
-            };
+            let focus = self.focus_tool();
             let active_shape = match selected_item {
                 Some(AnnotationItem::HighlightBox { shape, .. }) => *shape,
                 _ => self.highlight_shape,
             };
-            let active_rgb = match selected_item {
-                Some(AnnotationItem::HighlightBox { rgb, .. }) => *rgb,
-                Some(AnnotationItem::FreehandStroke { rgb, .. }) => *rgb,
-                _ => self.highlight_rgb,
-            };
+            let active_rgb = selected_item
+                .and_then(|it| it.rgb())
+                .unwrap_or_else(|| self.tool_rgb(self.annot_tool));
 
             if !self.unified() {
                 for sh in [HighlightShape::RoundedRect, HighlightShape::Ellipse] {
@@ -1902,7 +1948,7 @@ impl OverlaySession {
                             right: x + shape_w,
                             bottom: cy + sc(12),
                         },
-                        selected: !is_freehand_sel && active_shape == sh,
+                        selected: focus == AnnotationTool::HighlightShape && active_shape == sh,
                     });
                     x += shape_w + gap;
                 }
@@ -1914,10 +1960,23 @@ impl OverlaySession {
                         right: x + shape_w,
                         bottom: cy + sc(12),
                     },
-                    selected: is_freehand_sel,
+                    selected: focus == AnnotationTool::HighlightFreehand,
                 });
+                for tool in AnnotationTool::MARKS {
+                    x += shape_w + gap;
+                    self.annot_sub_buttons.push(AnnotSubBtnBox {
+                        action: AnnotSubAction::SelectTool(tool),
+                        rect: RECT {
+                            left: x,
+                            top: cy - sc(12),
+                            right: x + shape_w,
+                            bottom: cy + sc(12),
+                        },
+                        selected: focus == tool,
+                    });
+                }
                 x += shape_w + sc(5);
-                self.annot_sub_divider_x = x;
+                self.annot_sub_dividers.push(x);
                 x += 1 + sc(5);
 
             }
@@ -1934,11 +1993,32 @@ impl OverlaySession {
                 });
                 x += dot_sz + gap;
             }
+            if let Some(now) = self.focus_size().1.filter(|_| !sizes.is_empty()) {
+                x += sc(8) - gap;
+                self.annot_sub_dividers.push(x);
+                x += 1 + sc(8);
+                let row = |left: i32, w: i32| RECT {
+                    left,
+                    top: cy - sc(12),
+                    right: left + w,
+                    bottom: cy + sc(12),
+                };
+                for &value in sizes {
+                    self.annot_sub_buttons.push(AnnotSubBtnBox {
+                        action: AnnotSubAction::SelectSize(value),
+                        rect: row(x, size_w),
+                        selected: now == value,
+                    });
+                    x += size_w + size_gap;
+                }
+                self.annot_size_label = Some((row(x, value_w), now));
+                x += value_w + gap;
+            }
         }
 
         if has_selected_item {
             x = x - gap + sc(5);
-            self.annot_sub_divider2_x = x;
+            self.annot_sub_dividers.push(x);
             x += 1 + sc(5);
             self.annot_sub_buttons.push(AnnotSubBtnBox {
                 action: AnnotSubAction::DeleteSelectedAnnotation,
@@ -2003,6 +2083,13 @@ impl OverlaySession {
             }
         };
 
+        // The color and size row hangs under the main bar, so keep room for it.
+        let row_h = if self.unified() {
+            (38.0 * self.post_bar_scale).round() as i32
+        } else {
+            0
+        };
+        let bar_h = bar_h + row_h;
         let mut bar_top = sel.bottom + margin;
         if bar_top + bar_h + margin * 3 > mon.bottom {
             if sel.top - bar_h - margin >= mon.top + margin {
@@ -2016,6 +2103,7 @@ impl OverlaySession {
     }
 
     fn push_undo_snapshot(&mut self, prev: Vec<AnnotationItem>) {
+        self.last_size_edit = None;
         self.history.record(prev, &self.annotations);
     }
 
@@ -2026,6 +2114,8 @@ impl OverlaySession {
         self.history.clear();
         self.pending_pre_action_snapshot = None;
         self.annot_drag_origin_pts.clear();
+        self.annot_drag_origin_item = None;
+        self.last_size_edit = None;
         self.selected_annot_idx = None;
         self.editing_annot_idx = None;
         self.edit_sel_range = (0, 0);
@@ -2037,16 +2127,16 @@ impl OverlaySession {
 
     fn delete_annotation_at(&mut self, mut idx: usize) {
         if let Some(eidx) = self.editing_annot_idx {
+            if eidx == idx && self.annotations.get(idx).is_some_and(|it| it.is_blank_text()) {
+                // Committing drops an empty text mark without recording it.
+                self.commit_active_thinking_edit();
+                return;
+            }
             if eidx == idx {
                 self.editing_annot_idx = None;
                 self.edit_sel_range = (0, 0);
                 self.pending_pre_action_snapshot = None;
-                unsafe {
-                    let _ = KillTimer(self.hwnd, TIMER_CARET_BLINK);
-                    if !self.hwnd.0.is_null() {
-                        let _ = SetFocus(self.hwnd);
-                    }
-                }
+                self.leave_editor();
             } else {
                 let old_len = self.annotations.len();
                 self.commit_active_thinking_edit();
@@ -2085,11 +2175,7 @@ impl OverlaySession {
 
     fn start_editing_thinking_cloud(&mut self, idx: usize, select_all: bool) {
         if self.editing_annot_idx == Some(idx) && !select_all {
-            unsafe {
-                if !self.text_edit_hwnd.0.is_null() {
-                    let _ = SetFocus(self.text_edit_hwnd);
-                }
-            }
+            self.focus_editor();
             self.pull_text_from_edit_hwnd();
             return;
         }
@@ -2102,10 +2188,12 @@ impl OverlaySession {
         if self.pending_pre_action_snapshot.is_none() {
             self.pending_pre_action_snapshot = Some(self.annotations.clone());
         }
-        let Some(AnnotationItem::ThinkingCloud { text, .. }) = self.annotations.get(idx) else {
+        let Some(text) = self.annotations.get(idx).and_then(|it| it.note_text()) else {
             return;
         };
         let norm_len = text.len();
+        let is_text = self.annotations[idx].tool() == AnnotationTool::Text;
+        let edit_w = if is_text { TEXT_EDIT_W } else { BALLOON_EDIT_W };
         let initial_txt = text.replace('\n', "\r\n");
         self.selected_annot_idx = Some(idx);
         self.composing_note = false;
@@ -2122,6 +2210,7 @@ impl OverlaySession {
                     .encode_utf16()
                     .chain(std::iter::once(0))
                     .collect();
+                let _ = MoveWindow(self.text_edit_hwnd, -3200, -3200, edit_w, 90, false);
                 let _ = SetWindowTextW(self.text_edit_hwnd, PCWSTR(wide.as_ptr()));
                 let char_len = wide.len().saturating_sub(1);
                 if select_all && char_len > 0 {
@@ -2143,6 +2232,7 @@ impl OverlaySession {
             }
             let _ = SetTimer(self.hwnd, TIMER_CARET_BLINK, 500, None);
         }
+        self.open_note_input();
         self.rebuild_post_bar_layout();
         self.invalidate_full();
     }
@@ -2154,25 +2244,11 @@ impl OverlaySession {
         if self.text_edit_hwnd.0.is_null() {
             return;
         }
-        let (raw_txt, sel_s_u16, sel_e_u16) = unsafe {
-            let mut s_u32: u32 = 0;
-            let mut e_u32: u32 = 0;
-            let _ = SendMessageW(
-                self.text_edit_hwnd,
-                EM_GETSEL_MSG,
-                WPARAM(&mut s_u32 as *mut u32 as usize),
-                LPARAM(&mut e_u32 as *mut u32 as isize),
-            );
-            let len = GetWindowTextLengthW(self.text_edit_hwnd);
-            let txt = if len <= 0 {
-                String::new()
-            } else {
-                let mut buf = vec![0u16; (len as usize) + 2];
-                let copied = GetWindowTextW(self.text_edit_hwnd, &mut buf);
-                String::from_utf16_lossy(&buf[..(copied.max(0) as usize)])
-            };
-            (txt, s_u32 as usize, e_u32 as usize)
+        let Some(state) = (unsafe { crate::note_input::read_edit(self.editor()) }) else {
+            return;
         };
+        let raw_txt = String::from_utf16_lossy(&state.text);
+        let (sel_s_u16, sel_e_u16) = (state.sel.0 as usize, state.sel.1 as usize);
         let (normalized, sb, eb) =
             map_crlf_utf16_sel_to_lf_bytes(&raw_txt, sel_s_u16, sel_e_u16);
         self.edit_sel_range = (sb, eb);
@@ -2182,7 +2258,12 @@ impl OverlaySession {
         let mut new_bounds = RECT::default();
         if let Some(item) = self.annotations.get_mut(eidx) {
             old_bounds = item.visual_bounds_local(scale);
-            if let AnnotationItem::ThinkingCloud {
+            if let AnnotationItem::Text { text, .. } = item {
+                if *text != normalized {
+                    *text = normalized;
+                    self.fit_text_mark(eidx);
+                }
+            } else if let AnnotationItem::ThinkingCloud {
                 body_local, text, ..
             } = item
             {
@@ -2197,6 +2278,8 @@ impl OverlaySession {
                     }
                 }
             }
+        }
+        if let Some(item) = self.annotations.get(eidx) {
             new_bounds = item.visual_bounds_local(scale);
         }
         self.caret_visible = true;
@@ -2213,27 +2296,35 @@ impl OverlaySession {
     unsafe fn undo_while_editing(&mut self) {
         if is_vk_down(VK_SHIFT.0 as i32) {
             self.execute_post_action(PostBarBtnId::RedoAnnotation);
-        } else if self.text_edit_hwnd.0.is_null() || !undo_note_text(self.text_edit_hwnd) {
+        } else {
+            self.undo_note_or_mark();
+        }
+    }
+
+    /// Typed letters first, then the marks on the image.
+    unsafe fn undo_note_or_mark(&mut self) {
+        if self.text_edit_hwnd.0.is_null() || !crate::note_input::undo_edit(self.editor()) {
             self.execute_post_action(PostBarBtnId::UndoAnnotation);
         }
     }
 
     fn commit_active_thinking_edit(&mut self) {
-        if self.editing_annot_idx.is_none() {
+        let Some(eidx) = self.editing_annot_idx else {
             return;
-        }
+        };
         self.pull_text_from_edit_hwnd();
         self.editing_annot_idx = None;
         self.edit_sel_range = (0, 0);
-        unsafe {
-            let _ = KillTimer(self.hwnd, TIMER_CARET_BLINK);
-            if !self.hwnd.0.is_null() {
-                let _ = SetFocus(self.hwnd);
-            }
-        }
+        self.leave_editor();
         // Không tự động xóa ngầm Thinking Box khi chữ còn trống!
         // Nhờ đó người dùng thoải mái kéo góc chỉnh kích thước, đổi màu đám mây hoặc di chuyển hộp trước khi gõ chữ
         // mà không bao giờ bị mất hộp đột ngột (khi muốn xóa đã có sẵn nút [×], Delete/Backspace, [🗑] hoặc chuột phải).
+        // Chữ đặt thẳng lên ảnh thì khác: để trống là vô hình, nên bỏ luôn.
+        if self.annotations.get(eidx).is_some_and(|it| it.is_blank_text()) {
+            self.annotations.remove(eidx);
+            self.annot_cache.clear();
+            self.selected_annot_idx = None;
+        }
         if let Some(prev) = self.pending_pre_action_snapshot.take() {
             self.push_undo_snapshot(prev);
         }
@@ -2243,7 +2334,6 @@ impl OverlaySession {
     }
 
     fn handle_annot_sub_click(&mut self, action: AnnotSubAction) {
-        self.palette_open = false;
         self.restart_guide();
         if action == AnnotSubAction::DeleteSelectedAnnotation {
             if let Some(sidx) = self.selected_annot_idx {
@@ -2266,16 +2356,25 @@ impl OverlaySession {
                 }
             }
             if self.editing_annot_idx.is_some() {
-                unsafe {
-                    if !self.text_edit_hwnd.0.is_null() {
-                        let _ = SetFocus(self.text_edit_hwnd);
-                    }
-                }
+                self.focus_editor();
             }
             self.rebuild_post_bar_layout();
             self.schedule_adjust_clipboard_sync();
             self.invalidate_full();
             return;
+        }
+
+        match action {
+            AnnotSubAction::SelectTool(tool) => {
+                self.select_mark_tool(tool);
+                return;
+            }
+            AnnotSubAction::SelectHighlightColor(rgb) if self.recolor_open_text(rgb) => return,
+            AnnotSubAction::SelectSize(value) => {
+                self.apply_size(value);
+                return;
+            }
+            _ => {}
         }
 
         self.commit_active_thinking_edit();
@@ -2289,6 +2388,8 @@ impl OverlaySession {
                         self.annotations.get_mut(sidx)
                     {
                         *shape = sh;
+                    } else {
+                        self.selected_annot_idx = None;
                     }
                 }
             }
@@ -2297,16 +2398,7 @@ impl OverlaySession {
                 self.selected_annot_idx = None;
             }
             AnnotSubAction::SelectHighlightColor(rgb_val) => {
-                self.highlight_rgb = rgb_val;
-                if let Some(sidx) = self.selected_annot_idx {
-                    match self.annotations.get_mut(sidx) {
-                        Some(AnnotationItem::HighlightBox { rgb, .. })
-                        | Some(AnnotationItem::FreehandStroke { rgb, .. }) => {
-                            *rgb = rgb_val;
-                        }
-                        _ => {}
-                    }
-                }
+                self.apply_color(rgb_val);
             }
             AnnotSubAction::SelectThinkingStyle(st_idx) => {
                 self.thinking_style_idx = st_idx;
@@ -2318,7 +2410,9 @@ impl OverlaySession {
                     }
                 }
             }
-            AnnotSubAction::DeleteSelectedAnnotation => {}
+            AnnotSubAction::DeleteSelectedAnnotation
+            | AnnotSubAction::SelectTool(_)
+            | AnnotSubAction::SelectSize(_) => {}
         }
         self.push_undo_snapshot(before);
         self.rebuild_post_bar_layout();
@@ -2350,6 +2444,8 @@ impl OverlaySession {
                     | OverlayPhase::DrawingHighlight
                     | OverlayPhase::DrawingFreehand
                     | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber
                     | OverlayPhase::InteractingAnnotation { .. }
                     | OverlayPhase::PendingPress
                     | OverlayPhase::HandingOff
@@ -2393,7 +2489,11 @@ impl OverlaySession {
             let s = self.post_bar_scale;
             let sc = |px: i32| ((px as f32) * s).round() as i32;
             let bar = self.post_bar_rect;
-            let place_below = bar.bottom + sc(38) < self.vh;
+            // Do not cover the color row while there is room above the bar.
+            let row = self.annot_subbar_rect;
+            let row_below = self.unified() && row.bottom > row.top && row.top >= bar.bottom;
+            let place_below =
+                bar.bottom + sc(38) < self.vh && !(row_below && bar.top >= sc(41));
             let tip_y = if place_below {
                 bar.bottom + sc(7)
             } else {
@@ -2434,6 +2534,8 @@ impl OverlaySession {
                             Some(t.ov_shape_ellipse())
                         }
                         AnnotSubAction::SelectHighlightFreehand => Some(t.ov_shape_freehand()),
+                        AnnotSubAction::SelectTool(tool) => Some(marks::mark_name(self.lang, tool)),
+                        AnnotSubAction::SelectSize(_) => Some(self.size_tip()),
                         AnnotSubAction::DeleteSelectedAnnotation => {
                             Some(t.tip_delete_selected_annot())
                         }
@@ -2813,15 +2915,15 @@ impl OverlaySession {
                 return;
             }
 
-            if self.palette_open && !pt_in_rect(pt,&self.post_bar_rect) {
-                self.palette_open=false;
-                self.rebuild_post_bar_layout();
-                self.invalidate_full();
-                return;
-            }
             let guide_drag = self.unified() && pt_in_rect(pt,&self.guide_rect);
             if pt_in_rect(pt, &self.post_bar_rect) || guide_drag {
-                self.commit_active_thinking_edit();
+                // Undo commits by itself so it can tell when an empty text was cancelled.
+                let commits_later = self
+                    .hovered_post_idx
+                    .is_some_and(|i| self.post_buttons[i].id == PostBarBtnId::UndoAnnotation);
+                if !commits_later {
+                    self.commit_active_thinking_edit();
+                }
                 if let Some(pidx) = self.hovered_post_idx.filter(|_| !guide_drag) {
                     let btn = self.post_buttons[pidx].clone();
                     if btn.gate.enabled {
@@ -2863,7 +2965,7 @@ impl OverlaySession {
                     }
                 }
 
-                if let Some((idx, kind)) = hit_annot {
+                if let Some((mut idx, kind)) = hit_annot {
                     if kind == AnnotationHitKind::DeleteBadge {
                         self.delete_annotation_at(idx);
                         return;
@@ -2875,7 +2977,17 @@ impl OverlaySession {
                     // - Bấm vào Viền (`MoveBorder`) -> thoát chế độ gõ để chọn khung (nhấn Delete/Backspace xóa hộp ngay, không bao giờ tự mất hộp!).
                     if let Some(eidx) = self.editing_annot_idx {
                         if eidx != idx || kind == AnnotationHitKind::MoveBorder {
+                            let count = self.annotations.len();
                             self.commit_active_thinking_edit();
+                            if self.annotations.len() < count {
+                                // An empty text mark was dropped by the commit.
+                                if eidx == idx {
+                                    return;
+                                }
+                                if eidx < idx {
+                                    idx -= 1;
+                                }
+                            }
                         } else {
                             self.pull_text_from_edit_hwnd();
                         }
@@ -2886,6 +2998,7 @@ impl OverlaySession {
                             self.pending_pre_action_snapshot = Some(self.annotations.clone());
                         }
                         self.selected_annot_idx = Some(idx);
+                        self.annot_drag_origin_item = Some(self.annotations[idx].clone());
                         match &self.annotations[idx] {
                             AnnotationItem::HighlightBox { rect_local, .. } => {
                                 self.annot_drag_origin_rect = *rect_local;
@@ -2906,6 +3019,7 @@ impl OverlaySession {
                                 self.annot_drag_origin_tail = *tail_local;
                                 self.annot_drag_origin_pts.clear();
                             }
+                            _ => {}
                         }
                         self.phase = OverlayPhase::InteractingAnnotation { idx, kind };
                         unsafe {
@@ -2919,8 +3033,16 @@ impl OverlaySession {
             }
 
             // Nếu đang gõ chữ trong một Thinking Box mà bấm ra vùng trống bên ngoài -> chốt chữ trước khi vẽ mới!
-            if self.editing_annot_idx.is_some() {
+            if let Some(eidx) = self.editing_annot_idx {
+                let was_text = self
+                    .annotations
+                    .get(eidx)
+                    .is_some_and(|it| it.tool() == AnnotationTool::Text);
                 self.commit_active_thinking_edit();
+                if was_text && self.annot_tool == AnnotationTool::Text {
+                    // This click only ends the typing; the next one starts new text.
+                    return;
+                }
             }
 
             // Giữ `Ctrl + Click` trong lúc đang chọn để cộng thêm / bỏ bớt cửa sổ (chỉ khi bật công tắc và ở Smart Select / Cửa sổ)!
@@ -2950,6 +3072,10 @@ impl OverlaySession {
                 }
             }
 
+            if !self.video_mode && self.begin_mark(pt) {
+                return;
+            }
+
             if !self.video_mode {
                 // Chế độ 1 (mặc định ngay sau khi chụp): Khoanh khung chữ nhật bo góc / elip!
                 if self.annot_tool == AnnotationTool::HighlightShape {
@@ -2964,6 +3090,7 @@ impl OverlaySession {
                         },
                         shape: self.highlight_shape,
                         rgb: self.highlight_rgb,
+                        thick: self.tool_sizes.get(self.annot_tool),
                     });
                     self.phase = OverlayPhase::DrawingHighlight;
                     unsafe {
@@ -2975,12 +3102,17 @@ impl OverlaySession {
                 }
 
                 // Chế độ 2 (nhấn nút Khoanh lần nữa): Khoanh tự do theo nét kéo chuột!
-                if self.annot_tool == AnnotationTool::HighlightFreehand {
+                if matches!(
+                    self.annot_tool,
+                    AnnotationTool::HighlightFreehand | AnnotationTool::Marker
+                ) {
                     self.pending_pre_action_snapshot = Some(self.annotations.clone());
                     self.selected_annot_idx = None;
                     self.annotations.push(AnnotationItem::FreehandStroke {
                         pts_local: vec![pt],
-                        rgb: self.highlight_rgb,
+                        rgb: self.tool_rgb(self.annot_tool),
+                        thick: self.tool_sizes.get(self.annot_tool),
+                        marker: self.annot_tool == AnnotationTool::Marker,
                     });
                     self.phase = OverlayPhase::DrawingFreehand;
                     unsafe {
@@ -3171,6 +3303,8 @@ impl OverlaySession {
                 | OverlayPhase::DrawingHighlight
                 | OverlayPhase::DrawingFreehand
                 | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber
                 | OverlayPhase::InteractingAnnotation { .. }
         ) {
             let mut pb_dirty = inflate_rect(self.post_bar_rect, pad_bar, self.vw, self.vh);
@@ -3198,7 +3332,9 @@ impl OverlaySession {
         match self.phase {
             OverlayPhase::DrawingHighlight
             | OverlayPhase::DrawingFreehand
-            | OverlayPhase::DrawingThinkingCloud => {
+            | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber => {
                 self.annotations.last().map(|it| it.visual_bounds_local(s))
             }
             OverlayPhase::InteractingAnnotation { idx, .. } => {
@@ -3354,7 +3490,13 @@ impl OverlaySession {
                 if let Some(AnnotationItem::FreehandStroke { pts_local, .. }) =
                     self.annotations.last_mut()
                 {
-                    let add = match pts_local.last() {
+                    if is_vk_down(VK_SHIFT.0 as i32) {
+                        // Shift: một đoạn thẳng từ điểm nhấn, bám góc 45°.
+                        let end = crate::annotations::snap_45(self.press_local, clamped);
+                        *pts_local = vec![self.press_local, end];
+                        pts_local.dedup();
+                    }
+                    let add = !is_vk_down(VK_SHIFT.0 as i32) && match pts_local.last() {
                         Some(last) => {
                             let dx = clamped.x - last.x;
                             let dy = clamped.y - last.y;
@@ -3385,13 +3527,15 @@ impl OverlaySession {
                     *body_local = next_body;
                 }
             }
+            OverlayPhase::DrawingLine | OverlayPhase::PlacingNumber => self.drag_new_mark(clamped),
             OverlayPhase::InteractingAnnotation { idx, kind } => {
                 let dx = clamped.x - self.press_local.x;
                 let dy = clamped.y - self.press_local.y;
                 let s = self.post_bar_scale;
                 let orig_rc = self.annot_drag_origin_rect;
                 let orig_tail = self.annot_drag_origin_tail;
-                if let Some(item) = self.annotations.get_mut(idx) {
+                let moved = self.drag_existing_mark(idx, kind, clamped);
+                if let Some(item) = self.annotations.get_mut(idx).filter(|_| !moved) {
                     match (item, kind) {
                         (
                             AnnotationItem::HighlightBox { rect_local, .. },
@@ -3745,6 +3889,7 @@ impl OverlaySession {
                     self.schedule_adjust_clipboard_sync();
                 }
             }
+            OverlayPhase::DrawingLine | OverlayPhase::PlacingNumber => self.finish_new_mark(),
             OverlayPhase::DrawingThinkingCloud => {
                 let clamp_bounds = self.selection_local.unwrap_or(self.active_mon_local);
                 let final_body = compute_thinking_body_from_tip_drag(
@@ -3773,10 +3918,7 @@ impl OverlaySession {
                 self.phase = OverlayPhase::AdjustingSelection;
                 if kind == AnnotationHitKind::EditTextInterior
                     && moved_px <= 3
-                    && matches!(
-                        self.annotations.get(idx),
-                        Some(AnnotationItem::ThinkingCloud { .. })
-                    )
+                    && self.annotations.get(idx).is_some_and(|it| it.note_text().is_some())
                 {
                     if self.editing_annot_idx != Some(idx) {
                         self.pending_pre_action_snapshot = None;
@@ -3785,11 +3927,7 @@ impl OverlaySession {
                 } else if self.editing_annot_idx == Some(idx) {
                     // Vừa kéo thay đổi kích thước (`Resize`) hoặc chỉnh đuôi (`DragTailTip`) của Thinking Box đang gõ:
                     // Trả lại tiêu điểm bàn phím cho `text_edit_hwnd` ngay để người dùng gõ chữ tiếp liền mạch!
-                    unsafe {
-                        if !self.text_edit_hwnd.0.is_null() {
-                            let _ = SetFocus(self.text_edit_hwnd);
-                        }
-                    }
+                    self.focus_editor();
                     self.rebuild_post_bar_layout();
                     if moved_px > 0 {
                         self.schedule_adjust_clipboard_sync();
@@ -4004,7 +4142,6 @@ impl OverlaySession {
 
     fn enter_frozen_adjust_phase(&mut self) {
         self.restart_guide();
-        self.palette_open = false;
         self.phase = OverlayPhase::AdjustingSelection;
         self.glow_phase = 0.0;
         if !self.video_mode {
@@ -4077,19 +4214,20 @@ impl OverlaySession {
             if self.has_valid_selection() && self.review.is_none() { self.start_review(); }
             return;
         }
+        if matches!(btn_id, PostBarBtnId::UndoAnnotation | PostBarBtnId::RedoAnnotation)
+            && self.phase != OverlayPhase::AdjustingSelection
+        {
+            // Swapping the list under an unfinished drag would lose or duplicate marks.
+            return;
+        }
         self.restart_guide();
-        if btn_id != PostBarBtnId::Palette {self.palette_open=false;}
         match btn_id {
             PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual | PostBarBtnId::Unblur | PostBarBtnId::ToggleEditor => {
                 self.switch_to_blur(btn_id);
             }
             PostBarBtnId::Shape(shape) => self.handle_annot_sub_click(AnnotSubAction::SelectHighlightShape(shape)),
             PostBarBtnId::Freehand => self.handle_annot_sub_click(AnnotSubAction::SelectHighlightFreehand),
-            PostBarBtnId::Palette => {
-                self.palette_open=!self.palette_open;
-                self.rebuild_post_bar_layout();
-                self.invalidate_full();
-            }
+            PostBarBtnId::Tool(tool) => self.handle_annot_sub_click(AnnotSubAction::SelectTool(tool)),
             PostBarBtnId::ToggleToolHighlight => {
                 self.commit_active_thinking_edit();
                 // Luân chuyển 2 chế độ Khoanh: đang ở Khoanh khung -> nhấn lần nữa sang Khoanh tự do (và ngược lại)!
@@ -4106,6 +4244,7 @@ impl OverlaySession {
                 self.annot_tool = if self.annot_tool == AnnotationTool::ThinkingCloud {
                     AnnotationTool::HighlightShape
                 } else {
+                    self.prepare_note_input();
                     AnnotationTool::ThinkingCloud
                 };
                 self.selected_annot_idx = None;
@@ -4113,7 +4252,13 @@ impl OverlaySession {
                 self.invalidate_full();
             }
             PostBarBtnId::UndoAnnotation => {
+                // Undoing a text mark that is still empty only cancels that mark.
+                let count = self.annotations.len();
                 self.commit_active_thinking_edit();
+                if self.annotations.len() < count {
+                    return;
+                }
+                self.last_size_edit = None;
                 if self.history.undo(&mut self.annotations) {
                     self.annot_cache.clear();
                     self.selected_annot_idx = None;
@@ -4124,6 +4269,7 @@ impl OverlaySession {
             }
             PostBarBtnId::RedoAnnotation => {
                 self.commit_active_thinking_edit();
+                self.last_size_edit = None;
                 if self.history.redo(&mut self.annotations) {
                     self.annot_cache.clear();
                     self.selected_annot_idx = None;
@@ -4320,14 +4466,13 @@ impl OverlaySession {
         if let Some(eidx) = self.editing_annot_idx {
             if eidx == idx {
                 self.pull_text_from_edit_hwnd();
+                if self.annotations[idx].is_blank_text() {
+                    self.commit_active_thinking_edit();
+                    return;
+                }
                 self.editing_annot_idx = None;
                 self.edit_sel_range = (0, 0);
-                unsafe {
-                    let _ = KillTimer(self.hwnd, TIMER_CARET_BLINK);
-                    if !self.hwnd.0.is_null() {
-                        let _ = SetFocus(self.hwnd);
-                    }
-                }
+                self.leave_editor();
                 if let Some(prev) = self.pending_pre_action_snapshot.take() {
                     self.push_undo_snapshot(prev);
                 }
@@ -4347,10 +4492,7 @@ impl OverlaySession {
         self.rebuild_post_bar_layout();
         self.invalidate_full();
 
-        let is_thinking = matches!(
-            self.annotations.get(idx),
-            Some(AnnotationItem::ThinkingCloud { .. })
-        );
+        let is_thinking = self.annotations[idx].note_text().is_some();
         let has_multiple = self.annotations.len() > 1;
         let t = Tr(self.lang);
 
@@ -4431,7 +4573,9 @@ impl OverlaySession {
         match self.phase {
             OverlayPhase::DrawingHighlight
             | OverlayPhase::DrawingFreehand
-            | OverlayPhase::DrawingThinkingCloud => {
+            | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber => {
                 self.annotations.pop();
                 self.annot_cache.clear();
                 self.pending_pre_action_snapshot = None;
@@ -4439,8 +4583,16 @@ impl OverlaySession {
                 self.rebuild_post_bar_layout();
                 self.invalidate_full();
             }
-            OverlayPhase::InteractingAnnotation { .. } => {
-                if let Some(prev) = self.pending_pre_action_snapshot.take() {
+            OverlayPhase::InteractingAnnotation { idx, .. } => {
+                if self.editing_annot_idx.is_some() {
+                    // The pending snapshot predates this note, so restoring it would drop
+                    // the note while its editor is still open. Undo only the drag.
+                    if let (Some(item), Some(origin)) =
+                        (self.annotations.get_mut(idx), self.annot_drag_origin_item.clone())
+                    {
+                        *item = origin;
+                    }
+                } else if let Some(prev) = self.pending_pre_action_snapshot.take() {
                     self.annotations = prev;
                     self.annot_cache.clear();
                 }
@@ -4527,14 +4679,9 @@ impl OverlaySession {
             }
             unsafe {
                 if !self.text_edit_hwnd.0.is_null() {
-                    let _ = SetFocus(self.text_edit_hwnd);
+                    self.focus_editor();
                     if vk == 0x41 && is_vk_down(VK_CONTROL.0 as i32) {
-                        let _ = SendMessageW(
-                            self.text_edit_hwnd,
-                            EM_SETSEL_MSG,
-                            WPARAM(0),
-                            LPARAM(-1),
-                        );
+                        crate::note_input::select_all(self.editor());
                         self.pull_text_from_edit_hwnd();
                     }
                 }
@@ -4689,6 +4836,8 @@ impl OverlaySession {
             }
             self.refresh_hover_at_cursor();
             self.invalidate_full();
+        } else if !self.is_ctrl_multi_hover_active() {
+            self.wheel_size(delta);
         }
     }
 
@@ -4727,13 +4876,16 @@ impl OverlaySession {
                             | OverlayPhase::DraggingFreeform
                             | OverlayPhase::DrawingHighlight
                             | OverlayPhase::DrawingFreehand
-                            | OverlayPhase::DrawingThinkingCloud => IDC_CROSS,
+                            | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber => IDC_CROSS,
                             OverlayPhase::InteractingAnnotation { kind, .. } => match kind {
                                 AnnotationHitKind::DeleteBadge => IDC_HAND,
                                 AnnotationHitKind::MoveBorder
                                 | AnnotationHitKind::EditTextInterior => IDC_SIZEALL,
                                 AnnotationHitKind::Resize(rh) => annot_resize_to_cursor(rh),
-                                AnnotationHitKind::DragTailTip => IDC_HAND,
+                                AnnotationHitKind::DragTailTip
+                                | AnnotationHitKind::DragLineStart => IDC_HAND,
                             },
                             OverlayPhase::HandingOff => IDC_ARROW,
                             OverlayPhase::MovingOrResizing(h) => handle_to_cursor(h),
@@ -4782,7 +4934,8 @@ impl OverlaySession {
                                     match hit_k {
                                         AnnotationHitKind::DeleteBadge => IDC_HAND,
                                         AnnotationHitKind::Resize(rh) => annot_resize_to_cursor(rh),
-                                        AnnotationHitKind::DragTailTip => IDC_HAND,
+                                        AnnotationHitKind::DragTailTip
+                                        | AnnotationHitKind::DragLineStart => IDC_HAND,
                                         AnnotationHitKind::EditTextInterior => {
                                             if self.editing_annot_idx == Some(hit_idx) {
                                                 IDC_IBEAM
@@ -4798,6 +4951,10 @@ impl OverlaySession {
                                     handle_to_cursor(
                                         self.hit_test_selection_handles(self.cursor_local).unwrap(),
                                     )
+                                } else if !self.video_mode
+                                    && self.annot_tool == AnnotationTool::Text
+                                {
+                                    IDC_IBEAM
                                 } else if !self.video_mode
                                     && self.annot_tool != AnnotationTool::None
                                 {
@@ -4839,6 +4996,7 @@ impl OverlaySession {
             return;
         }
         self.closing = true;
+        self.note_input = None;
         self.clipboard_sync_pending = false;
         self.stop_glow_timer();
         unsafe {
@@ -5000,6 +5158,8 @@ impl OverlaySession {
                 | OverlayPhase::DrawingHighlight
                 | OverlayPhase::DrawingFreehand
                 | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber
                 | OverlayPhase::InteractingAnnotation { .. }
         );
 
@@ -5392,6 +5552,8 @@ impl OverlaySession {
                 | OverlayPhase::DrawingHighlight
                 | OverlayPhase::DrawingFreehand
                 | OverlayPhase::DrawingThinkingCloud
+                | OverlayPhase::DrawingLine
+                | OverlayPhase::PlacingNumber
                 | OverlayPhase::InteractingAnnotation { .. }
         ) && !self.post_buttons.is_empty()
         {
@@ -5404,7 +5566,7 @@ impl OverlaySession {
                 let sb_reach = inflate_rect(self.annot_subbar_rect, 24, self.vw, self.vh);
                 let sb_vis = intersect_rect(&clip, &sb_reach);
                 if sb_vis.right > sb_vis.left && sb_vis.bottom > sb_vis.top {
-                    self.draw_annot_subbar();
+                    self.draw_annot_subbar(hdc_back);
                 }
             }
         }
@@ -5806,15 +5968,16 @@ impl OverlaySession {
                     draw_v_divider(buf, vw, vh, self.post_divider_x, div_y0, div_y1, th.divider);
                     draw_v_divider(buf, vw, vh, self.post_divider2_x, div_y0, div_y1, th.divider);
                     draw_v_divider(buf, vw, vh, self.post_close_divider_x, div_y0, div_y1, th.divider);
+                    draw_v_divider(buf, vw, vh, self.post_group_divider_x, div_y0, div_y1, th.divider);
 
                     for (idx, b) in self.post_buttons.iter().enumerate() {
                         let is_hov = self.hovered_post_idx == Some(idx);
                         match b.visual {
                             PostBtnVisual::Win11IconBtn => {
-                                if b.id == PostBarBtnId::ToggleEditor {
+                                if b.id == PostBarBtnId::CopyOnly && b.gate.enabled {
+                                    toolbar::ok_fill(buf, vw, vh, b.rect, r5, is_hov);
+                                } else if b.id == PostBarBtnId::ToggleEditor {
                                 fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.accent, None);
-                            } else if b.id == PostBarBtnId::Palette && b.is_active_toggle {
-                                fill_round_rect_aa(buf, vw, vh, b.rect, r5, th.item_hover, None);
                             } else if b.is_active_toggle {
                                 toolbar::underline(buf, vw, vh, b.rect, s, th.accent_indicator);
                             } else if is_hov && b.gate.enabled {
@@ -5864,18 +6027,21 @@ impl OverlaySession {
                                 SelectObject(hdc, f_icon);
                                 continue;
                             }
+                            if b.id == PostBarBtnId::CopyOnly {
+                                SelectObject(hdc, f_txt);
+                                let ink = if b.gate.enabled { Rgba::rgb(255, 255, 255) } else { fg };
+                                toolbar::ok_button(hdc, b.rect, s, ink, b.text);
+                                SelectObject(hdc, f_icon);
+                                continue;
+                            }
                             if matches!(b.id, PostBarBtnId::BlurAuto | PostBarBtnId::BlurManual) {
                                 toolbar::blur_icon(hdc, self.back_dib.as_mut_slice(), vw, vh, b.rect, s, &th,
                                     b.id == PostBarBtnId::BlurManual);
                                 continue;
                             }
                             let (id, rect) = (b.id, b.rect);
-                            if matches!(id, PostBarBtnId::ToggleEditor | PostBarBtnId::Shape(_) | PostBarBtnId::Freehand | PostBarBtnId::Palette) {
+                            if matches!(id, PostBarBtnId::ToggleEditor | PostBarBtnId::Shape(_) | PostBarBtnId::Freehand | PostBarBtnId::Tool(_)) {
                                 self.editor_icon(id, rect, fg);
-                                if id == PostBarBtnId::Palette {
-                                    let arrow = RECT { left: rect.right - sc(20), right: rect.right - sc(5), ..rect };
-                                    toolbar::symbol(hdc, arrow, s, 13., fg, "\u{E70D}");
-                                }
                                 continue;
                             }
                             if b.id == PostBarBtnId::ToggleToolThinking {
@@ -5986,7 +6152,9 @@ impl OverlaySession {
                         let is_hov = self.hovered_post_idx == Some(idx);
                         match b.visual {
                             PostBtnVisual::MacGhostText => {
-                                if b.is_active_toggle {
+                                if b.id == PostBarBtnId::CopyOnly && b.gate.enabled {
+                                    toolbar::ok_fill(buf, vw, vh, b.rect, 6.0 * s, is_hov);
+                                } else if b.is_active_toggle {
                                     fill_round_rect_aa(
                                         buf,
                                         vw,
@@ -6471,7 +6639,7 @@ impl OverlaySession {
     }
 
     /// Thanh phụ chọn nhanh Hình dáng (`Khung chữ nhật` / `Khung elip`) & Bảng màu cho `Khoanh vùng` và `Thinking Box`.
-    fn draw_annot_subbar(&mut self) {
+    unsafe fn draw_annot_subbar(&mut self, hdc: HDC) {
         if self.video_mode || self.annot_sub_buttons.is_empty() {
             return;
         }
@@ -6519,27 +6687,8 @@ impl OverlaySession {
         let buf = self.back_dib.as_mut_slice();
         draw_soft_shadow(buf, vw, vh, sub_rc, rad, 12.0 * s, 3.0 * s, 40);
         fill_round_rect_aa(buf, vw, vh, sub_rc, rad, bg_col, Some((1.0, stroke_col)));
-        if self.annot_sub_divider_x > 0 {
-            draw_v_divider(
-                buf,
-                vw,
-                vh,
-                self.annot_sub_divider_x,
-                sub_rc.top + sc(7),
-                sub_rc.bottom - sc(7),
-                div_col,
-            );
-        }
-        if self.annot_sub_divider2_x > 0 {
-            draw_v_divider(
-                buf,
-                vw,
-                vh,
-                self.annot_sub_divider2_x,
-                sub_rc.top + sc(7),
-                sub_rc.bottom - sc(7),
-                div_col,
-            );
+        for &x in &self.annot_sub_dividers {
+            draw_v_divider(buf, vw, vh, x, sub_rc.top + sc(7), sub_rc.bottom - sc(7), div_col);
         }
 
         for (idx, sb) in self.annot_sub_buttons.iter().enumerate() {
@@ -6599,6 +6748,17 @@ impl OverlaySession {
                     }
                     draw_freehand_wave_glyph(buf, vw, vh, sb.rect, s, icon_fg);
                 }
+                AnnotSubAction::SelectTool(tool) => {
+                    let br = 5.0 * s;
+                    if sb.selected {
+                        let edge = Some((1.1, th.accent_indicator));
+                        fill_round_rect_aa(buf, vw, vh, sb.rect, br, active_card_bg, edge);
+                    } else if is_hov {
+                        fill_round_rect_aa(buf, vw, vh, sb.rect, br, hover_bg, None);
+                    }
+                    draw_mark_glyph(buf, vw, vh, sb.rect, s, icon_fg, self.marker_rgb, tool);
+                }
+                AnnotSubAction::SelectSize(_) => {} // Drawn below, together with its label.
                 AnnotSubAction::SelectHighlightColor(rgb_hex) => {
                     let cr = ((rgb_hex >> 16) & 0xFF) as u8;
                     let cg = ((rgb_hex >> 8) & 0xFF) as u8;
@@ -6708,6 +6868,7 @@ impl OverlaySession {
                 }
             }
         }
+        self.draw_size_controls(hdc, icon_fg, active_card_bg, hover_bg);
     }
 
     unsafe fn draw_win11_top_bar(&mut self, hdc: HDC, scale: f32) {
@@ -7326,18 +7487,26 @@ unsafe extern "system" fn overlay_wnd_proc(
             } else if sess.phase == OverlayPhase::AdjustingSelection
                 && !sess.video_mode
                 && (0..sess.annotations.len()).rev().any(|idx| {
-                    matches!(sess.annotations[idx], AnnotationItem::ThinkingCloud { .. })
+                    sess.annotations[idx].note_text().is_some()
                         && sess.annotations[idx]
                             .hit_test_for_context_menu(pt, sess.post_bar_scale)
                 })
             {
                 if let Some(cidx) = (0..sess.annotations.len()).rev().find(|&idx| {
-                    matches!(sess.annotations[idx], AnnotationItem::ThinkingCloud { .. })
+                    sess.annotations[idx].note_text().is_some()
                         && sess.annotations[idx]
                             .hit_test_for_context_menu(pt, sess.post_bar_scale)
                 }) {
                     sess.start_editing_thinking_cloud(cidx, true);
                 }
+            } else if sess.phase == OverlayPhase::AdjustingSelection
+                && !sess.video_mode
+                && matches!(sess.annot_tool, AnnotationTool::Text | AnnotationTool::Number)
+                && !pt_in_rect(pt, &sess.post_bar_rect)
+                && !pt_in_rect(pt, &sess.annot_subbar_rect)
+            {
+                // Two quick clicks place two marks; they must not finish the capture.
+                sess.on_lbutton_down(pt);
             } else if sess.has_valid_selection()
                 && !sess.pointer_over_top_chrome(pt)
                 && !pt_in_rect(pt, &sess.post_bar_rect)
@@ -7418,6 +7587,8 @@ unsafe extern "system" fn overlay_wnd_proc(
                         let _ = InvalidateRect(hwnd, Some(&d), false);
                     }
                 }
+            } else if wparam.0 == typing::TIMER_NOTE_INPUT {
+                sess.poll_note_input();
             } else if wparam.0 == TIMER_CARET_BLINK {
                 if let Some(eidx) = sess.editing_annot_idx {
                     sess.caret_visible = !sess.caret_visible;
@@ -7466,6 +7637,7 @@ unsafe extern "system" fn overlay_wnd_proc(
             let _ = KillTimer(hwnd, toolbar::TIMER_GUIDE);
             let _ = KillTimer(hwnd, TIMER_TOOLTIP_ANIM);
             let _ = KillTimer(hwnd, TIMER_CARET_BLINK);
+            let _ = KillTimer(hwnd, typing::TIMER_NOTE_INPUT);
             let _ = KillTimer(hwnd, TIMER_CLIPBOARD_SYNC);
             LRESULT(0)
         }
@@ -7509,18 +7681,6 @@ fn note_edit_changed(msg: u32) -> bool {
         | 0x010E | 0x010F | 0x0286) // IME end/composition/char
 }
 
-unsafe fn undo_note_text(edit: HWND) -> bool {
-    const EM_CANUNDO: u32 = 0x00C6;
-    const WM_UNDO: u32 = 0x0304;
-    const EM_EMPTYUNDOBUFFER: u32 = 0x00CD;
-    if SendMessageW(edit, EM_CANUNDO, WPARAM(0), LPARAM(0)).0 == 0 {
-        return false;
-    }
-    SendMessageW(edit, WM_UNDO, WPARAM(0), LPARAM(0));
-    SendMessageW(edit, EM_EMPTYUNDOBUFFER, WPARAM(0), LPARAM(0));
-    true
-}
-
 unsafe extern "system" fn annot_edit_subclass_proc(
     edit_hwnd: HWND,
     msg: u32,
@@ -7542,6 +7702,10 @@ unsafe extern "system" fn annot_edit_subclass_proc(
         0x010D => sess.composing_note = true, // WM_IME_STARTCOMPOSITION
         0x010E | 0x0008 => sess.composing_note = false, // end or focus lost
         _ => {}
+    }
+    if msg == WM_MOUSEWHEEL {
+        sess.on_mouse_wheel(((wparam.0 >> 16) & 0xFFFF) as i16);
+        return LRESULT(0);
     }
     if msg == WM_KEYDOWN && !sess.composing_note {
         let vk = wparam.0 as u32;
@@ -7767,9 +7931,9 @@ fn unicode_edit_accepts_vietnamese_and_yields_to_object_undo() {
         let mut buf = [0u16; 100];
         let len = GetWindowTextW(edit, &mut buf);
         let text = String::from_utf16_lossy(&buf[..len as usize]);
-        let undone = undo_note_text(edit);
+        let undone = crate::note_input::undo_edit(edit);
         let empty = GetWindowTextLengthW(edit) == 0;
-        let yields = !undo_note_text(edit);
+        let yields = !crate::note_input::undo_edit(edit);
         let _ = DestroyWindow(edit);
         assert_eq!(text, vi);
         assert!(undone && empty && yields);

@@ -249,6 +249,12 @@ impl Photo {
                         self.map_rect(body_local);
                         *tail_local = self.native(*tail_local);
                     }
+                    AnnotationItem::Line { from, to, .. } => {
+                        *from = self.native(*from);
+                        *to = self.native(*to);
+                    }
+                    AnnotationItem::Text { rect_local, .. } => self.map_rect(rect_local),
+                    AnnotationItem::Number { center, .. } => *center = self.native(*center),
                 }
             }
             let (dx, dy) = if ow > w as u32 && oh > h as u32 {

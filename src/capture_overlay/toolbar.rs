@@ -3,7 +3,9 @@ use super::*;
 pub(super) const BAR_HEIGHT: i32 = 34;
 // Reserve space for the wider layout in either mode so switching never changes DPI.
 pub(super) const UNBLUR_DIP: i32 = 84;
-const EDITOR_WIDTH: i32 = 26 + 13 * 36 + UNBLUR_DIP + 2 + 48 + 134 + 20 + 16 + 3 * 7;
+/// Tick plus "OK" on the button that copies the image and closes.
+const OK_DIP: i32 = 62;
+const EDITOR_WIDTH: i32 = 26 + 18 * 36 + UNBLUR_DIP + 2 + (OK_DIP - 34) + 134 + 20 + 16 + 4 * 7;
 pub(super) fn bar_scale(mon: RECT, scale: f32) -> f32 {
     scale.min(((mon.right - mon.left - 28) as f32 / EDITOR_WIDTH as f32).max(0.5))
 }
@@ -127,7 +129,15 @@ impl OverlaySession {
         }
         self.invalidate_full();
     }
-    fn guide_text(&self) -> &'static str {
+    fn guide_text(&self) -> String {
+        if !self.is_top_bar_visible() {
+            if let Some(hint) = self.mark_guide() {
+                return hint;
+            }
+        }
+        self.fixed_guide_text().into()
+    }
+    fn fixed_guide_text(&self) -> &'static str {
         let vi = self.lang == UiLang::Vi;
         let tr = |a: &'static str, b: &'static str| if vi { a } else { b };
         if self.is_top_bar_visible() {
@@ -169,34 +179,15 @@ impl OverlaySession {
                 SnipMode::FullScreen => tr("Toàn màn hình", "Full screen"),
             };
         }
-        if self.palette_open {
-            return tr(
-                "Chọn màu · Nhấp vào màu muốn dùng",
-                "Color · Choose a swatch",
-            );
-        }
-        match self.annot_tool {
-            AnnotationTool::ThinkingCloud => tr(
-                "Ghi chú · Kéo để tạo bong bóng",
-                "Note · Drag to add a speech bubble",
-            ),
-            AnnotationTool::HighlightFreehand => {
-                tr("Vẽ tự do · Giữ và rê chuột", "Freehand · Drag to draw")
-            }
-            _ if self.highlight_shape == HighlightShape::Ellipse => {
-                tr("Khoanh tròn · Kéo để vẽ elip", "Ellipse · Drag to draw")
-            }
-            _ => tr(
-                "Khoanh khung · Kéo để vẽ hình chữ nhật",
-                "Rectangle · Drag to draw a frame",
-            ),
-        }
+        tr(
+            "Ghi chú · Kéo để tạo bong bóng",
+            "Note · Drag to add a speech bubble",
+        )
     }
     pub(super) unsafe fn draw_context_guide(&mut self, dc: HDC) {
         self.guide_rect = RECT::default();
         let top = self.is_top_bar_visible();
         if self.mode_menu_open
-            || self.palette_open
             || (!top
                 && (!self.unified()
                     || self.phase != OverlayPhase::AdjustingSelection
@@ -219,14 +210,24 @@ impl OverlaySession {
         let mon = self.active_mon_local;
         let height = (23. * s).round() as i32;
         let gap = (4. * s).round() as i32;
-        let y = if bar.bottom + gap + height <= mon.bottom {
-            bar.bottom + gap
+        // Clear the color row and stay centered on it, not on the wider main bar.
+        let row = self.annot_subbar_rect;
+        let has_row = !top && row.bottom > row.top;
+        let (low, high, cx) = if has_row {
+            let cx = (row.left + row.right) / 2;
+            (bar.bottom.max(row.bottom), bar.top.min(row.top), cx)
         } else {
-            bar.top - gap - height
+            (bar.bottom, bar.top, (bar.left + bar.right) / 2)
+        };
+        let half = (cx - bar.left).min(bar.right - cx);
+        let y = if low + gap + height <= mon.bottom {
+            low + gap
+        } else {
+            high - gap - height
         };
         let rect = RECT {
-            left: bar.left,
-            right: bar.right,
+            left: cx - half,
+            right: cx + half,
             top: y,
             bottom: y + height,
         };
@@ -238,7 +239,7 @@ impl OverlaySession {
             self.vh,
             rect,
             s,
-            label,
+            &label,
             alpha,
         );
     }
@@ -324,6 +325,14 @@ impl OverlaySession {
         let tip = |a: &str, b: &str| ControlGate::open(if vi { a } else { b });
         let shape =
             |sh| self.annot_tool == AnnotationTool::HighlightShape && self.highlight_shape == sh;
+        let mark = |tool| {
+            (
+                Tool(tool),
+                "",
+                ControlGate::open(marks::mark_name(self.lang, tool)),
+                self.annot_tool == tool,
+            )
+        };
         let items = [
             (
                 BlurAuto,
@@ -356,22 +365,26 @@ impl OverlaySession {
                 tip("Khoanh tròn", "Ellipse"),
                 shape(HighlightShape::Ellipse),
             ),
+            mark(AnnotationTool::Line),
+            mark(AnnotationTool::Arrow),
             (
                 Freehand,
                 "",
                 g.act_annotate_highlight,
                 self.annot_tool == AnnotationTool::HighlightFreehand,
             ),
+            mark(AnnotationTool::Marker),
+            mark(AnnotationTool::Text),
+            mark(AnnotationTool::Number),
             (
                 ToggleToolThinking,
                 "\u{E8BD}",
                 g.act_annotate_thinking,
                 self.annot_tool == AnnotationTool::ThinkingCloud,
             ),
-            (Palette, "", tip("Chọn màu", "Color"), self.palette_open),
             (UndoAnnotation, "\u{E7A7}", g.act_undo_annotation, false),
             (RedoAnnotation, "\u{E7A6}", g.act_redo_annotation, false),
-            (CopyOnly, "\u{E8C8}", g.act_copy_only, false),
+            (CopyOnly, OK_GLYPH, g.act_copy_only, false),
             (SavePng, "\u{E74E}", g.act_save_png, false),
             (Reselect, "\u{E722}", g.act_reselect, false),
             (Cancel, "\u{E711}", g.act_cancel, false),
@@ -379,14 +392,15 @@ impl OverlaySession {
         ];
         let item_width = |id| match id {
             OpenSnipOcr => 134,
-            Palette => 46,
             Unblur => UNBLUR_DIP,
+            CopyOnly => OK_DIP,
             _ => 34,
         };
         let spacing = |id| match id {
             ToggleEditor => 20, // 4 DIP padding on each side of a 12 DIP gap.
             OpenSnipOcr => 16,  // 4 DIP trailing padding and a 12 DIP gap.
-            UndoAnnotation | CopyOnly | Cancel => 7,
+            // A light line splits frames and strokes from the text tools.
+            Tool(AnnotationTool::Text) | UndoAnnotation | CopyOnly | Cancel => 7,
             _ => 0,
         };
         let trailing = |id| if id == OpenSnipOcr { 0 } else { 2 };
@@ -400,7 +414,7 @@ impl OverlaySession {
         self.post_bar_scale = s;
         let sc = |v: i32| (v as f32 * s).round() as i32;
         let mut x = 26;
-        let mut divs = [0; 4];
+        let mut divs = [0; 5];
         let mut next_div = 0;
         for (id, glyph, gate, active) in items {
             if spacing(id) > 0 && id != OpenSnipOcr {
@@ -425,7 +439,11 @@ impl OverlaySession {
                 rect,
                 gate,
                 glyph,
-                text: if pill { "Snipping Tool" } else { "" },
+                text: match id {
+                    OpenSnipOcr => "Snipping Tool",
+                    CopyOnly => Tr(self.lang).ov_btn_ok(),
+                    _ => "",
+                },
                 visual: if pill {
                     PostBtnVisual::Win11AccentPill
                 } else {
@@ -450,9 +468,10 @@ impl OverlaySession {
             bottom: t + sc(BAR_HEIGHT) - sc(3),
         };
         self.post_divider3_x = l + divs[0];
-        self.post_divider_x = l + divs[1];
-        self.post_divider2_x = l + divs[2];
-        self.post_close_divider_x = l + divs[3];
+        self.post_group_divider_x = l + divs[1];
+        self.post_divider_x = l + divs[2];
+        self.post_divider2_x = l + divs[3];
+        self.post_close_divider_x = l + divs[4];
         for b in &mut self.post_buttons {
             b.rect.left += l;
             b.rect.right += l;
@@ -497,6 +516,26 @@ pub(super) unsafe fn blur_icon(
     }
     auto_mosaic(buf, w, h, rect, s, theme.is_light);
     symbol(dc, rect, s, 16., theme.text_primary, "\u{EE6F}");
+}
+
+pub(super) const OK_GLYPH: &str = "\u{E73E}";
+
+/// Solid green so the closing step stands apart from the blue tools around it.
+pub(super) fn ok_fill(buf: &mut [u8], vw: i32, vh: i32, rect: RECT, radius: f32, hovered: bool) {
+    let green = if hovered { Rgba::rgb(22, 150, 72) } else { Rgba::rgb(16, 124, 58) };
+    fill_round_rect_aa(buf, vw, vh, rect, radius, green, None);
+}
+
+/// Tick on the left, label on the right. The caller selects the text font.
+pub(super) unsafe fn ok_button(dc: HDC, rect: RECT, s: f32, fg: Rgba, label: &str) {
+    let sc = |v: f32| (v * s).round() as i32;
+    let tick = RECT { left: rect.left + sc(8.), right: rect.left + sc(28.), ..rect };
+    symbol(dc, tick, s, 15., fg, OK_GLYPH);
+    let mut text = RECT { left: rect.left + sc(32.), ..rect };
+    let mut wide: Vec<u16> = label.encode_utf16().collect();
+    let previous = SetTextColor(dc, fg.to_colorref());
+    DrawTextW(dc, &mut wide, &mut text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    SetTextColor(dc, previous);
 }
 
 pub(super) unsafe fn symbol(dc: HDC, rect: RECT, s: f32, size: f32, fg: Rgba, glyph: &str) {
@@ -696,24 +735,7 @@ impl OverlaySession {
                 );
             }
             Freehand => draw_freehand_wave_glyph(buf, w, h, rect, s, fg),
-            Palette => {
-                let rgb = if self.annot_tool == AnnotationTool::ThinkingCloud {
-                    THINKING_CLOUD_STYLES[self.thinking_style_idx].1
-                } else {
-                    self.highlight_rgb
-                };
-                let color = Rgba::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-                let rad = sc(8.);
-                fill_round_rect_aa(
-                    buf,
-                    w,
-                    h,
-                    box_at(x - sc(6.), y, rad, rad),
-                    rad as f32,
-                    Rgba::rgba(0, 0, 0, 0),
-                    Some((2.25 * s, color)),
-                );
-            }
+            Tool(tool) => draw_mark_glyph(buf, w, h, rect, s, fg, self.marker_rgb, tool),
             _ => return false,
         }
         true

@@ -2527,6 +2527,7 @@ impl OverlaySession {
         assert_eq!(out[(50*800+110)*4], 255);
         self.annotations.push(AnnotationItem::HighlightBox {
             rect_local: region, shape: HighlightShape::RoundedRect, rgb: 0xff0000,
+            thick: crate::annotations::DEFAULT_THICK,
         });
         let (_, _, marked) = self.extract_final_selection_bgra().unwrap();
         assert_ne!(out, marked);

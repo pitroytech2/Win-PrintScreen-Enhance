@@ -63,6 +63,8 @@ mod tests {
         let mut current = vec![AnnotationItem::FreehandStroke {
             pts_local: vec![],
             rgb: 1,
+            thick: 3,
+            marker: false,
         }];
         let original = current.as_ptr();
         history.record(vec![], &current);

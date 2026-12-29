@@ -8,6 +8,7 @@ mod config;
 mod fluent_gfx;
 mod hotkey_hook;
 mod hub_window;
+mod note_input;
 mod i18n;
 mod screen_recorder;
 mod snipping_bridge;
@@ -149,6 +150,15 @@ fn main() {
         }
 
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+        // Ô gõ chữ quyền thường cho lớp phủ đang chạy quyền Admin: không UAC, không khay, không khóa một phiên bản.
+        if let Some(pos) = args.iter().position(|a| a == crate::note_input::ARG) {
+            let owner = args.get(pos + 2).and_then(|s| s.parse::<isize>().ok());
+            if let (Some(token), Some(owner)) = (args.get(pos + 1), owner) {
+                crate::note_input::run(token, HWND(owner as *mut c_void));
+            }
+            return;
+        }
 
         // 1. Các nhánh trợ lý UWP Shell chạy ở `Medium Integrity` (`--toast-open`, `--shell-open`, `--shell-toast`):
         // Tuyệt đối không bật UAC, tắt xoay chuột ngay, dùng MTA cho WinRT `.get()` & giữ sống `IStorageFile` đủ `28s` (`Trap A55`)

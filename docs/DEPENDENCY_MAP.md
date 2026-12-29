@@ -46,10 +46,14 @@ flowchart TD
 | File | Dùng trực tiếp | File tham chiếu ngược |
 |---|---|---|
 | `annotations.rs` | fluent_gfx | capture_overlay, geometry, history |
+| `annotations/marks.rs` | annotations, fluent_gfx | annotations |
 | `capture_overlay/core_checks.rs` | capture_target | — |
 | `capture_overlay/eraser.rs` | config, text_blur | — |
 | `capture_overlay/geometry.rs` | annotations | — |
 | `capture_overlay/history.rs` | annotations | — |
+| `capture_overlay/marks.rs` | annotations | — |
+| `capture_overlay/typing.rs` | note_input, win_integration | — |
+| `note_input.rs` | win_integration | main, capture_overlay |
 | `capture_overlay/ocr_review.rs` | config, text_blur | — |
 | `capture_overlay/smart_sweep.rs` | — | — |
 | `capture_overlay/toolbar.rs` | — | — |

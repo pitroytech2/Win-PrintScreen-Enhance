@@ -1,5 +1,9 @@
 # BẢN ĐỒ TÍNH NĂNG & KIẾN TRÚC MÃ NGUỒN (`FEATURE_MAP.md`)
 
+**SSVITYPE · 29/12/2026** — Bản thử, chưa phát hành. Gõ tiếng Việt trong Chữ và bong bóng khi UniKey chạy quyền thường còn SmartSnip chạy quyền Admin. Xem ARCHITECTURE.md, mục SSVITYPE. Mã: `src/note_input.rs`, `src/capture_overlay/typing.rs`.
+
+**SSMARKS · 29/12/2026** — Bản thử, chưa phát hành. Ghi chú nhanh có thêm đường thẳng, mũi tên, bút dạ quang, chữ đặt thẳng lên ảnh và đánh số tự tăng. Lăn chuột đổi độ dày hoặc cỡ của ghi chú đang chọn; chưa chọn gì thì đổi cho nét kế tiếp. Giữ Shift để kéo thẳng theo góc 45°. Hàng dưới thanh chỉnh luôn hiện 7 màu và 4 mức độ dày (Chữ hiện 4 cỡ chữ A) kèm số đang dùng; bong bóng hiện kiểu màu riêng và không có cỡ. Hàng này căn giữa cụm từ nút ghi chú nhanh tới trước Undo. Bút dạ quang nhớ màu riêng. Vạch nhẹ trên hàng chính chia nhóm khung/nét với nhóm chữ, số, bong bóng. Không có phím số đổi công cụ theo yêu cầu của Pitroy. Chữ dài tự xuống dòng theo bề rộng vùng chụp. Nút Copy trên thanh chỉnh nay là ✓ OK: chép ảnh rồi đóng, vẫn dùng Ctrl+C; nền xanh lá ở giao diện Windows 11 và macOS, còn GNOME và HarmonyOS chỉ đổi biểu tượng vì nút tròn không đủ chỗ cho chữ. Mã: `src/annotations/marks.rs` (hình và cỡ), `src/capture_overlay/marks.rs` (thao tác).
+
 **SS108PUBLIC · 23/12/2026** — [v1.0.8](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.0.8) · tag `c1b95fb`. Chụp ngoài màn hình và quay bám cửa sổ đã phát hành. Xem [luồng ảnh](WINDOW_PHOTO.md) và [luồng video](VIDEO_FOLLOW.md).
 
 **SSC5OK · SSC5PHOTO** — [Ảnh cửa sổ ngoài màn hình](WINDOW_PHOTO.md) (v1.0.8): src/capture_overlay/photo.rs chọn nguồn và ghép theo thứ tự Z; src/window_capture.rs lấy một frame WGC; src/capture_overlay/ocr_review.rs xử lý bản xem trước. Giữ Ctrl để thêm/bỏ cửa sổ. Kéo vùng vẫn chụp desktop.

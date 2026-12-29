@@ -1,9 +1,16 @@
+mod marks;
+pub use marks::{
+    draw_mark_glyph, measure_text, next_number, size_presets, snap_45, step_size, ToolSizes,
+};
+#[cfg(test)]
+pub use marks::DEFAULT_THICK;
+
 use std::ffi::c_void;
 use std::mem::size_of;
 
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, DrawTextW, GetDC,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, DrawTextW, GdiFlush, GetDC,
     GetTextExtentPoint32W, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TextOutW, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CALCRECT, DT_NOPREFIX, DT_WORDBREAK, FW_SEMIBOLD,
     HDC, TRANSPARENT,
@@ -22,9 +29,31 @@ pub enum AnnotationTool {
     HighlightFreehand,
     /// Đám mây ghi chú `Thinking Box` kéo từ điểm đầu nhọn `tail_local`.
     ThinkingCloud,
+    /// Đoạn thẳng và mũi tên: kéo từ gốc tới ngọn, giữ `Shift` để bám góc 45°.
+    Line,
+    Arrow,
+    /// Bút dạ quang: nét vẽ tay to, trong suốt, có màu riêng.
+    Marker,
+    /// Chữ đặt trực tiếp lên ảnh, không có khung.
+    Text,
+    /// Huy hiệu đánh số bước tự tăng.
+    Number,
 }
 
 impl AnnotationTool {
+    /// Tools added next to the original frame, freehand and balloon ones.
+    pub const MARKS: [AnnotationTool; 5] = [
+        AnnotationTool::Line,
+        AnnotationTool::Arrow,
+        AnnotationTool::Marker,
+        AnnotationTool::Text,
+        AnnotationTool::Number,
+    ];
+
+    pub fn is_mark(self) -> bool {
+        Self::MARKS.contains(&self)
+    }
+
     pub fn highlight_mode_code(self) -> u8 {
         match self {
             AnnotationTool::HighlightShape => 1,
@@ -43,12 +72,20 @@ pub enum HighlightShape {
 }
 
 /// Bảng màu nhanh cho `Khoanh vùng`.
-pub const HIGHLIGHT_COLOR_PRESETS: [u32; 4] = [
+pub const HIGHLIGHT_COLOR_PRESETS: [u32; 7] = [
     0xEF4444, // Đỏ nổi bật (Mặc định)
     0xF59E0B, // Cam Hổ phách
     0x10B981, // Xanh Ngọc lục bảo
     0x0078D4, // Xanh Fluent Windows 11
+    MARKER_YELLOW,
+    0x111827, // Đen
+    0xFFFFFF, // Trắng
 ];
+
+/// Màu mặc định của bút dạ quang.
+pub const MARKER_YELLOW: u32 = 0xFACC15;
+/// Độ đậm của mực dạ quang: đủ thấy màu mà chữ bên dưới vẫn đọc được.
+const MARKER_ALPHA: u8 = 110;
 
 /// Bảng màu nền & chữ cho đám mây `Thinking Box` (`(fill_rgb, border_rgb, text_rgb)`).
 pub const THINKING_CLOUD_STYLES: [(u32, u32, u32); 4] = [
@@ -65,16 +102,41 @@ pub enum AnnotationItem {
         rect_local: RECT,
         shape: HighlightShape,
         rgb: u32,
+        thick: i32,
     },
     FreehandStroke {
         pts_local: Vec<POINT>,
         rgb: u32,
+        thick: i32,
+        marker: bool,
     },
     ThinkingCloud {
         body_local: RECT,
         tail_local: POINT,
         style_idx: usize,
         text: String,
+    },
+    Line {
+        from: POINT,
+        to: POINT,
+        arrow: bool,
+        rgb: u32,
+        thick: i32,
+    },
+    /// `rect_local` luôn khớp với chữ đã đo; đổi chữ hoặc cỡ thì gọi `refit_text`.
+    Text {
+        rect_local: RECT,
+        text: String,
+        rgb: u32,
+        size: i32,
+        /// Bề rộng tối đa của một dòng, tính bằng DIP; `0` là không giới hạn.
+        wrap: i32,
+    },
+    Number {
+        center: POINT,
+        n: u32,
+        rgb: u32,
+        size: i32,
     },
 }
 
@@ -102,6 +164,8 @@ pub enum AnnotationHitKind {
     /// Tay nắm góc / cạnh để kéo thay đổi kích thước hộp ghi chú hoặc ô khoanh.
     Resize(AnnotResizeHandle),
     DragTailTip,
+    /// Đầu gốc của đường thẳng / mũi tên (ngọn dùng `DragTailTip`).
+    DragLineStart,
 }
 
 /// Trạng thái hiển thị con trỏ & bôi đen văn bản (`Ctrl + A` / `Shift + Mũi tên`) khi đang sửa `Thinking Box`.
@@ -115,6 +179,98 @@ pub struct ThinkingEditVisual<'a> {
 }
 
 impl AnnotationItem {
+    /// The tool that creates this item.
+    pub fn tool(&self) -> AnnotationTool {
+        match self {
+            AnnotationItem::HighlightBox { .. } => AnnotationTool::HighlightShape,
+            AnnotationItem::FreehandStroke { marker: true, .. } => AnnotationTool::Marker,
+            AnnotationItem::FreehandStroke { .. } => AnnotationTool::HighlightFreehand,
+            AnnotationItem::ThinkingCloud { .. } => AnnotationTool::ThinkingCloud,
+            AnnotationItem::Line { arrow: true, .. } => AnnotationTool::Arrow,
+            AnnotationItem::Line { .. } => AnnotationTool::Line,
+            AnnotationItem::Text { .. } => AnnotationTool::Text,
+            AnnotationItem::Number { .. } => AnnotationTool::Number,
+        }
+    }
+
+    /// Pen color. Balloons use a style index instead.
+    pub fn rgb_mut(&mut self) -> Option<&mut u32> {
+        match self {
+            AnnotationItem::HighlightBox { rgb, .. }
+            | AnnotationItem::FreehandStroke { rgb, .. }
+            | AnnotationItem::Line { rgb, .. }
+            | AnnotationItem::Text { rgb, .. }
+            | AnnotationItem::Number { rgb, .. } => Some(rgb),
+            AnnotationItem::ThinkingCloud { .. } => None,
+        }
+    }
+
+    pub fn rgb(&self) -> Option<u32> {
+        match self {
+            AnnotationItem::HighlightBox { rgb, .. }
+            | AnnotationItem::FreehandStroke { rgb, .. }
+            | AnnotationItem::Line { rgb, .. }
+            | AnnotationItem::Text { rgb, .. }
+            | AnnotationItem::Number { rgb, .. } => Some(*rgb),
+            AnnotationItem::ThinkingCloud { .. } => None,
+        }
+    }
+
+    /// Stroke thickness or font size in DIP. Balloons size themselves.
+    pub fn size(&self) -> Option<i32> {
+        match self {
+            AnnotationItem::HighlightBox { thick: v, .. }
+            | AnnotationItem::FreehandStroke { thick: v, .. }
+            | AnnotationItem::Line { thick: v, .. }
+            | AnnotationItem::Text { size: v, .. }
+            | AnnotationItem::Number { size: v, .. } => Some(*v),
+            AnnotationItem::ThinkingCloud { .. } => None,
+        }
+    }
+
+    pub fn set_size(&mut self, value: i32, scale: f32) {
+        match self {
+            AnnotationItem::HighlightBox { thick: v, .. }
+            | AnnotationItem::FreehandStroke { thick: v, .. }
+            | AnnotationItem::Line { thick: v, .. }
+            | AnnotationItem::Text { size: v, .. }
+            | AnnotationItem::Number { size: v, .. } => *v = value,
+            AnnotationItem::ThinkingCloud { .. } => return,
+        }
+        self.refit_text(scale);
+    }
+
+    /// Editable text of a balloon or a plain text mark.
+    pub fn note_text(&self) -> Option<&str> {
+        match self {
+            AnnotationItem::ThinkingCloud { text, .. } | AnnotationItem::Text { text, .. } => {
+                Some(text)
+            }
+            _ => None,
+        }
+    }
+
+    /// A plain text mark without characters is invisible, so it must not be kept.
+    pub fn is_blank_text(&self) -> bool {
+        matches!(self, AnnotationItem::Text { text, .. } if text.trim().is_empty())
+    }
+
+    /// Match the frame of a text mark to its content, keeping the top-left corner.
+    pub fn refit_text(&mut self, scale: f32) {
+        if let AnnotationItem::Text {
+            rect_local,
+            text,
+            size,
+            wrap,
+            ..
+        } = self
+        {
+            let (w, h) = measure_text(text, *size, *wrap, scale);
+            rect_local.right = rect_local.left + w;
+            rect_local.bottom = rect_local.top + h;
+        }
+    }
+
     /// Khung bao mở rộng của đối tượng ghi chú (gồm cả bóng đổ, đuôi trỏ `tail_local` và huy hiệu xóa `[×]`).
     pub fn visual_bounds_local(&self, scale: f32) -> RECT {
         let pad = ((26.0 * scale).round() as i32).max(22);
@@ -125,10 +281,11 @@ impl AnnotationItem {
                 right: rect_local.right + pad,
                 bottom: rect_local.bottom + pad,
             },
-            AnnotationItem::FreehandStroke { pts_local, .. } => {
+            AnnotationItem::FreehandStroke { pts_local, thick, .. } => {
                 if pts_local.is_empty() {
                     return RECT::default();
                 }
+                let pad = pad + (marks::stroke_px(*thick, scale) * 0.5).ceil() as i32;
                 let (l, t, r, b) = stroke_min_max(pts_local);
                 RECT {
                     left: l - pad,
@@ -148,6 +305,25 @@ impl AnnotationItem {
                     top: (body_local.top - puff_pad).min(tail_local.y - pad),
                     right: (body_local.right + puff_pad).max(tail_local.x + pad),
                     bottom: (body_local.bottom + puff_pad).max(tail_local.y + pad),
+                }
+            }
+            AnnotationItem::Line { from, to, arrow, thick, .. } => {
+                let pad = pad + marks::line_reach(*thick, scale, *arrow);
+                RECT {
+                    left: from.x.min(to.x) - pad,
+                    top: from.y.min(to.y) - pad,
+                    right: from.x.max(to.x) + pad,
+                    bottom: from.y.max(to.y) + pad,
+                }
+            }
+            AnnotationItem::Text { rect_local, .. } => grow(*rect_local, pad),
+            AnnotationItem::Number { center, size, .. } => {
+                let pad = pad + marks::number_radius(*size, scale).ceil() as i32;
+                RECT {
+                    left: center.x - pad,
+                    top: center.y - pad,
+                    right: center.x + pad,
+                    bottom: center.y + pad,
                 }
             }
         }
@@ -179,12 +355,45 @@ impl AnnotationItem {
                     y: outer.top - c_off,
                 }
             }
+            // Keep the badge clear of the end handles, the last letter and the digits.
+            AnnotationItem::Line { from, to, .. } => {
+                let away = (14.0 * scale).round() as i32;
+                POINT {
+                    x: from.x.max(to.x) + away,
+                    y: from.y.min(to.y) - away,
+                }
+            }
+            AnnotationItem::Text { rect_local, .. } => {
+                let away = (8.0 * scale).round() as i32;
+                POINT {
+                    x: rect_local.right + away,
+                    y: rect_local.top - away,
+                }
+            }
+            AnnotationItem::Number { center, size, .. } => {
+                let away = (marks::number_radius(*size, scale) * 0.71 + 9.0 * scale).round() as i32;
+                POINT {
+                    x: center.x + away,
+                    y: center.y - away,
+                }
+            }
         }
     }
 
     pub fn translate(&mut self, dx: i32, dy: i32) {
         match self {
-            AnnotationItem::HighlightBox { rect_local, .. } => {
+            AnnotationItem::Line { from, to, .. } => {
+                for p in [from, to] {
+                    p.x += dx;
+                    p.y += dy;
+                }
+            }
+            AnnotationItem::Number { center, .. } => {
+                center.x += dx;
+                center.y += dy;
+            }
+            AnnotationItem::HighlightBox { rect_local, .. }
+            | AnnotationItem::Text { rect_local, .. } => {
                 rect_local.left += dx;
                 rect_local.right += dx;
                 rect_local.top += dy;
@@ -230,7 +439,7 @@ impl AnnotationItem {
 
         match self {
             AnnotationItem::HighlightBox {
-                rect_local, shape, ..
+                rect_local, shape, thick, ..
             } => {
                 if let Some(rh) = hit_test_frame_resize(pt, *rect_local, scale, is_selected) {
                     return Some(AnnotationHitKind::Resize(rh));
@@ -261,18 +470,21 @@ impl AnnotationItem {
                     }
                     HighlightShape::Ellipse => sdf_ellipse_approx(px, py, cx, cy, half_w, half_h),
                 };
-                let stroke_w = (3.0 * scale).max(2.4);
+                let stroke_w = marks::stroke_px(*thick, scale);
                 if d <= stroke_tol && d >= -(stroke_w + stroke_tol) {
                     Some(AnnotationHitKind::MoveBorder)
                 } else {
                     None
                 }
             }
-            AnnotationItem::FreehandStroke { pts_local, .. } => {
+            AnnotationItem::FreehandStroke { pts_local, thick, .. } => {
                 if pts_local.is_empty() {
                     return None;
                 }
-                let hit_r2 = ((8.5 * scale).max(7.0)).powi(2);
+                let hit_r2 = (8.5 * scale)
+                    .max(7.0)
+                    .max(marks::stroke_px(*thick, scale) * 0.5 + 2.0 * scale)
+                    .powi(2);
                 let px = pt.x as f32;
                 let py = pt.y as f32;
                 if pts_local.len() == 1 {
@@ -346,11 +558,53 @@ impl AnnotationItem {
                     None
                 }
             }
+            AnnotationItem::Line { from, to, thick, .. } => {
+                let near = |p: &POINT| (pt.x - p.x).abs() <= tol && (pt.y - p.y).abs() <= tol;
+                if is_selected && near(to) {
+                    return Some(AnnotationHitKind::DragTailTip);
+                }
+                if is_selected && near(from) {
+                    return Some(AnnotationHitKind::DragLineStart);
+                }
+                let reach = (8.5 * scale)
+                    .max(7.0)
+                    .max(marks::stroke_px(*thick, scale) * 0.5 + 3.0 * scale);
+                (marks::distance_to_line(pt, *from, *to) <= reach)
+                    .then_some(AnnotationHitKind::MoveBorder)
+            }
+            AnnotationItem::Text { rect_local, .. } => {
+                let inside = |rc: RECT| {
+                    pt.x >= rc.left && pt.x < rc.right && pt.y >= rc.top && pt.y < rc.bottom
+                };
+                let edge = ((7.0 * scale).round() as i32).max(6);
+                if inside(*rect_local) {
+                    Some(AnnotationHitKind::EditTextInterior)
+                } else if is_selected && inside(grow(*rect_local, edge)) {
+                    Some(AnnotationHitKind::MoveBorder)
+                } else {
+                    None
+                }
+            }
+            AnnotationItem::Number { center, size, .. } => {
+                let d = ((pt.x - center.x) as f32).hypot((pt.y - center.y) as f32);
+                (d <= marks::number_radius(*size, scale) + 3.0 * scale)
+                    .then_some(AnnotationHitKind::MoveBorder)
+            }
         }
     }
 
     pub fn hit_test_for_context_menu(&self, pt: POINT, scale: f32) -> bool {
         self.hit_test_with_selection(pt, scale, true).is_some()
+    }
+}
+
+#[inline]
+fn grow(rc: RECT, pad: i32) -> RECT {
+    RECT {
+        left: rc.left - pad,
+        top: rc.top - pad,
+        right: rc.right + pad,
+        bottom: rc.bottom + pad,
     }
 }
 
@@ -479,12 +733,21 @@ enum SpriteCacheKey {
         h: i32,
         shape: HighlightShape,
         rgb: u32,
+        thick: i32,
         scale_q: u32,
     },
     Freehand {
         rel_pts: Vec<POINT>,
         rgb: u32,
+        thick: i32,
+        marker: bool,
         scale_q: u32,
+    },
+    /// Line, text or number moved to the origin.
+    Mark {
+        item: AnnotationItem,
+        scale_q: u32,
+        edit: Option<(bool, usize, usize)>,
     },
     Thinking {
         body_w: i32,
@@ -538,12 +801,14 @@ fn build_sprite_key_and_anchor(
             rect_local,
             shape,
             rgb,
+            thick,
         } => (
             SpriteCacheKey::Highlight {
                 w: (rect_local.right - rect_local.left).max(0),
                 h: (rect_local.bottom - rect_local.top).max(0),
                 shape: *shape,
                 rgb: *rgb,
+                thick: *thick,
                 scale_q,
             },
             POINT {
@@ -551,12 +816,43 @@ fn build_sprite_key_and_anchor(
                 y: rect_local.top,
             },
         ),
-        AnnotationItem::FreehandStroke { pts_local, rgb } => {
+        AnnotationItem::Line { .. } | AnnotationItem::Text { .. } | AnnotationItem::Number { .. } => {
+            let anchor = match item {
+                AnnotationItem::Line { from, .. } => *from,
+                AnnotationItem::Number { center, .. } => *center,
+                AnnotationItem::Text { rect_local, .. } => POINT {
+                    x: rect_local.left,
+                    y: rect_local.top,
+                },
+                _ => POINT::default(),
+            };
+            let mut at_origin = item.clone();
+            at_origin.translate(-anchor.x, -anchor.y);
+            let edit = edit_vis
+                .filter(|ev| ev.edit_idx == idx)
+                .map(|ev| (ev.caret_on, ev.sel_byte_start, ev.sel_byte_end));
+            (
+                SpriteCacheKey::Mark {
+                    item: at_origin,
+                    scale_q,
+                    edit,
+                },
+                anchor,
+            )
+        }
+        AnnotationItem::FreehandStroke {
+            pts_local,
+            rgb,
+            thick,
+            marker,
+        } => {
             if pts_local.is_empty() {
                 return (
                     SpriteCacheKey::Freehand {
                         rel_pts: Vec::new(),
                         rgb: *rgb,
+                        thick: *thick,
+                        marker: *marker,
                         scale_q,
                     },
                     POINT::default(),
@@ -574,6 +870,8 @@ fn build_sprite_key_and_anchor(
                 SpriteCacheKey::Freehand {
                     rel_pts,
                     rgb: *rgb,
+                    thick: *thick,
+                    marker: *marker,
                     scale_q,
                 },
                 POINT { x: min_x, y: min_y },
@@ -639,6 +937,7 @@ fn rasterize_item_to_sprite(
             rect_local,
             shape,
             rgb,
+            thick,
         } => {
             let rc = RECT {
                 left: rect_local.left + ox,
@@ -646,10 +945,53 @@ fn rasterize_item_to_sprite(
                 right: rect_local.right + ox,
                 bottom: rect_local.bottom + oy,
             };
-            draw_highlight_shape_aa(&mut bgra, sw, sh, rc, *shape, *rgb, scale);
+            draw_highlight_shape_aa(&mut bgra, sw, sh, rc, *shape, *rgb, *thick, scale);
         }
-        AnnotationItem::FreehandStroke { pts_local, rgb } => {
-            draw_freehand_stroke_aa(&mut bgra, sw, sh, pts_local, ox, oy, *rgb, scale);
+        AnnotationItem::FreehandStroke {
+            pts_local,
+            rgb,
+            thick,
+            marker,
+        } => {
+            draw_freehand_stroke_aa(
+                &mut bgra, sw, sh, pts_local, ox, oy, *rgb, *thick, *marker, scale,
+            );
+        }
+        AnnotationItem::Line {
+            from,
+            to,
+            arrow,
+            rgb,
+            thick,
+        } => {
+            let at = |p: &POINT| POINT {
+                x: p.x + ox,
+                y: p.y + oy,
+            };
+            marks::draw_line(&mut bgra, sw, sh, at(from), at(to), *arrow, *rgb, *thick, scale);
+        }
+        AnnotationItem::Text {
+            rect_local,
+            text,
+            rgb,
+            size,
+            wrap,
+        } => {
+            let at = (rect_local.left + ox, rect_local.top + oy);
+            let edit = edit_vis.filter(|ev| ev.edit_idx == idx);
+            marks::draw_text(&mut bgra, sw, sh, at, text, *rgb, *size, *wrap, scale, edit);
+        }
+        AnnotationItem::Number {
+            center,
+            n,
+            rgb,
+            size,
+        } => {
+            let at = POINT {
+                x: center.x + ox,
+                y: center.y + oy,
+            };
+            marks::draw_number(&mut bgra, sw, sh, at, *n, *rgb, *size, scale);
         }
         AnnotationItem::ThinkingCloud {
             body_local,
@@ -1577,6 +1919,7 @@ pub fn render_annotations_onto_bgra(
 
 /// Vẽ khung `Ô khoanh` với thuật toán **Hollow-Interior Span Skip**:
 /// Nhảy qua toàn bộ vùng ruột rỗng ở giữa trong `O(1)` (cắt giảm 95–98% số điểm ảnh phải tính SDF khi kéo ô khoanh lớn trên màn 4K!).
+#[allow(clippy::too_many_arguments)]
 fn draw_highlight_shape_aa(
     buf: &mut [u8],
     bw: i32,
@@ -1584,6 +1927,7 @@ fn draw_highlight_shape_aa(
     rc: RECT,
     shape: HighlightShape,
     rgb: u32,
+    thick: i32,
     scale: f32,
 ) {
     let w = (rc.right - rc.left) as f32;
@@ -1602,7 +1946,7 @@ fn draw_highlight_shape_aa(
     let half_h = h * 0.5;
     let cx = (rc.left as f32) + half_w;
     let cy = (rc.top as f32) + half_h;
-    let stroke_w = (3.0 * scale).max(2.4);
+    let stroke_w = marks::stroke_px(thick, scale);
     let corner_r = (8.0 * scale).min(half_w.min(half_h));
     let sh_spread = (4.0 * scale).max(3.0);
 
@@ -1702,6 +2046,8 @@ fn draw_freehand_stroke_aa(
     offset_x: i32,
     offset_y: i32,
     rgb: u32,
+    thick: i32,
+    marker: bool,
     scale: f32,
 ) {
     if pts_local.is_empty() {
@@ -1710,10 +2056,10 @@ fn draw_freehand_stroke_aa(
     let cr = ((rgb >> 16) & 0xFF) as u8;
     let cg = ((rgb >> 8) & 0xFF) as u8;
     let cb = (rgb & 0xFF) as u8;
-    let stroke_col = Rgba::rgb(cr, cg, cb);
-    let shadow_col = Rgba::rgba(0, 0, 0, 64);
+    let stroke_col = Rgba::rgba(cr, cg, cb, if marker { MARKER_ALPHA } else { 255 });
+    let shadow_col = Rgba::rgba(0, 0, 0, if marker { 0 } else { 64 });
 
-    let half_r = ((3.0 * scale).max(2.4)) * 0.5;
+    let half_r = marks::stroke_px(thick, scale) * 0.5;
     let sh_spread = (3.6 * scale).max(2.6);
     let reach = (half_r + sh_spread + 2.0).ceil() as i32;
 
@@ -2213,6 +2559,14 @@ fn draw_annotation_handles(
                 bottom: outer.bottom + offset_y,
             })
         }
+        AnnotationItem::Text { rect_local, .. } => {
+            let mut rc = grow(*rect_local, (4.0 * scale).round() as i32);
+            rc.left += offset_x;
+            rc.right += offset_x;
+            rc.top += offset_y;
+            rc.bottom += offset_y;
+            Some(rc)
+        }
         _ => None,
     };
     if let Some(rc) = sel_box {
@@ -2275,6 +2629,18 @@ fn draw_annotation_handles(
                 Rgba::rgb(255, 255, 255),
             );
         }
+        AnnotationItem::Line { from, to, .. } => {
+            for p in [from, to] {
+                draw_dot(
+                    buf,
+                    p.x + offset_x,
+                    p.y + offset_y,
+                    Rgba::rgb(255, 255, 255),
+                    Rgba::rgb(0, 120, 212),
+                );
+            }
+        }
+        AnnotationItem::Text { .. } | AnnotationItem::Number { .. } => {}
     }
 
     // Huy hiệu đỏ `[×]` ở góc trên-phải để nhấp chuột 1 phát là xóa đối tượng được ngay!
@@ -2407,6 +2773,7 @@ mod tests {
                 },
                 shape: HighlightShape::RoundedRect,
                 rgb: 0xEF4444,
+                thick: DEFAULT_THICK,
             },
             AnnotationItem::FreehandStroke {
                 pts_local: smooth_freehand_points(&[
@@ -2415,6 +2782,8 @@ mod tests {
                     POINT { x: 85, y: 150 },
                 ]),
                 rgb: 0x10B981,
+                thick: DEFAULT_THICK,
+                marker: false,
             },
             AnnotationItem::ThinkingCloud {
                 body_local: RECT {

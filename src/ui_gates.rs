@@ -509,9 +509,9 @@ pub fn compute_overlay_ui_gates(inp: OverlayGateInput) -> OverlayUiGates {
     };
 
     let act_copy_only = if !inp.snipping_tool_available {
-        ControlGate::open_highlighted("Ctrl + C")
+        ControlGate::open_highlighted(t.tip_ok_copy())
     } else {
-        ControlGate::open("Ctrl + C")
+        ControlGate::open(t.tip_ok_copy())
     };
 
     OverlayUiGates {

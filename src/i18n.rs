@@ -1527,10 +1527,14 @@ impl Tr {
         }
     }
 
-    pub fn ov_btn_copy(self) -> &'static str {
+    pub fn ov_btn_ok(self) -> &'static str {
+        "OK"
+    }
+
+    pub fn tip_ok_copy(self) -> &'static str {
         match self.0 {
-            UiLang::Vi => "Sao chép",
-            UiLang::En => "Copy",
+            UiLang::Vi => "Xong: chép ảnh rồi đóng (Ctrl + C)",
+            UiLang::En => "Done: copy and close (Ctrl + C)",
         }
     }
 
