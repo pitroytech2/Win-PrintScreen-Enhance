@@ -1,4 +1,6 @@
-# SmartSnip · bản đồ bảo trì v1.0.8
+# SmartSnip · bản đồ bảo trì v1.1.0
+
+**SS110PUBLIC · 29/12/2026** — [v1.1.0](https://github.com/pitroytech2/Win-PrintScreen-Enhance/releases/tag/v1.1.0) · tag `34c5946`. Gồm SSMARKS, SSVITYPE và SSHUBFIT bên dưới.
 
 **SSHUBFIT · 29/12/2026** — `src/hub_window/fit.rs` quyết định cỡ và vị trí cửa sổ Cài đặt: cao tối đa 70% màn hình, chỉ thu nhỏ khi cỡ mong muốn vượt mức đó, không thấp hơn 420 DIP phần nội dung và luôn nằm trong vùng làm việc. Tính lại khi đổi DPI, đổi thiết lập màn hình, kéo xong hoặc mở lại từ khay, vì hai màn hình cùng tỉ lệ thu phóng không gửi thông báo DPI.
 
