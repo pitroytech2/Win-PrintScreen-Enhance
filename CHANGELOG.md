@@ -2,6 +2,49 @@
 
 All notable changes to **Win PrintScreen Enhance** are documented in this file.
 
+## [v1.1.0] - 2026-12-29
+
+### New Features
+
+- **New Quick Notes tools:** Arrow, line, highlighter, text placed directly on the image, and automatic step numbers.
+- **Color and size row:** Pick colors and sizes right below the editing toolbar, or scroll the mouse wheel for fine adjustments.
+
+### Improvements
+
+- The Copy button is now a clearer **OK** button that copies the image and finishes.
+- Tidier editing toolbar, with drawing tools and text tools in separate groups.
+- More colors for notes. Hold Shift to draw straight lines.
+- Smoother area selection and note drawing, especially on high-resolution screens.
+
+### Bug Fixes
+
+- Fixed Vietnamese typing in Quick Notes.
+- Fixed an issue where undoing while drawing could remove the wrong note.
+
+<details>
+<summary><b>Tiếng Việt — Tóm tắt thay đổi bản v1.1.0</b></summary>
+
+### Tính năng mới
+
+- **Thêm công cụ Ghi chú nhanh:** Mũi tên, đường thẳng, bút dạ quang, chữ đặt trực tiếp lên ảnh và đánh số bước tự động.
+- **Hàng màu và kích cỡ:** Chọn màu, độ dày nét và cỡ chữ ngay bên dưới thanh chỉnh sửa, hoặc lăn chuột để chỉnh kỹ hơn.
+
+### Cải tiến
+
+- Nút Sao chép đổi thành nút **OK** nổi bật hơn: nhấn để chép ảnh và hoàn tất.
+- Thanh chỉnh sửa gọn hơn, tách riêng nhóm công cụ vẽ và nhóm công cụ chữ.
+- Thêm màu cho ghi chú. Giữ Shift để vẽ nét thẳng.
+- Chọn vùng và vẽ ghi chú mượt hơn, nhất là trên màn hình độ phân giải cao.
+
+### Sửa lỗi
+
+- Sửa lỗi gõ tiếng Việt trong Ghi chú nhanh.
+- Sửa lỗi hoàn tác khi đang vẽ có thể xóa nhầm ghi chú khác.
+
+</details>
+
+---
+
 ## [v1.0.8] - 2026-12-23
 
 ### New Features
